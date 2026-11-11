@@ -52,6 +52,11 @@ declare namespace App {
      *  reaches a page; unknown hosts are answered 404 before any handler runs. Read the tenant's database with
      *  tenantDb() from src/features/tenant/context.ts. */
     tenant?: import('./features/tenant/registry').TenantEntry;
+    /** True on the platform dashboard's hostname (a non-store registry entry). There is no tenant and no tenant
+     *  database in that scope; store hosts never set it. */
+    platform?: boolean;
+    /** The signed-in platform operator's email, set by the middleware on platform pages that passed the gate. */
+    platformAdmin?: string;
   }
 }
 
@@ -61,6 +66,16 @@ declare namespace Cloudflare {
     // request's database with tenantDb(). Bindings are looked up by name from the registry.
     DB_ALPHA: import('@cloudflare/workers-types').D1Database;
     DB_BETA: import('@cloudflare/workers-types').D1Database;
+    // Platform dashboard (src/features/platform). PLATFORM_KV holds jobs, sign-in nonces and mock-provisioner state.
+    PLATFORM_KV: import('@cloudflare/workers-types').KVNamespace;
+    // Comma separated operator emails allowed to sign in on the platform host.
+    PLATFORM_ADMINS?: string;
+    // Registry document that overrides the bundled tenants.json (set by the platform's redeploy step).
+    TENANTS_JSON?: string;
+    // 'mock' (default) or 'cloudflare'. 'cloudflare' always fails in M1: RealCloudflareProvisioner's constructor throws.
+    PLATFORM_PROVISIONER?: string;
+    // Mock provisioner: databases the "account" holds besides the registered stores (demo, control, backup...).
+    PLATFORM_MOCK_EXTRA_D1?: string;
     // Dev-only: set to '1' in .dev.vars to enable /api/dev-bench and /api/dev-tenants on loopback hosts.
     BENCH_ENABLED?: string;
     // Dev-only: set to '1' in .dev.vars to turn the demo payment rail on. Off (absent) in any deployed Worker.

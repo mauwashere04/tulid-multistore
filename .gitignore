@@ -31,6 +31,8 @@ wrangler.jsonc.bak
 # Tooling artifacts
 # tulid M0 spike scratch output (dry-run bundle, bench results, a local admin session cookie)
 .spike/
+# tulid M1: job records written by scripts/add-store.mjs
+.platform/
 .playwright-mcp/
 coverage/
 .overmind.sock

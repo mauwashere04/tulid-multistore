@@ -1,11 +1,12 @@
-// Hostname -> D1 isolation check for the M0 spike. Run against a running `wrangler dev` of the Phase 4 build,
-// after `node tools/seed-tenants.mjs`.
+// Hostname -> D1 isolation check (M0 spike, extended in M1). Run against a running `wrangler dev` of the current
+// build, after `node tools/seed-tenants.mjs`. Covers EVERY active store in tenants.json that has a seed-<slug>.sql
+// (alpha, beta, and gamma once scripts/add-store.mjs --seed has added it).
 //
-//   node tools/isolation-check.mjs [--base http://127.0.0.1:8787]
+//   node tools/isolation-check.mjs [--base http://127.0.0.1:8787] [--quiet]
 //
 // Requests use a Host header (the connection always goes to --base). It checks that:
-//   1. alpha.localhost shows only alpha's products and store name (home and catalog), beta.localhost only beta's;
-//      neither shows the other's products or the legacy single-store products;
+//   1. each store's host shows only that store's products and store name (home and catalog), never another store's
+//      or the legacy single-store products;
 //   2. unknown hosts get 404, show no products, and cause zero tenant-DB calls (counter delta);
 //   3. the cron handler ran for BOTH tenants: the per-tenant counters moved, and each tenant's own settings table
 //      holds a fresh `cron_last_run` marker.
@@ -15,8 +16,9 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync } from 'node:fs';
 import { FORM_HEADERS, form, multipart, noKeepAlive, req, waitForServer } from './lib/req.mjs';
-import { d1Row } from './lib/links.mjs';
+import { d1Row, tenants } from './lib/links.mjs';
 
 noKeepAlive();
 
@@ -24,12 +26,22 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const base = args.includes('--base') ? args[args.indexOf('--base') + 1] : 'http://127.0.0.1:8787';
 
-const PRODUCTS = {
-  alpha: ['Alpha Anvil', 'Alpha Lantern'],
-  beta: ['Beta Bell', 'Beta Kettle', 'Beta Compass'],
-  legacy: ['Sample Tee', 'Sample Mug'],
-};
-const STORE_NAME = { alpha: 'Alpha Store', beta: 'Beta Store' };
+// Every active store in tenants.json that has a seed-<slug>.sql is covered: its products and store name are read from
+// that file, so a store added by scripts/add-store.mjs --seed (gamma) is checked the same way as alpha and beta.
+const TENANTS = tenants().filter((t) => t.status === 'active' && existsSync(join(root, `seed-${t.slug}.sql`)));
+const SLUGS = TENANTS.map((t) => t.slug);
+const BINDING = Object.fromEntries(TENANTS.map((t) => [t.slug, t.dbBinding]));
+const PRODUCTS = { legacy: ['Sample Tee', 'Sample Mug'] };
+const PRODUCT_SLUGS = {};
+const STORE_NAME = {};
+for (const slug of SLUGS) {
+  const sql = readFileSync(join(root, `seed-${slug}.sql`), 'utf8');
+  const rows = [...sql.matchAll(/^SELECT '([^']+)', '([^']+)'/gm)];
+  PRODUCTS[slug] = rows.map((m) => m[1]);
+  PRODUCT_SLUGS[slug] = rows.map((m) => m[2]);
+  STORE_NAME[slug] = /VALUES \('store_name', '([^']+)'\)/.exec(sql)?.[1] ?? slug;
+}
+const everyProduct = [...SLUGS.flatMap((s) => PRODUCTS[s]), ...PRODUCTS.legacy];
 
 const checks = [];
 const quiet = args.includes('--quiet'); // print failures and the summary only
@@ -58,20 +70,22 @@ await req(base, '/api/dev-tenants', {
 });
 
 // 1. each host shows only its own data ------------------------------------------------------------------------
-for (const tenant of ['alpha', 'beta']) {
-  const other = tenant === 'alpha' ? 'beta' : 'alpha';
+for (const tenant of SLUGS) {
+  const others = SLUGS.filter((s) => s !== tenant);
   for (const path of ['/', '/products']) {
     const r = await req(base, path, { host: `${tenant}.localhost:8787` });
     const own = PRODUCTS[tenant].filter((p) => r.body.includes(p));
-    const foreign = [...PRODUCTS[other], ...PRODUCTS.legacy].filter((p) => r.body.includes(p));
+    const foreign = [...others.flatMap((s) => PRODUCTS[s]), ...PRODUCTS.legacy].filter((p) => r.body.includes(p));
     check(
       `${tenant}.localhost ${path}: 200, all ${PRODUCTS[tenant].length} own products, nothing foreign`,
       r.status === 200 && own.length === PRODUCTS[tenant].length && foreign.length === 0,
       `status ${r.status}, own ${own.length}/${PRODUCTS[tenant].length}, foreign [${foreign.join(', ')}]`,
     );
+    const foreignNames = others.filter((s) => r.body.includes(STORE_NAME[s]));
     check(
-      `${tenant}.localhost ${path}: shows "${STORE_NAME[tenant]}", not "${STORE_NAME[other]}"`,
-      r.body.includes(STORE_NAME[tenant]) && !r.body.includes(STORE_NAME[other]),
+      `${tenant}.localhost ${path}: shows "${STORE_NAME[tenant]}", no other store's name`,
+      r.body.includes(STORE_NAME[tenant]) && foreignNames.length === 0,
+      foreignNames.length ? `also shows ${foreignNames.join(', ')}` : '',
     );
   }
 }
@@ -86,16 +100,16 @@ const unknownHosts = ['unknown.localhost', 'alpha.localhost.evil.com', 'xalpha.l
 for (const h of unknownHosts) {
   for (const path of ['/', '/products']) {
     const r = await req(base, path, { host: h });
-    const leaked = [...PRODUCTS.alpha, ...PRODUCTS.beta, ...PRODUCTS.legacy].filter((p) => r.body.includes(p));
+    const leaked = everyProduct.filter((p) => r.body.includes(p));
     check(`unknown host ${h} ${path}: 404 and no product data`, r.status === 404 && leaked.length === 0, `status ${r.status}`);
   }
 }
 const after = await counters();
 const delta = (id) => (after.dbCalls[id] ?? 0) - (before.dbCalls[id] ?? 0);
 check(
-  'unknown hosts made no tenant-DB call (alpha and beta counters unchanged)',
-  delta('alpha') === 0 && delta('beta') === 0,
-  `alpha +${delta('alpha')}, beta +${delta('beta')}`,
+  `unknown hosts made no tenant-DB call (${SLUGS.join(', ')} counters unchanged)`,
+  SLUGS.every((s) => delta(s) === 0),
+  SLUGS.map((s) => `${s} +${delta(s)}`).join(', '),
 );
 
 // 3. cron touches both tenants ------------------------------------------------------------------------------------
@@ -117,17 +131,17 @@ check('cron trigger accepted by wrangler dev', cronStatus === 200, cronPath || '
 let cronAfter = cronBefore;
 for (let i = 0; i < 20; i++) {
   cronAfter = await counters();
-  if ((cronAfter.cronRuns.alpha ?? 0) > (cronBefore.cronRuns.alpha ?? 0) && (cronAfter.cronRuns.beta ?? 0) > (cronBefore.cronRuns.beta ?? 0)) break;
+  if (SLUGS.every((s) => (cronAfter.cronRuns[s] ?? 0) > (cronBefore.cronRuns[s] ?? 0))) break;
   await new Promise((r) => setTimeout(r, 500));
 }
-for (const id of ['alpha', 'beta']) {
+for (const id of SLUGS) {
   const ran = (cronAfter.cronRuns[id] ?? 0) - (cronBefore.cronRuns[id] ?? 0);
   const touched = (cronAfter.dbCalls[id] ?? 0) - (cronBefore.dbCalls[id] ?? 0);
   check(`cron swept tenant ${id} (run counter +${ran}, DB calls +${touched})`, ran >= 1 && touched > 0);
 }
 
 // Independent evidence: each tenant's own DB holds the marker row the sweep wrote.
-for (const [id, binding] of [['alpha', 'DB_ALPHA'], ['beta', 'DB_BETA']]) {
+for (const binding of SLUGS.map((s) => BINDING[s])) {
   const res = spawnSync(
     process.execPath,
     [join(root, 'tools', 'wr.mjs'), 'd1', 'execute', binding, '--local', '--json', '--command', "SELECT value FROM settings WHERE key = 'cron_last_run'"],
@@ -144,7 +158,7 @@ for (const [id, binding] of [['alpha', 'DB_ALPHA'], ['beta', 'DB_BETA']]) {
 }
 
 // 4. M1 cross-host cases ------------------------------------------------------------------------------------------
-const H = { alpha: 'alpha.localhost:8787', beta: 'beta.localhost:8787' };
+const H = Object.fromEntries(SLUGS.map((s) => [s, `${s}.localhost:8787`]));
 const o = (slug) => `http://${H[slug]}`;
 const get = (slug, path, cookie) => req(base, path, { host: H[slug], headers: cookie ? { cookie } : {} });
 const post = (slug, path, fields, cookie, extra = {}) =>
@@ -152,10 +166,10 @@ const post = (slug, path, fields, cookie, extra = {}) =>
 const sessionOf = (res) => res.setCookie.find((c) => c.startsWith('admin_session='))?.split(';')[0] ?? null;
 
 // Product pages (the M0 bug): each host serves its own product and 404s everything else.
-for (const [slug, own, foreign] of [
-  ['alpha', 'alpha-anvil', ['sample-tee', 'beta-bell', 'beta-kettle']],
-  ['beta', 'beta-bell', ['sample-tee', 'alpha-anvil', 'alpha-lantern']],
-]) {
+for (const slug of SLUGS) {
+  const own = PRODUCT_SLUGS[slug][0];
+  // one product of every other store, plus the legacy sample product
+  const foreign = ['sample-tee', ...SLUGS.filter((s) => s !== slug).map((s) => PRODUCT_SLUGS[s][0]), ...SLUGS.filter((s) => s !== slug).map((s) => PRODUCT_SLUGS[s][1])];
   const r = await get(slug, `/products/${own}`);
   check(`${slug}: /products/${own} is 200 and shows the product`, r.status === 200, `${r.status}`);
   for (const f of foreign) {
@@ -170,7 +184,7 @@ for (const [slug, own, foreign] of [
 
 // One signed-in owner per store (dev-only invite route; the Worker issues and accepts the link itself).
 const owners = {};
-for (const slug of ['alpha', 'beta']) {
+for (const slug of SLUGS) {
   await post(slug, '/api/dev-auth', { action: 'reset' });
   const inv = JSON.parse((await post(slug, '/api/dev-auth', { action: 'invite', email: `iso-${slug}@${slug}.test`, role: 'owner' })).body).url;
   const res = await post(slug, '/admin/verify', { token: new URL(inv).searchParams.get('token') });
@@ -179,7 +193,7 @@ for (const slug of ['alpha', 'beta']) {
 }
 
 // Admin cookies and admin API calls never cross stores.
-for (const [from, to] of [['alpha', 'beta'], ['beta', 'alpha']]) {
+for (const [from, to] of SLUGS.flatMap((a) => SLUGS.filter((b) => b !== a).map((b) => [a, b]))) {
   const page = await get(to, '/admin', owners[from]);
   check(`${from} admin cookie on ${to}: /admin redirects to sign-in`, page.status === 303 && page.headers.location === '/admin/login', `${page.status}`);
   const api = await post(to, '/api/admin/stock', { product_id: 'prod_aaaaaaaaaa', stock: '1' }, owners[from]);
@@ -187,18 +201,25 @@ for (const [from, to] of [['alpha', 'beta'], ['beta', 'alpha']]) {
 }
 
 // Another store's product id through an admin API: the owner's own database has no such row.
-const betaProduct = d1Row('DB_BETA', "SELECT public_id FROM products WHERE slug = 'beta-bell'")?.public_id;
-const alphaProduct = d1Row('DB_ALPHA', "SELECT public_id FROM products WHERE slug = 'alpha-anvil'")?.public_id;
-const crossEdit = await post('alpha', `/api/admin/products/${betaProduct}`, { name: 'hijack', price: '1', stock: '1' }, owners.alpha);
-check("alpha owner: editing beta's product id through the admin API is 404", crossEdit.status === 404, `${crossEdit.status}`);
-const crossPage = await get('alpha', `/admin/products/${betaProduct}/edit`, owners.alpha);
-check("alpha owner: beta's product edit page is not found", crossPage.status === 404 || crossPage.status === 303, `${crossPage.status}`);
-const betaStillBeta = d1Row('DB_BETA', "SELECT name FROM products WHERE slug = 'beta-bell'")?.name;
-check("beta's product was not changed", betaStillBeta === 'Beta Bell', betaStillBeta);
+const productId = (slug) => d1Row(BINDING[slug], `SELECT public_id FROM products WHERE slug = '${PRODUCT_SLUGS[slug][0]}'`)?.public_id;
+const ids = Object.fromEntries(SLUGS.map((s) => [s, productId(s)]));
+for (const [from, to] of SLUGS.flatMap((a) => SLUGS.filter((b) => b !== a).map((b) => [a, b]))) {
+  const crossEdit = await post(from, `/api/admin/products/${ids[to]}`, { name: 'hijack', price: '1', stock: '1' }, owners[from]);
+  check(`${from} owner: editing ${to}'s product id through the admin API is 404`, crossEdit.status === 404, `${crossEdit.status}`);
+  const crossPage = await get(from, `/admin/products/${ids[to]}/edit`, owners[from]);
+  check(`${from} owner: ${to}'s product edit page is not found`, crossPage.status === 404 || crossPage.status === 303, `${crossPage.status}`);
+}
+for (const slug of SLUGS) {
+  const name = d1Row(BINDING[slug], `SELECT name FROM products WHERE slug = '${PRODUCT_SLUGS[slug][0]}'`)?.name;
+  check(`${slug}'s product was not changed by any other store's owner`, name === PRODUCTS[slug][0], name);
+}
+const alphaProduct = ids.alpha;
 
 // Cart: another store's product id adds nothing.
-const cartAdd = await post('alpha', '/api/cart', { _action: 'add', product_id: betaProduct });
-check("alpha: adding beta's product id to the cart sets no cart", !cartAdd.setCookie.some((c) => c.startsWith('cart=')), cartAdd.setCookie.map((c) => c.split('=')[0]).join(','));
+for (const other of SLUGS.filter((s) => s !== 'alpha')) {
+  const cartAdd = await post('alpha', '/api/cart', { _action: 'add', product_id: ids[other] });
+  check(`alpha: adding ${other}'s product id to the cart sets no cart`, !cartAdd.setCookie.some((c) => c.startsWith('cart=')), cartAdd.setCookie.map((c) => c.split('=')[0]).join(','));
+}
 
 // Images: an object uploaded to alpha is served by alpha only.
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
@@ -214,12 +235,14 @@ check('alpha: owner uploads an image', !!imageKey, `${up.status} ${imageKey ?? u
 if (imageKey) {
   const own = await get('alpha', `/images/${imageKey}`);
   check("alpha: serves its own image", own.status === 200 && /image\/png/.test(own.headers['content-type'] ?? ''), `${own.status} ${own.headers['content-type']}`);
-  const other = await get('beta', `/images/${imageKey}`);
-  check("beta: alpha's image key is 404", other.status === 404, `${other.status}`);
-  const climb = await get('beta', `/images/..%2Ft%2Falpha%2F${encodeURIComponent(imageKey)}`);
-  check("beta: climbing out of its prefix (..%2Ft%2Falpha%2F...) is 404", climb.status === 404, `${climb.status}`);
-  const climb2 = await get('beta', `/images/t/alpha/${imageKey}`);
-  check("beta: asking for the raw prefixed key (t/alpha/...) is 404", climb2.status === 404, `${climb2.status}`);
+  for (const s of SLUGS.filter((x) => x !== 'alpha')) {
+    const other = await get(s, `/images/${imageKey}`);
+    check(`${s}: alpha's image key is 404`, other.status === 404, `${other.status}`);
+    const climb = await get(s, `/images/..%2Ft%2Falpha%2F${encodeURIComponent(imageKey)}`);
+    check(`${s}: climbing out of its prefix (..%2Ft%2Falpha%2F...) is 404`, climb.status === 404, `${climb.status}`);
+    const climb2 = await get(s, `/images/t/alpha/${imageKey}`);
+    check(`${s}: asking for the raw prefixed key (t/alpha/...) is 404`, climb2.status === 404, `${climb2.status}`);
+  }
 }
 
 // Orders: a demo order placed on alpha has a token that only alpha knows.
@@ -234,20 +257,22 @@ const orderToken = /\/pay\/([^/?#]+)/.exec(payPath)?.[1];
 check('alpha: a demo order can be placed (POST /checkout -> /pay/<token>)', placed.status === 303 && !!orderToken, `${placed.status} ${payPath.slice(0, 40)}`);
 if (orderToken) {
   check('alpha: its /pay page is 200', (await get('alpha', `/pay/${orderToken}`, cartCookie)).status === 200);
-  const payB = await get('beta', `/pay/${orderToken}`);
-  check("beta: alpha's order token on /pay is 404", payB.status === 404, `${payB.status}`);
   const stA = await get('alpha', `/order/${orderToken}/status`);
   check('alpha: its /order/<token>/status is 200', stA.status === 200, `${stA.status}`);
-  const stB = await get('beta', `/order/${orderToken}/status`);
-  check("beta: alpha's order token on /order/<token>/status is 404", stB.status === 404, `${stB.status}`);
-  // The /order/<token> page itself answers any well-formed token with the neutral "Confirming your order" page
-  // (200) on purpose: the payment webhook may not have created the order yet. It must show no order data.
-  const ordB = await get('beta', `/order/${orderToken}`);
-  check(
-    "beta: alpha's order token on the /order page shows no order data",
-    ordB.status === 200 && !/Thank you|Alpha Anvil|buyer@example\.com|Iso Buyer/.test(ordB.body),
-    `${ordB.status}`,
-  );
+  for (const s of SLUGS.filter((x) => x !== 'alpha')) {
+    const pay = await get(s, `/pay/${orderToken}`);
+    check(`${s}: alpha's order token on /pay is 404`, pay.status === 404, `${pay.status}`);
+    const st = await get(s, `/order/${orderToken}/status`);
+    check(`${s}: alpha's order token on /order/<token>/status is 404`, st.status === 404, `${st.status}`);
+    // The /order/<token> page itself answers any well-formed token with the neutral "Confirming your order" page
+    // (200) on purpose: the payment webhook may not have created the order yet. It must show no order data.
+    const ord = await get(s, `/order/${orderToken}`);
+    check(
+      `${s}: alpha's order token on the /order page shows no order data`,
+      ord.status === 200 && !/Thank you|Alpha Anvil|buyer@example\.com|Iso Buyer/.test(ord.body),
+      `${ord.status}`,
+    );
+  }
 }
 
 // The legacy binding was never read during any of the above.

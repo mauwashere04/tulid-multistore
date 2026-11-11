@@ -29,6 +29,25 @@ export function signLink({ kind, slug, email, role, ttlSeconds, secret = devAuth
   return { token: `${body}.${sig}`, payload, expiresAt: new Date(x * 1000).toISOString().slice(0, 19).replace('T', ' ') };
 }
 
+const sign = (key, body) => createHmac('sha256', key).update(body).digest('hex');
+const enc = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+
+/**
+ * Mirror of src/features/platform/platformAuth.ts signPlatformSession, for tools/platform-check.mjs: forge a correctly
+ * signed operator cookie with ANY role, version or expiry, to prove the dashboard answers 403 / redirects instead of
+ * trusting the payload. (Only the check uses this; the Worker signs role "platform" only.)
+ */
+export function signPlatformCookie({ role = 'platform', email = 'operator@tulid.test', version = 1, ttlSeconds = 3600, secret = devAuthSecret() } = {}) {
+  const body = enc({ s: '_platform', u: 0, r: role, v: version, x: Math.floor(Date.now() / 1000) + ttlSeconds, m: email });
+  return `${body}.${sign(derive(secret, 'psession', '_platform'), body)}`;
+}
+
+/** Mirror of src/features/platform/jump.ts signJump, for forging expired or foreign tokens in checks. */
+export function signJumpToken({ slug, email = 'operator@tulid.test', ttlSeconds = 60, secret = devAuthSecret() }) {
+  const body = enc({ k: 'jump', s: slug, e: email, n: randomBytes(16).toString('base64url'), x: Math.floor(Date.now() / 1000) + ttlSeconds });
+  return `${body}.${sign(derive(secret, 'jump', slug), body)}`;
+}
+
 export function tenants() {
   return JSON.parse(readFileSync(join(root, 'src', 'features', 'tenant', 'tenants.json'), 'utf8')).tenants;
 }

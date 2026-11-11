@@ -25,8 +25,9 @@ import {
 import { addCacheTags, responseCacheTags } from './features/cache/tags';
 import { normalizeSearchQuery } from './features/search/query';
 import { isForbiddenFormOrigin } from './features/auth/formOrigin';
-import { ensureDevInstrumentation, resolveTenant } from './features/tenant/registry';
+import { ensureDevInstrumentation, resolveHost } from './features/tenant/registry';
 import { runWithTenant, tenantDb } from './features/tenant/context';
+import { PLATFORM_COOKIE, resolveOperator } from './features/platform/platformAuth';
 
 /**
  * Admin auth gate. Protects BOTH the admin UI (`/admin/*`) and the admin API
@@ -242,6 +243,68 @@ function withSecurityHeaders(res: Response): Response {
   }
 }
 
+const notFound = () =>
+  new Response('Not found', {
+    status: 404,
+    headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+  });
+
+const PLATFORM_PUBLIC = new Set(['/platform/login', '/platform/verify']);
+
+/**
+ * The platform dashboard's hostname (a non-store registry entry). No tenant scope, no store database, no storefront
+ * code: only /platform pages, the operator sign-in, and the dev-only link viewer. Everything needs an operator
+ * session (features/platform/platformAuth.ts) except the two pages that create one.
+ */
+async function platformRoute(context: APIContext, next: MiddlewareNext): Promise<Response> {
+  context.locals.platform = true;
+  const path = context.url.pathname.replace(/\/+$/, '') || '/';
+
+  if (path === '/') return context.redirect('/platform', 303);
+  // The dev-only routes carry their own BENCH_ENABLED + loopback guard; _astro serves built assets.
+  if (path === '/api/dev-links' || path === '/api/dev-platform' || path.startsWith('/_astro/')) return next();
+  if (path !== '/platform' && !path.startsWith('/platform/')) return notFound();
+
+  if (isForbiddenFormOrigin(context.request, context.url)) {
+    return new Response(`Cross-site ${context.request.method} form submissions are forbidden`, { status: 403 });
+  }
+
+  const bucket = rateLimitBucket(context.request.method, path);
+  if (bucket === 'auth') {
+    try {
+      if (!(await checkRateLimit(env.AUTH_RATE_LIMITER, context.request, path))) return rateLimitedResponse(path);
+    } catch (error) {
+      console.error(JSON.stringify({ event: 'rate_limit_error', bucket, path, message: error instanceof Error ? error.message : String(error) }));
+    }
+  }
+
+  if (PLATFORM_PUBLIC.has(path)) return next();
+
+  const operator = await resolveOperator(context.cookies.get(PLATFORM_COOKIE)?.value);
+  if (operator.status === 'forbidden') {
+    // A correctly signed session that does not carry the platform role (an owner or staff identity) is never served.
+    return new Response(`Your role (${operator.role}) can't open the platform dashboard.`, {
+      status: 403,
+      headers: { 'content-type': 'text/plain; charset=utf-8' },
+    });
+  }
+  if (operator.status === 'none') return context.redirect('/platform/login', 303);
+  context.locals.platformAdmin = operator.email;
+  return next();
+}
+
+/** Everything on the platform host is private: never cached, never shared. */
+function noStore(res: Response): Response {
+  try {
+    res.headers.set('cache-control', 'no-store');
+    return res;
+  } catch {
+    const rebuilt = new Response(res.body, { status: res.status, statusText: res.statusText, headers: new Headers(res.headers) });
+    rebuilt.headers.set('cache-control', 'no-store');
+    return rebuilt;
+  }
+}
+
 export const onRequest = defineMiddleware(async (context, next) => {
   ensureDevInstrumentation(env as unknown as { BENCH_ENABLED?: string });
 
@@ -250,15 +313,21 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   // Pick the store by Host (case and port ignored). An unknown host is answered here, before the origin check,
   // settings, rate limiter, cache logic or any handler runs, so it makes no database call at all.
-  const tenant = resolveTenant(context.request.headers.get('host') ?? context.url.host);
-  if (!tenant) {
-    return withSecurityHeaders(
-      new Response('Not found', {
-        status: 404,
-        headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
-      }),
-    );
+  const resolved = resolveHost(context.request.headers.get('host') ?? context.url.host);
+  if (!resolved) return withSecurityHeaders(notFound());
+
+  if (resolved.kind === 'platform') {
+    const response = withSecurityHeaders(noStore(await platformRoute(context, next)));
+    await drainUnreadBody(context.request);
+    return response;
   }
+
+  // Store hosts never serve the platform dashboard, whatever the registry says.
+  const p = context.url.pathname;
+  if (p === '/platform' || p.startsWith('/platform/') || p === '/api/platform' || p.startsWith('/api/platform/')) {
+    return withSecurityHeaders(notFound());
+  }
+  const tenant = resolved.tenant;
   context.locals.tenant = tenant;
   // Everything below, including page rendering and waitUntil work, reads its database through tenantDb().
   return runWithTenant(tenant, async () => {

@@ -1,4 +1,5 @@
 import type { D1Database } from '@cloudflare/workers-types';
+import { env } from 'cloudflare:workers';
 import registryJson from './tenants.json';
 
 /**
@@ -25,6 +26,8 @@ export interface TenantEntry {
   /** Theme id from src/themes. Carried per store; the theme itself is still chosen at build time. */
   themeId: string;
   status: TenantStatus;
+  /** ISO date the store was created (shown on the platform dashboard). */
+  createdAt?: string;
 }
 
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
@@ -97,25 +100,101 @@ export function parseRegistry(input: unknown): TenantEntry[] {
     const status = String(raw.status ?? '') as TenantStatus;
     if (!STATUSES.includes(status)) fail(i, `bad status "${status}"`);
 
-    return { slug, hostnames, dbBinding, canonicalOrigin, currency, themeId, status };
+    const entry: TenantEntry = { slug, hostnames, dbBinding, canonicalOrigin, currency, themeId, status };
+    if (raw.createdAt !== undefined) {
+      const created = String(raw.createdAt);
+      if (Number.isNaN(Date.parse(created))) fail(i, `bad createdAt "${created}"`);
+      entry.createdAt = created;
+    }
+    return entry;
   });
 }
 
-/** Every tenant in the file, validated once at startup. */
+/**
+ * The platform dashboard's own hostnames: a NON-STORE entry. It has no database and no theme; it only serves the
+ * operator pages under /platform. Optional in the file (a build without a dashboard simply omits it).
+ */
+export interface PlatformEntry {
+  hostnames: string[];
+  canonicalOrigin: string;
+}
+
+function parsePlatform(input: unknown, taken: Set<string>): PlatformEntry | null {
+  const raw = (input as { platform?: Record<string, unknown> } | null)?.platform;
+  if (!raw) return null;
+  const hostnames = Array.isArray(raw.hostnames) ? raw.hostnames.map((h) => String(h)) : [];
+  if (hostnames.length === 0) throw new Error('tenants.json platform: needs at least one hostname');
+  for (const h of hostnames) {
+    if (h !== normalizeHost(h) || !HOSTNAME.test(h)) throw new Error(`tenants.json platform: bad hostname "${h}"`);
+    if (taken.has(h)) throw new Error(`tenants.json platform: hostname "${h}" is also used by a store`);
+  }
+  const u = new URL(String(raw.canonicalOrigin ?? ''));
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && isLoopbackHost(u.hostname))) {
+    throw new Error('tenants.json platform: canonicalOrigin needs https (http only for localhost)');
+  }
+  return { hostnames, canonicalOrigin: u.origin };
+}
+
+export interface Registry {
+  platform: PlatformEntry | null;
+  tenants: readonly TenantEntry[];
+  byHost: ReadonlyMap<string, TenantEntry>;
+  platformHosts: ReadonlySet<string>;
+}
+
+/** Validate a whole registry document (stores and the optional platform entry). Pure. */
+export function buildRegistry(input: unknown): Registry {
+  const tenants = parseRegistry(input);
+  const taken = new Set(tenants.flatMap((t) => t.hostnames));
+  const platform = parsePlatform(input, taken);
+  return {
+    platform,
+    tenants,
+    byHost: new Map(tenants.filter((t) => t.status === 'active').flatMap((t) => t.hostnames.map((h) => [h, t] as const))),
+    platformHosts: new Set(platform?.hostnames ?? []),
+  };
+}
+
+/** Every store in the bundled file, validated at startup. Tools and tests read this; requests use getRegistry(). */
 export const TENANTS: readonly TenantEntry[] = parseRegistry(registryJson);
 
-const BY_HOST: ReadonlyMap<string, TenantEntry> = new Map(
-  TENANTS.filter((t) => t.status === 'active').flatMap((t) => t.hostnames.map((h) => [h, t] as const)),
-);
+let cachedRegistry: Registry | undefined;
 
-/** The active tenant that owns this Host header, or null. Pure: no I/O. */
+/**
+ * The registry this isolate serves. Normally the bundled tenants.json. When the Worker has a `TENANTS_JSON` text
+ * binding (set by the platform's redeploy step, in the same API call that adds the new store's D1 binding) that
+ * document wins, so adding a store needs no rebuild. Parsed once per isolate; a malformed value fails every request
+ * loudly rather than serving the wrong store.
+ */
+export function getRegistry(): Registry {
+  if (!cachedRegistry) {
+    const fromEnv = (env as unknown as { TENANTS_JSON?: string }).TENANTS_JSON;
+    cachedRegistry = buildRegistry(fromEnv ? JSON.parse(fromEnv) : registryJson);
+  }
+  return cachedRegistry;
+}
+
+export type ResolvedHost = { kind: 'store'; tenant: TenantEntry } | { kind: 'platform' };
+
+/** What this Host header is: an active store, the platform dashboard, or unknown (null). Pure lookup, no I/O. */
+export function resolveHost(hostHeader: string | null | undefined): ResolvedHost | null {
+  const host = normalizeHost(hostHeader);
+  const reg = getRegistry();
+  const tenant = reg.byHost.get(host);
+  if (tenant) return { kind: 'store', tenant };
+  if (reg.platformHosts.has(host)) return { kind: 'platform' };
+  return null;
+}
+
+/** The active tenant that owns this Host header, or null (the platform host is not a tenant). */
 export function resolveTenant(hostHeader: string | null | undefined): TenantEntry | null {
-  return BY_HOST.get(normalizeHost(hostHeader)) ?? null;
+  const r = resolveHost(hostHeader);
+  return r?.kind === 'store' ? r.tenant : null;
 }
 
 /** Tenants that serve traffic and get cron sweeps. */
 export function activeTenants(): readonly TenantEntry[] {
-  return TENANTS.filter((t) => t.status === 'active');
+  return getRegistry().tenants.filter((t) => t.status === 'active');
 }
 
 // ── dev-only instrumentation ────────────────────────────────────────────────────────────────────────────────

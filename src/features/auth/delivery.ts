@@ -28,7 +28,14 @@ export function capturedLinks(): readonly CapturedLink[] {
   return captured;
 }
 
-const devCapture = () => (env as unknown as { BENCH_ENABLED?: string }).BENCH_ENABLED === '1';
+export const devCapture = () => (env as unknown as { BENCH_ENABLED?: string }).BENCH_ENABLED === '1';
+
+/** Keep a link in the in-memory dev list (callers check devCapture() first). `slug` is '_platform' for operator links. */
+export function captureLink(entry: Omit<CapturedLink, 'at'>): void {
+  captured.push({ at: new Date().toISOString(), ...entry });
+  if (captured.length > MAX_CAPTURED) captured.shift();
+  console.log(JSON.stringify({ event: 'auth_link_captured', slug: entry.slug, kind: entry.kind, email: entry.email, url: entry.url }));
+}
 
 export async function deliverAdminLink(opts: {
   email: string;
@@ -40,9 +47,7 @@ export async function deliverAdminLink(opts: {
   const url = `${opts.origin ?? tenant.canonicalOrigin}/admin/verify?token=${encodeURIComponent(opts.token)}`;
 
   if (devCapture()) {
-    captured.push({ at: new Date().toISOString(), slug: tenant.slug, email: opts.email, kind: opts.kind, url });
-    if (captured.length > MAX_CAPTURED) captured.shift();
-    console.log(JSON.stringify({ event: 'auth_link_captured', slug: tenant.slug, kind: opts.kind, email: opts.email, url }));
+    captureLink({ slug: tenant.slug, email: opts.email, kind: opts.kind, url });
     return 'captured';
   }
 

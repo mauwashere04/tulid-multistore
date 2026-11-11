@@ -1,4 +1,8 @@
 {
+  "platform": {
+    "hostnames": ["platform.localhost"],
+    "canonicalOrigin": "http://platform.localhost:8787"
+  },
   "tenants": [
     {
       "slug": "alpha",
@@ -7,7 +11,8 @@
       "canonicalOrigin": "http://alpha.localhost:8787",
       "currency": "usd",
       "themeId": "default",
-      "status": "active"
+      "status": "active",
+      "createdAt": "2026-11-12"
     },
     {
       "slug": "beta",
@@ -16,7 +21,18 @@
       "canonicalOrigin": "http://beta.localhost:8787",
       "currency": "eur",
       "themeId": "default",
-      "status": "active"
+      "status": "active",
+      "createdAt": "2026-11-12"
+    },
+    {
+      "slug": "gamma",
+      "hostnames": ["gamma.localhost"],
+      "dbBinding": "DB_GAMMA",
+      "canonicalOrigin": "http://gamma.localhost:8787",
+      "currency": "usd",
+      "themeId": "default",
+      "status": "active",
+      "createdAt": "2026-11-12"
     }
   ]
 }

@@ -16,7 +16,15 @@ export function rateLimitBucket(
     return 'search';
   }
   if (method !== 'POST') return null;
-  if (pathname === '/admin/login' || pathname === '/account/login') return 'auth';
+  if (
+    pathname === '/admin/login' ||
+    pathname === '/account/login' ||
+    // Operator sign-in on the platform host (src/middleware.ts platformRoute).
+    pathname === '/platform/login' ||
+    pathname === '/platform/verify'
+  ) {
+    return 'auth';
+  }
   if (pathname === '/api/checkout' || pathname === '/checkout' || pathname.startsWith('/pay/')) {
     return 'checkout';
   }

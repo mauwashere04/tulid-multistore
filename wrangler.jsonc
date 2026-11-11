@@ -85,8 +85,18 @@
 			"database_name": "tulid-beta",
 			"database_id": "00000000-0000-4000-8000-0000000000b2",
 			"migrations_dir": "migrations"
+		},
+		{
+			"binding": "DB_GAMMA",
+			"database_name": "tulid-gamma",
+			"database_id": "00000000-0000-4000-8000-cee4f31fe449",
+			"migrations_dir": "migrations"
 		}
 	],
+	// tulid: platform dashboard state (provisioning jobs, operator sign-in nonces, mock-provisioner state). A KV namespace
+	// does not count toward the 10-database D1 limit. No "id" here: local development keeps it in .wrangler/state; a
+	// real deploy needs `wrangler kv namespace create PLATFORM_KV` and the id (not run in M1).
+	"kv_namespaces": [{ "binding": "PLATFORM_KV" }],
 	"r2_buckets": [
 		{
 			"binding": "BUCKET",
