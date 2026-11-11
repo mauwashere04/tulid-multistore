@@ -28,11 +28,20 @@
  * Usage: node scripts/check-themes.mjs [dir...]
  */
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { dirname, join, normalize, relative } from 'node:path';
+import { dirname, join, normalize, relative, sep } from 'node:path';
 import { THEMES_DIR, discoverThemeIds } from './themes.mjs';
 
 const CONTROLS_DIR = 'src/features/storefront/controls';
 const MODELS_MODULE = 'src/features/storefront/models.ts';
+
+/**
+ * node:path join/normalize use the platform separator, but every rule below
+ * (MODELS_MODULE, CONTROLS_DIR, DENIED_PATHS prefixes) is written with forward
+ * slashes. On Windows that mismatch made every allowed import look forbidden.
+ * Paths are converted once, where they are produced, so they compare equal
+ * wherever they are scanned and are printed the same on every platform.
+ */
+const toPosix = (path) => path.split(sep).join('/');
 
 /**
  * Every theme is its own root, whether it is the selected one or not.
@@ -150,7 +159,7 @@ async function resolveLocal(specifier, fromFile) {
   ];
   for (const candidate of candidates) {
     try {
-      if ((await stat(candidate)).isFile()) return candidate;
+      if ((await stat(candidate)).isFile()) return toPosix(candidate);
     } catch {
       // Keep trying; an unresolvable specifier is reported by the caller.
     }
@@ -168,7 +177,7 @@ async function* walk(dir) {
     return;
   }
   for (const entry of entries) {
-    const full = join(dir, entry.name);
+    const full = toPosix(join(dir, entry.name));
     if (entry.isDirectory()) yield* walk(full);
     else if (SOURCE_EXTENSIONS.some((extension) => entry.name.endsWith(extension))) yield full;
   }
