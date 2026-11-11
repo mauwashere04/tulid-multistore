@@ -1,5 +1,5 @@
+import { tenantDb } from '../../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 
 export const prerender = false;
 
@@ -14,7 +14,7 @@ export const GET: APIRoute = async () => {
   const started = Date.now();
   let db: 'ok' | 'down' = 'ok';
   try {
-    await env.DB.prepare('SELECT 1').first();
+    await tenantDb().prepare('SELECT 1').first();
   } catch {
     db = 'down';
   }

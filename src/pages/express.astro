@@ -1,6 +1,6 @@
 ---
+import { tenantDb } from '../features/tenant/context';
 export const prerender = false;
-import { env } from 'cloudflare:workers';
 import Layout from '../layouts/Layout.astro';
 import { formatPrice } from '../config';
 import { getProductByPublicId } from '../features/products/db';
@@ -43,7 +43,7 @@ let carry: { name: string; value: string }[] = [];
 let backHref = '/';
 
 if (isBuyNow && productPublicId) {
-  const product = await getProductByPublicId(env.DB, productPublicId);
+  const product = await getProductByPublicId(tenantDb(), productPublicId);
   if (!product || !product.active) return Astro.redirect('/', 303);
   backHref = `/products/${product.slug}`;
 
@@ -52,7 +52,7 @@ if (isBuyNow && productPublicId) {
     .map((e) => parsePublicId(e, 'extra'))
     .filter((x): x is string => x !== null);
 
-  const variants = await listVariants(env.DB, product.id);
+  const variants = await listVariants(tenantDb(), product.id);
   const variant =
     variants.length > 0 && variantPublicId
       ? (variants.find((v) => v.public_id === variantPublicId) ?? null)
@@ -64,7 +64,7 @@ if (isBuyNow && productPublicId) {
     );
   }
   const extras = extraPublicIds.length
-    ? await getExtrasByPublicIds(env.DB, product.id, extraPublicIds)
+    ? await getExtrasByPublicIds(tenantDb(), product.id, extraPublicIds)
     : [];
   if ((variant ? variant.stock : product.stock) <= 0) {
     return Astro.redirect(`/products/${product.slug}?error=Sold+out`, 303);
@@ -87,7 +87,7 @@ if (isBuyNow && productPublicId) {
     if (e.public_id) carry.push({ name: 'extra', value: e.public_id });
   }
 } else {
-  const { lines: cartLines } = await resolveCart(env.DB, readCart(Astro.cookies));
+  const { lines: cartLines } = await resolveCart(tenantDb(), readCart(Astro.cookies));
   if (cartLines.length === 0) return Astro.redirect('/cart', 303);
   // Stock can drop between adding to the cart and checking out. Bounce to the cart
   // rather than rendering a total the shopper can't actually buy: this page has no

@@ -8,9 +8,11 @@ import { req, waitForServer } from './lib/req.mjs';
 const argv = process.argv.slice(2);
 let base = 'http://127.0.0.1:8787';
 let host;
+const grep = []; // --grep <text>: also report whether each page body contains the text
 const paths = [];
 for (let i = 0; i < argv.length; i++) {
   if (argv[i] === '--as') host = argv[++i];
+  else if (argv[i] === '--grep') grep.push(argv[++i]);
   else if (argv[i].startsWith('http')) base = argv[i];
   else paths.push(argv[i]);
 }
@@ -26,5 +28,6 @@ for (const p of paths) {
   const r = await req(base, p, { host, headers: cookie ? { cookie } : {} });
   const title = /<title[^>]*>([^<]*)<\/title>/i.exec(r.body)?.[1] ?? '(no title)';
   const loc = r.headers.location;
-  console.log(`${r.status} ${p}  ${r.ms.toFixed(0)} ms  ${r.body.length} bytes  title="${title}"${loc ? `  -> ${loc}` : ''}`);
+  const found = grep.map((g) => `${JSON.stringify(g)}:${r.body.includes(g) ? 'yes' : 'no'}`).join(' ');
+  console.log(`${r.status} ${p}  ${r.ms.toFixed(0)} ms  ${r.body.length} bytes  title="${title}"${loc ? `  -> ${loc}` : ''}${found ? `  ${found}` : ''}`);
 }

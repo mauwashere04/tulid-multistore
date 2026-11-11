@@ -1,5 +1,5 @@
+import { tenantDb } from '../../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { readCart, writeCart, CART_QTY_MAX } from '../../features/cart/cart';
 import { cartKey, parseCartKey } from '../../features/cart/key';
 import { getProductByPublicId } from '../../features/products/db';
@@ -19,7 +19,7 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
   const cart = readCart(cookies);
   const partial = request.headers.get('x-partial') === '1';
   // Cart switched off in Settings → browse-only; refuse all cart mutations.
-  if (!(await getStoreSettings(env.DB)).cartEnabled) {
+  if (!(await getStoreSettings(tenantDb())).cartEnabled) {
     return partial ? new Response(null, { status: 204 }) : redirect('/', 303);
   }
   const done = () =>
@@ -43,11 +43,11 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
 
   // ── add: product + (required) variant + (optional) extras ───────────────────
   const productPublicId = parsePublicId(form.get('product_id'), 'product');
-  const product = productPublicId ? await getProductByPublicId(env.DB, productPublicId) : null;
+  const product = productPublicId ? await getProductByPublicId(tenantDb(), productPublicId) : null;
   if (!product || !product.active || !product.public_id) return done();
 
   // Variant is required when the product has any.
-  const variants = await listVariants(env.DB, product.id);
+  const variants = await listVariants(tenantDb(), product.id);
   let variantPublicId: string | null = null;
   if (variants.length > 0) {
     const wanted = parsePublicId(form.get('variant_id'), 'variant');
@@ -69,7 +69,7 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
     .map((v) => parsePublicId(v, 'extra'))
     .filter((v): v is string => v !== null);
   const extras = wantExtras.length
-    ? await getExtrasByPublicIds(env.DB, product.id, wantExtras)
+    ? await getExtrasByPublicIds(tenantDb(), product.id, wantExtras)
     : [];
 
   const key = cartKey(

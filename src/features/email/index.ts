@@ -1,3 +1,4 @@
+import { tenantDb } from '../tenant/context';
 import { env } from 'cloudflare:workers';
 import { getConfig } from '../../config';
 import { getStoreSettings, type StoreSettings } from '../settings/db';
@@ -23,7 +24,7 @@ export type { EmailProvider, EmailMessage } from './provider';
 export async function getEmailProvider(
   settings?: StoreSettings,
 ): Promise<EmailProvider | null> {
-  const s = settings ?? (await getStoreSettings(env.DB));
+  const s = settings ?? (await getStoreSettings(tenantDb()));
   if (!s.emailEnabled) return null;
 
   const cfg = getConfig().email;
@@ -31,7 +32,7 @@ export async function getEmailProvider(
   const from = { email: s.emailFrom ?? cfg.from, name: s.emailFromName ?? s.storeName ?? cfg.fromName };
 
   if (s.emailProvider === 'resend') {
-    const apiKey = await getSecret(env.DB, 'resend_api_key');
+    const apiKey = await getSecret(tenantDb(), 'resend_api_key');
     if (!apiKey) return null;
     return createResendEmail(apiKey, from);
   }

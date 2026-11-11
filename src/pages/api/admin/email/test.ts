@@ -1,7 +1,7 @@
+import { tenantDb } from '../../../../features/tenant/context';
 import type { APIRoute } from 'astro';
 import { getEmailProvider } from '../../../../features/email';
 import { getStoreSettings } from '../../../../features/settings/db';
-import { env } from 'cloudflare:workers';
 
 export const prerender = false;
 
@@ -28,7 +28,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
   if (!provider) {
     return done(false, 'Email isn’t configured — pick a provider, add its key, and Save first.');
   }
-  const storeName = (await getStoreSettings(env.DB)).storeName ?? 'your store';
+  const storeName = (await getStoreSettings(tenantDb())).storeName ?? 'your store';
   try {
     await provider.send({
       to,

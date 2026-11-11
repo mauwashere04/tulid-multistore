@@ -1,5 +1,5 @@
+import { tenantDb } from '../../../../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import {
   getProduct,
   getProductByPublicId,
@@ -49,7 +49,7 @@ export const prerender = false;
  */
 async function resolveVariantFormIds(
   form: FormData,
-  db: typeof env.DB,
+  db: ReturnType<typeof tenantDb>,
   productId: number,
 ): Promise<string | null> {
   const variants = new Map(
@@ -102,7 +102,7 @@ async function resolveVariantFormIds(
 // when `_action=delete`. :id is the prod_ public ID; numeric ids are not accepted.
 export const POST: APIRoute = async ({ request, params, redirect, locals }) => {
   const publicId = parsePublicId(params.id, 'product');
-  const existing = publicId ? await getProductByPublicId(env.DB, publicId) : null;
+  const existing = publicId ? await getProductByPublicId(tenantDb(), publicId) : null;
   if (!publicId || !existing) return new Response('Not found', { status: 404 });
   const id = existing.id;
 
@@ -113,7 +113,7 @@ export const POST: APIRoute = async ({ request, params, redirect, locals }) => {
     // Removes the product and its image ASSOCIATIONS. The files stay in the
     // media library — they may be used by other products or pages, and the
     // library is the only place an object is deleted.
-    await deleteProduct(env.DB, id);
+    await deleteProduct(tenantDb(), id);
     try {
       await unindexProduct(id); // no-op unless vector search is on
     } catch (err) {
@@ -143,7 +143,7 @@ export const POST: APIRoute = async ({ request, params, redirect, locals }) => {
   if (badWeight) return fail(badWeight);
 
   // Public-ID → row-id translation for the variants editor, before any write.
-  const badReference = await resolveVariantFormIds(form, env.DB, id);
+  const badReference = await resolveVariantFormIds(form, tenantDb(), id);
   if (badReference) return fail(badReference);
 
   // The uploaded key is NOT written to products.image_key here: that reference
@@ -156,7 +156,7 @@ export const POST: APIRoute = async ({ request, params, redirect, locals }) => {
   if (file instanceof File && file.size > 0) {
     const imgErr = validateImage(file);
     if (imgErr) return fail(imgErr);
-    const media = await uploadMedia(env.DB, storage, await optimizeUpload(file), file.name);
+    const media = await uploadMedia(tenantDb(), storage, await optimizeUpload(file), file.name);
     uploadedMediaId = media.id;
   }
   const deliverable = form.get('deliverable');
@@ -168,7 +168,7 @@ export const POST: APIRoute = async ({ request, params, redirect, locals }) => {
   // Keep the slug stable on rename: use the form's slug field (pre-filled with
   // the current slug), falling back to the existing slug, then the name.
   const slugBase = String(form.get('slug') ?? '').trim() || existing.slug || parsed.data.name;
-  const slug = await uniqueSlug(env.DB, slugBase, id);
+  const slug = await uniqueSlug(tenantDb(), slugBase, id);
 
   // Claim the image BEFORE committing anything else. A failed claim then aborts
   // with nothing written; doing it afterwards reported an image error while the
@@ -178,24 +178,24 @@ export const POST: APIRoute = async ({ request, params, redirect, locals }) => {
     // existing. The replaced object is NOT deleted: it stays in the library,
     // where it may be reused or removed deliberately once nothing uses it.
     const claimed = image_key
-      ? await replaceProductImageFromMedia(env.DB, id, image_key, uploadedMediaId)
+      ? await replaceProductImageFromMedia(tenantDb(), id, image_key, uploadedMediaId)
       : false;
     if (!claimed) {
       // Either the product had no gallery row to repoint, or it did and the
       // media vanished. Attaching distinguishes the two and reports properly.
-      const attached = await attachMediaToProduct(env.DB, id, uploadedMediaId);
+      const attached = await attachMediaToProduct(tenantDb(), id, uploadedMediaId);
       if (!attached.ok) return fail(attached.error);
     }
   }
 
-  await updateProduct(env.DB, id, { ...parsed.data, image_key, slug });
+  await updateProduct(tenantDb(), id, { ...parsed.data, image_key, slug });
   if (attachmentActive() && deliverable instanceof File && deliverable.size > 0) {
-    await setProductFile(env.DB, id, await uploadDigitalFile(getFileStorage(), deliverable));
+    await setProductFile(tenantDb(), id, await uploadDigitalFile(getFileStorage(), deliverable));
   } else if (attachmentActive() && form.get('remove_deliverable') != null) {
-    await setProductFile(env.DB, id, null);
+    await setProductFile(tenantDb(), id, null);
   }
   // products.image_key follows the gallery, so this runs after both.
-  if (uploadedMediaId !== null) await syncPrimaryImage(env.DB, id);
+  if (uploadedMediaId !== null) await syncPrimaryImage(tenantDb(), id);
 
   // Replace category links (empty set clears them). Membership arrives as cat_
   // public IDs and is resolved to row ids here at the boundary.
@@ -203,18 +203,18 @@ export const POST: APIRoute = async ({ request, params, redirect, locals }) => {
     .getAll('category')
     .map((v) => parsePublicId(v, 'category'))
     .filter((v): v is string => v !== null);
-  const categoryIds = (await getCategoriesByPublicIds(env.DB, categoryPublicIds)).map((c) => c.id);
-  await setProductCategories(env.DB, id, categoryIds);
+  const categoryIds = (await getCategoriesByPublicIds(tenantDb(), categoryPublicIds)).map((c) => c.id);
+  await setProductCategories(tenantDb(), id, categoryIds);
 
   // Variants + extras edited inline on the same form (no-op if none submitted).
   // A bad variant weight is reported rather than dropped: applyVariantForm
   // validates every weight before it writes anything.
-  const variantResult = await applyVariantForm(env.DB, id, form, parsed.data.currency, weightUnit);
+  const variantResult = await applyVariantForm(tenantDb(), id, form, parsed.data.currency, weightUnit);
   if (variantResult.error) return fail(variantResult.error);
 
   // Re-embed for semantic search (no-op unless vector search is on).
   try {
-    const updated = await getProduct(env.DB, id);
+    const updated = await getProduct(tenantDb(), id);
     if (updated) await indexProduct(updated);
   } catch (err) {
     console.error('Search index (update) failed:', err);

@@ -1,3 +1,4 @@
+import { tenantDb } from '../../../../features/tenant/context';
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import {
@@ -48,7 +49,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
       ? Response.json({ error: message }, { status })
       : back(message);
 
-  const settings = await getStoreSettings(env.DB);
+  const settings = await getStoreSettings(tenantDb());
   const provider = settings.searchProvider ?? getConfig().search.provider;
   if (provider !== 'vector') {
     return fail('Semantic search is off — enable it in Settings first.');
@@ -62,7 +63,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
   // product has since been deleted restarts from the top — indexing is
   // idempotent, so a repeat costs time, never correctness.
   const cursorPublicId = parsePublicId(form.get('cursor'), 'product');
-  const cursorProduct = cursorPublicId ? await getProductByPublicId(env.DB, cursorPublicId) : null;
+  const cursorProduct = cursorPublicId ? await getProductByPublicId(tenantDb(), cursorPublicId) : null;
   const cursor = cursorProduct?.id ?? 0;
   const processedBefore = nonNegativeInteger(form.get('processed'));
 
@@ -71,8 +72,8 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     // separate look-ahead query. IDs are the keyset, so deletes cannot make us
     // skip or repeat rows the way OFFSET pagination can.
     const [rows, total] = await Promise.all([
-      listProductsAfterId(env.DB, cursor, BATCH_SIZE + 1),
-      countAllProducts(env.DB),
+      listProductsAfterId(tenantDb(), cursor, BATCH_SIZE + 1),
+      countAllProducts(tenantDb()),
     ]);
     const batch = rows.slice(0, BATCH_SIZE);
     const n = await indexProducts(batch);

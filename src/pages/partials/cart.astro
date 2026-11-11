@@ -1,5 +1,5 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../features/tenant/context';
 import { formatPrice } from '../../config';
 import { readCart, resolveCart, cartCount } from '../../features/cart/cart';
 import ProductImage from '../../features/products/ProductImage.astro';
@@ -13,8 +13,8 @@ export const prerender = false;
 
 const cart = readCart(Astro.cookies);
 const [{ lines, subtotalCents }, imageDeliverySetting] = await Promise.all([
-  resolveCart(env.DB, cart),
-  getSetting(env.DB, 'image_delivery'),
+  resolveCart(tenantDb(), cart),
+  getSetting(tenantDb(), 'image_delivery'),
 ]);
 const imageDelivery = imageDeliverySetting === 'cloudflare' ? 'cloudflare' : 'original';
 const count = cartCount(cart);

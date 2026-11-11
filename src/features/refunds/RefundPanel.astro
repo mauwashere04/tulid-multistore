@@ -1,8 +1,8 @@
 ---
+import { tenantDb } from '../tenant/context';
 import { formatPrice, formatDate } from '../../config';
 import type { Order } from '../orders/db';
 import { listRefunds, reversedRefundIds, refundableCents } from './db';
-import { env } from 'cloudflare:workers';
 
 interface Props {
   order: Order;
@@ -11,7 +11,7 @@ interface Props {
 
 const { order, timeZone } = Astro.props;
 
-const history = await listRefunds(env.DB, order.id);
+const history = await listRefunds(tenantDb(), order.id);
 const reversed = reversedRefundIds(history);
 const remaining = refundableCents(order);
 const method = order.payment_method;

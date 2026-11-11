@@ -1,5 +1,5 @@
+import { tenantDb } from '../../../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import {
   getPaymentProvider,
   isMethodAvailable,
@@ -18,7 +18,7 @@ const METHODS: PaymentMethod[] = ['stripe', 'lightning', 'opennode'];
 // (Stripe dashboard → /api/webhook/stripe, the Lightning mint → /api/webhook/lightning).
 export const POST: APIRoute = async ({ request, params }) => {
   const method = params.provider as PaymentMethod;
-  const settings = await getStoreSettings(env.DB);
+  const settings = await getStoreSettings(tenantDb());
   if (!METHODS.includes(method) || !isMethodAvailable(method, settings)) {
     return new Response('Unknown or unconfigured payment method', { status: 404 });
   }

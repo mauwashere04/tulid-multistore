@@ -1,5 +1,5 @@
+import { tenantDb } from '../../../../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { getConfig } from '../../../../config';
 import { getPageByPublicId, deletePage } from '../../../../features/pages/db';
 import { parsePageForm } from '../../../../features/pages/form';
@@ -15,7 +15,7 @@ export const prerender = false;
 // :id is the page_ public ID; numeric row ids are not accepted.
 export const POST: APIRoute = async ({ request, params, redirect }) => {
   const publicId = parsePublicId(params.id, 'page');
-  const existing = publicId ? await getPageByPublicId(env.DB, publicId) : null;
+  const existing = publicId ? await getPageByPublicId(tenantDb(), publicId) : null;
   if (!existing) return new Response('Not found', { status: 404 });
   const id = existing.id;
 
@@ -23,7 +23,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
 
   if (String(form.get('_action')) === 'delete') {
     // Drops the page and its media associations. The files stay in the library.
-    await deletePage(env.DB, id);
+    await deletePage(tenantDb(), id);
     await purgeCacheTags([CACHE_TAG.shell]);
     return redirect('/admin/pages', 303);
   }
@@ -35,10 +35,10 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
 
   // Keep the slug stable on rename: the form pre-fills the current slug.
   const slugBase = parsed.data.slug || existing.slug || parsed.data.title;
-  const slug = await uniquePageSlug(env.DB, slugBase, id);
+  const slug = await uniquePageSlug(tenantDb(), slugBase, id);
 
   const result = await savePageBody(
-    env.DB,
+    tenantDb(),
     existing,
     { ...parsed.data, slug },
     { baseUrl: getConfig().images.baseUrl },

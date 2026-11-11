@@ -1,5 +1,5 @@
+import { tenantDb } from '../../../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import {
   addMenuItem,
   moveMenuItem,
@@ -42,15 +42,15 @@ async function resolveTargetId(
 ): Promise<number | null> {
   if (targetType === 'page') {
     const publicId = parsePublicId(raw, 'page');
-    return publicId ? ((await getPageByPublicId(env.DB, publicId))?.id ?? null) : null;
+    return publicId ? ((await getPageByPublicId(tenantDb(), publicId))?.id ?? null) : null;
   }
   if (targetType === 'product') {
     const publicId = parsePublicId(raw, 'product');
-    return publicId ? ((await getProductByPublicId(env.DB, publicId))?.id ?? null) : null;
+    return publicId ? ((await getProductByPublicId(tenantDb(), publicId))?.id ?? null) : null;
   }
   if (targetType === 'category') {
     const publicId = parsePublicId(raw, 'category');
-    return publicId ? ((await getCategoryByPublicId(env.DB, publicId))?.id ?? null) : null;
+    return publicId ? ((await getCategoryByPublicId(tenantDb(), publicId))?.id ?? null) : null;
   }
   return null;
 }
@@ -134,7 +134,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
       if (targetId === null) return back('Choose a target first.');
     }
 
-    const result = await addMenuItem(env.DB, {
+    const result = await addMenuItem(tenantDb(), {
       location,
       targetType,
       targetId,
@@ -158,7 +158,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
   if (action === 'reorder') {
     const location = form.get('location');
     if (!isMenuLocation(location)) return new Response('Invalid location', { status: 400 });
-    const byPublicId = await menuItemIdsByPublicId(env.DB, location);
+    const byPublicId = await menuItemIdsByPublicId(tenantDb(), location);
     const ids = form
       .getAll('order')
       .map((v) => parsePublicId(v, 'navItem'))
@@ -169,28 +169,28 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     // duplicate-free permutation of this menu would leave rows sharing a
     // position. The client reloads on a non-OK response, so the merchant sees
     // the real order rather than an optimistic one.
-    const applied = await reorderMenuItems(env.DB, location, ids);
+    const applied = await reorderMenuItems(tenantDb(), location, ids);
     if (!applied) return back('That reorder did not match the menu. Reloading.');
     return saved();
   }
 
   // Row actions address the item by its nav_ public ID.
   const itemPublicId = parsePublicId(form.get('id'), 'navItem');
-  const id = itemPublicId ? await getMenuItemIdByPublicId(env.DB, itemPublicId) : null;
+  const id = itemPublicId ? await getMenuItemIdByPublicId(tenantDb(), itemPublicId) : null;
   if (id === null) return new Response('Invalid id', { status: 400 });
 
   if (action === 'move') {
-    await moveMenuItem(env.DB, id, form.get('direction') === 'up' ? 'up' : 'down');
+    await moveMenuItem(tenantDb(), id, form.get('direction') === 'up' ? 'up' : 'down');
     return saved();
   }
 
   if (action === 'remove') {
-    await removeMenuItem(env.DB, id);
+    await removeMenuItem(tenantDb(), id);
     return saved();
   }
 
   if (action === 'label') {
-    await setMenuItemLabel(env.DB, id, normalizeLabel(form.get('label')));
+    await setMenuItemLabel(tenantDb(), id, normalizeLabel(form.get('label')));
     return saved();
   }
 

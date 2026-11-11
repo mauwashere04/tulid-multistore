@@ -1,6 +1,6 @@
 ---
+import { tenantDb } from '../features/tenant/context';
 export const prerender = false;
-import { env } from 'cloudflare:workers';
 import Layout from '../layouts/Layout.astro';
 import { getConfig, formatPrice } from '../config';
 import { readCart, resolveCart } from '../features/cart/cart';
@@ -84,15 +84,15 @@ interface CheckoutLine {
 }
 let lines: CheckoutLine[] = [];
 if (productPublicId) {
-  const product = await getProductByPublicId(env.DB, productPublicId);
+  const product = await getProductByPublicId(tenantDb(), productPublicId);
   if (product && product.active) {
-    const variants = await listVariants(env.DB, product.id);
+    const variants = await listVariants(tenantDb(), product.id);
     const variant =
       variants.length > 0 && buyNowVariantId
         ? (variants.find((v) => v.public_id === buyNowVariantId) ?? null)
         : null;
     const extras = buyNowExtraIds.length
-      ? await getExtrasByPublicIds(env.DB, product.id, buyNowExtraIds)
+      ? await getExtrasByPublicIds(tenantDb(), product.id, buyNowExtraIds)
       : [];
     lines = [
       {
@@ -109,7 +109,7 @@ if (productPublicId) {
     ];
   }
 } else {
-  const { lines: cartLines } = await resolveCart(env.DB, readCart(Astro.cookies));
+  const { lines: cartLines } = await resolveCart(tenantDb(), readCart(Astro.cookies));
   lines = cartLines.map((l) => ({
     product: l.product,
     qty: l.qty,
@@ -254,14 +254,14 @@ if (submitted) {
           // provider handoff: the ord_ id ties reservation → pending payment →
           // settled order, and the access token is the only thing guest URLs
           // carry. Reservations keep using the ord_ public id.
-          const { publicId, accessToken } = await claimOrderIdentity(env.DB);
+          const { publicId, accessToken } = await claimOrderIdentity(tenantDb());
           const reservedItems = reservationItems(lines);
           const reservationTtl =
             rail === 'demo'
               ? DEMO_CHECKOUT_TTL_SECONDS
               : cfg.payments.lightning.invoiceExpiryMinutes * 60 + 5 * 60;
           const reserved = await reserveInventory(
-            env.DB,
+            tenantDb(),
             publicId,
             reservedItems,
             reservationTtl,
@@ -269,7 +269,7 @@ if (submitted) {
             purgeStockProductCache,
           );
           if (!reserved) {
-            await deleteGuestAccessIfUnsettled(env.DB, publicId);
+            await deleteGuestAccessIfUnsettled(tenantDb(), publicId);
             errors.push('Some inventory just sold out — please review your cart.');
           } else {
             const shippingAddress = {
@@ -314,7 +314,7 @@ if (submitted) {
                 });
                 return Astro.redirect(result.url, 303);
               }
-              const minted = await mintLightningOrder(env.DB, await getLightningBackend(), {
+              const minted = await mintLightningOrder(tenantDb(), await getLightningBackend(), {
                 origin: Astro.url.origin,
                 publicId,
                 accessToken,
@@ -336,8 +336,8 @@ if (submitted) {
               // the whole claim — held stock AND the guest credential — and show
               // a retryable message instead of a 500, so the shopper can try
               // again or pick another method.
-              await releaseInventoryReservation(env.DB, publicId, purgeStockProductCache);
-              await deleteGuestAccessIfUnsettled(env.DB, publicId);
+              await releaseInventoryReservation(tenantDb(), publicId, purgeStockProductCache);
+              await deleteGuestAccessIfUnsettled(tenantDb(), publicId);
               console.error(
                 JSON.stringify({
                   event: rail === 'lightning' ? 'lightning_invoice_failed' : 'checkout_create_failed',

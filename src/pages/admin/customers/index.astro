@@ -1,5 +1,5 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../../features/tenant/context';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { formatPrice, formatDate, getConfig } from '../../../config';
 import { countCustomers, listCustomers } from '../../../features/customers/db';
@@ -12,10 +12,10 @@ const dir = Astro.url.searchParams.get('dir');
 const PAGE_SIZE = 50;
 const { page, offset, totalPages } = paginate(
   Astro.url.searchParams,
-  await countCustomers(env.DB),
+  await countCustomers(tenantDb()),
   PAGE_SIZE,
 );
-const customers = await listCustomers(env.DB, orderByClause(sort, dir), PAGE_SIZE, offset);
+const customers = await listCustomers(tenantDb(), orderByClause(sort, dir), PAGE_SIZE, offset);
 const hrefFor = (p: number) =>
   queryHref('/admin/customers', { sort, dir, page: p > 1 ? p : undefined });
 const timeZone = Astro.locals.settings?.timeZone ?? getConfig().timeZone;

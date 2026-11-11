@@ -1,5 +1,5 @@
+import { tenantDb } from '../../../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { applyRefundEvent } from '../../../features/refunds/sync';
 import { listUnmatchedRefundEvents, dismissRefundEvent } from '../../../features/refunds/db';
 import { sendRefundNotice } from '../../../features/refunds/notify';
@@ -23,7 +23,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     const eventId = String(form.get('event_id') ?? '').trim();
     if (!eventId) return fail('Missing event.');
 
-    const events = await listUnmatchedRefundEvents(env.DB);
+    const events = await listUnmatchedRefundEvents(tenantDb());
     const stored = events.find((e) => e.provider_event_id === eventId);
     if (!stored) return fail('That event is no longer waiting to be reconciled.');
 
@@ -39,7 +39,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     }
 
     const outcome = await applyRefundEvent(
-      env.DB,
+      tenantDb(),
       stored.provider,
       {
         eventId: stored.provider_event_id,
@@ -59,7 +59,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     // Admin URLs carry the order's public ID, never the row id the correlation
     // worked with internally — one read to translate at the boundary.
     const orderUrl = async (orderId: number) => {
-      const order = await getOrder(env.DB, orderId);
+      const order = await getOrder(tenantDb(), orderId);
       return order?.public_id ? `/admin/orders/${order.public_id}` : '/admin/orders';
     };
     if (outcome.status === 'review') {
@@ -84,7 +84,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     const eventId = String(form.get('event_id') ?? '').trim();
     if (!eventId) return fail('Missing event.');
     const dismissed = await dismissRefundEvent(
-      env.DB,
+      tenantDb(),
       eventId,
       String(form.get('_admin') ?? '') || null,
     );
@@ -93,7 +93,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
       // already handled, or it is an uncorrelated refund that must never be
       // dismissed. Saying "no longer waiting" for the second would be a lie —
       // it is still queued, and still needs to be matched to an order.
-      const stillQueued = (await listUnmatchedRefundEvents(env.DB)).find(
+      const stillQueued = (await listUnmatchedRefundEvents(tenantDb())).find(
         (e) => e.provider_event_id === eventId,
       );
       return fail(

@@ -1,5 +1,5 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../features/tenant/context';
 import Layout from '../../layouts/Layout.astro';
 import { formatPrice, getConfig } from '../../config';
 import { getOrderByPublicId, listOrderItems } from '../../features/orders/db';
@@ -17,10 +17,10 @@ import { catalogPath } from '../../features/settings/home';
 const { token } = Astro.params;
 let order = null;
 if (token && isAccessToken(token)) {
-  const access = await resolveAccessToken(env.DB, token);
-  order = access ? await getOrderByPublicId(env.DB, access.order_public_id) : null;
+  const access = await resolveAccessToken(tenantDb(), token);
+  order = access ? await getOrderByPublicId(tenantDb(), access.order_public_id) : null;
 } else if (token && isLegacyPublicId(token)) {
-  order = await getOrderByPublicId(env.DB, token);
+  order = await getOrderByPublicId(tenantDb(), token);
 } else if (token) {
   return new Response('Not found', { status: 404 });
 }
@@ -34,7 +34,7 @@ Astro.response.headers.set('referrer-policy', 'no-referrer');
 // clearCart (not a raw delete) so the script-readable count cookie goes with it
 // and the header badge can't survive the purchase.
 if (order) clearCart(Astro.cookies);
-const items = order ? await listOrderItems(env.DB, order.id) : [];
+const items = order ? await listOrderItems(tenantDb(), order.id) : [];
 
 // Customer reference: the ord_ token portion for new orders; legacy orders keep
 // showing their previously communicated calculated number.

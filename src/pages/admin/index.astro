@@ -1,5 +1,5 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../features/tenant/context';
 import AdminLayout from '../../layouts/AdminLayout.astro';
 import { formatPrice, getConfig } from '../../config';
 import { countAllProducts, lowStockProducts } from '../../features/products/db';
@@ -12,12 +12,12 @@ import RevenueChart from '../../components/RevenueChart.astro';
 // (settings is populated by middleware; absent/incomplete → wizard.)
 if (!Astro.locals.settings?.setupComplete) return Astro.redirect('/admin/setup', 302);
 
-const stats = await orderStats(env.DB);
-const productCount = await countAllProducts(env.DB);
-const customerCount = await countCustomers(env.DB);
-const daily = await dailyOrderTotals(env.DB, 14);
-const recent = await listOrders(env.DB, 5);
-const lowStock = await lowStockProducts(env.DB, 5, 8);
+const stats = await orderStats(tenantDb());
+const productCount = await countAllProducts(tenantDb());
+const customerCount = await countCustomers(tenantDb());
+const daily = await dailyOrderTotals(tenantDb(), 14);
+const recent = await listOrders(tenantDb(), 5);
+const lowStock = await lowStockProducts(tenantDb(), 5, 8);
 const onCfg = getConfig().orderNumber;
 
 const cards = [

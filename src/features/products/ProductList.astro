@@ -2,7 +2,7 @@
 import Catalog from '#theme/Catalog.astro';
 import { loadCatalogPage } from '../storefront/catalog';
 import { getConfig } from '../../config';
-import { requireTenantDb } from '../tenant/registry';
+import { tenantDb } from '../tenant/context';
 
 /**
  * The catalog list. Mounted at `/` and at `/products` — the store needs a URL
@@ -22,8 +22,7 @@ interface Props {
 
 const { eyebrow = 'Shop', heading = 'All products' } = Astro.props;
 
-// M0 spike: the catalog (home and /products) reads through the tenant DB picked by Host.
-const model = await loadCatalogPage(requireTenantDb(Astro.locals), {
+const model = await loadCatalogPage(tenantDb(), {
   base: Astro.url.pathname,
   searchParams: Astro.url.searchParams,
   responseHeaders: Astro.response.headers,

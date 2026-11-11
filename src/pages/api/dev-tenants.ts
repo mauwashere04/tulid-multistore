@@ -10,5 +10,5 @@ export const prerender = false;
 export const GET: APIRoute = ({ url, locals }) => {
   const flag = (env as unknown as Record<string, unknown>).BENCH_ENABLED;
   if (flag !== '1' || !isLoopbackHost(url.hostname)) return new Response('Not found', { status: 404 });
-  return Response.json({ tenant: locals.tenant?.id ?? null, dbCalls, cronRuns });
+  return Response.json({ tenant: locals.tenant?.slug ?? null, dbCalls, cronRuns });
 };

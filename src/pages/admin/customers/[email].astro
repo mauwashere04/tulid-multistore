@@ -1,5 +1,5 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../../features/tenant/context';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { formatPrice, formatDate, getConfig } from '../../../config';
 import { getCustomerOrders, getCustomerSummary } from '../../../features/customers/db';
@@ -8,7 +8,7 @@ import { paginate, queryHref } from '../../../pagination';
 import Pagination from '../../../components/Pagination.astro';
 
 const email = Astro.params.email ? decodeURIComponent(Astro.params.email) : '';
-const summary = email ? await getCustomerSummary(env.DB, email) : null;
+const summary = email ? await getCustomerSummary(tenantDb(), email) : null;
 
 // Unknown email (no orders) → 404, so the page can't be used to probe addresses.
 if (!summary) {
@@ -21,7 +21,7 @@ const { page, offset, totalPages } = paginate(
   summary.orders,
   PAGE_SIZE,
 );
-const orders = await getCustomerOrders(env.DB, email, PAGE_SIZE, offset);
+const orders = await getCustomerOrders(tenantDb(), email, PAGE_SIZE, offset);
 const base = `/admin/customers/${encodeURIComponent(email)}`;
 const hrefFor = (p: number) => queryHref(base, { page: p > 1 ? p : undefined });
 const onCfg = getConfig().orderNumber;

@@ -1,3 +1,4 @@
+import { tenantDb } from '../tenant/context';
 import { env } from 'cloudflare:workers';
 import { getConfig } from '../../config';
 import type { Product } from '../products/db';
@@ -25,7 +26,7 @@ export type { SearchProvider, SearchResult } from './provider';
  */
 async function effectiveProvider(): Promise<'fts' | 'vector'> {
   try {
-    const runtime = await getSetting(env.DB, 'search_provider');
+    const runtime = await getSetting(tenantDb(), 'search_provider');
     if (runtime === 'fts' || runtime === 'vector') return runtime;
   } catch {
     // settings table absent (pre-migration) → use the build-time default
@@ -62,7 +63,7 @@ async function vectorReady(): Promise<boolean> {
 export async function getRelatedByVector(productId: number, limit = 4): Promise<Product[]> {
   if (!(await vectorReady())) return [];
   try {
-    return await relatedByVector(env.VECTORIZE!, env.DB, productId, limit);
+    return await relatedByVector(env.VECTORIZE!, tenantDb(), productId, limit);
   } catch {
     return []; // Vectorize hiccup → fall back to category-based related
   }
@@ -77,8 +78,8 @@ export async function getRelatedByVector(productId: number, limit = 4): Promise<
  */
 async function storeRelatedIdsReady(productId: number, limit: number): Promise<void> {
   try {
-    const related = await relatedByVector(env.VECTORIZE!, env.DB, productId, limit);
-    await setRelatedIds(env.DB, productId, related.map((p) => p.id));
+    const related = await relatedByVector(env.VECTORIZE!, tenantDb(), productId, limit);
+    await setRelatedIds(tenantDb(), productId, related.map((p) => p.id));
   } catch {
     // Leave the column as-is; the page still renders with the category fallback.
   }
@@ -101,7 +102,7 @@ export async function getRelatedStored(
   const ids = parseRelatedIds(product.related_ids);
   if (ids === null) return null; // never computed → caller decides to backfill
   if (ids.length === 0) return [];
-  const found = await getProductsByIds(env.DB, ids.slice(0, limit));
+  const found = await getProductsByIds(tenantDb(), ids.slice(0, limit));
   // Preserve similarity order; getProductsByIds returns rows in id order.
   const byId = new Map(found.map((p) => [p.id, p]));
   return ids.map((id) => byId.get(id)).filter((p): p is Product => p !== undefined);
@@ -109,16 +110,16 @@ export async function getRelatedStored(
 
 export async function getSearchProvider(): Promise<SearchProvider> {
   const cfg = getConfig().search;
-  if (!(await vectorReady())) return createFtsSearch(env.DB);
+  if (!(await vectorReady())) return createFtsSearch(tenantDb());
 
   const vector = createVectorSearch({
-    db: env.DB,
+    db: tenantDb(),
     ai: env.AI!,
     index: env.VECTORIZE!,
     model: cfg.embeddingModel,
     topK: cfg.topK,
   });
-  const fts = createFtsSearch(env.DB);
+  const fts = createFtsSearch(tenantDb());
   return {
     // HYBRID: semantic + keyword. Run both and merge — semantic catches meaning
     // (no shared words), FTS catches exact/prefix/typo ("leathe" → "leather"). A
@@ -166,7 +167,7 @@ export async function getSearchProvider(): Promise<SearchProvider> {
  */
 export async function indexProduct(p: Product): Promise<void> {
   if (!(await vectorReady())) return;
-  const cats = await categoriesForProduct(env.DB, p.id);
+  const cats = await categoriesForProduct(tenantDb(), p.id);
   const text = productEmbedText(p, cats.map((c) => c.name));
   const values = await embedText(env.AI!, getConfig().search.embeddingModel, text);
   await env.VECTORIZE!.upsert([{ id: String(p.id), values }]);
@@ -188,7 +189,7 @@ export async function indexProducts(products: Product[]): Promise<number> {
   const model = getConfig().search.embeddingModel;
   const vectors = await Promise.all(
     products.map(async (p) => {
-      const cats = await categoriesForProduct(env.DB, p.id);
+      const cats = await categoriesForProduct(tenantDb(), p.id);
       const values = await embedText(env.AI!, model, productEmbedText(p, cats.map((c) => c.name)));
       return { id: String(p.id), values };
     }),

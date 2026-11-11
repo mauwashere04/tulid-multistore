@@ -1,5 +1,5 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../../features/tenant/context';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { formatPrice } from '../../../config';
 import { listAllProducts, countAllProducts } from '../../../features/products/db';
@@ -32,16 +32,16 @@ const filterClause = productFilterClause(filters);
 const filtered = hasProductFilters(filters);
 
 const PAGE_SIZE = 30;
-const matchCount = await countAllProducts(env.DB, filterClause);
+const matchCount = await countAllProducts(tenantDb(), filterClause);
 const { page, offset, totalPages } = paginate(
   Astro.url.searchParams,
   matchCount,
   PAGE_SIZE,
 );
-const products = await listAllProducts(env.DB, PAGE_SIZE, offset, order, filterClause);
+const products = await listAllProducts(tenantDb(), PAGE_SIZE, offset, order, filterClause);
 // Bounded to this page of rows, so the nav warning costs one query, not one
 // per product.
-const menuRefs = await menuReferencesFor(env.DB, 'product', products.map((p) => p.id));
+const menuRefs = await menuReferencesFor(tenantDb(), 'product', products.map((p) => p.id));
 // Sort and pagination links carry the active filters, so paging or re-sorting
 // a filtered list doesn't silently drop back to everything.
 const filterQuery = productFilterParams(filters);

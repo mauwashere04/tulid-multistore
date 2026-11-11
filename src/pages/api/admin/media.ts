@@ -1,5 +1,5 @@
+import { tenantDb } from '../../../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { getConfig } from '../../../config';
 import {
   listMedia,
@@ -53,10 +53,10 @@ export interface MediaListItem {
  * than rendering an empty grid.
  */
 export async function loadMediaPage(limit: number, offset: number) {
-  const items = await listMedia(env.DB, limit, offset);
+  const items = await listMedia(tenantDb(), limit, offset);
   // One bulk resolve for the whole page — never one usage query per row.
   const usage = await mediaUsageForIds(
-    env.DB,
+    tenantDb(),
     items.map((m) => m.id),
   );
   return { items, usage, baseUrl: getConfig().images.baseUrl };
@@ -78,7 +78,7 @@ function serialize(media: Media, inUse: boolean, baseUrl: string): MediaListItem
 // GET /api/admin/media — paginated library JSON for the picker.
 export const GET: APIRoute = async ({ url }) => {
   const { limit, offset } = parseMediaListQuery(url.searchParams);
-  const total = await countMedia(env.DB);
+  const total = await countMedia(tenantDb());
   const { items, usage, baseUrl } = await loadMediaPage(limit, offset);
 
   return new Response(
@@ -127,7 +127,7 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
   const uploaded = [];
   const baseUrl = getConfig().images.baseUrl;
   for (const file of files) {
-    const media = await uploadMedia(env.DB, getStorage(), await optimizeUpload(file), file.name);
+    const media = await uploadMedia(tenantDb(), getStorage(), await optimizeUpload(file), file.name);
     uploaded.push({
       // med_ public ID — never the row id.
       id: media.public_id,
@@ -146,7 +146,7 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
     const transformOrigin = new URL(request.url).origin;
     ctx.waitUntil(
       (async () => {
-        if ((await getSetting(env.DB, 'image_delivery')) !== 'cloudflare') return;
+        if ((await getSetting(tenantDb(), 'image_delivery')) !== 'cloudflare') return;
         for (const m of uploaded) {
           await prewarmImageTransforms(m.imageKey, baseUrl, transformOrigin);
         }

@@ -1,5 +1,5 @@
+import { tenantDb, canonicalOrigin } from '../../../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { listProducts, countProducts } from '../../../features/products/db';
 import { categoriesForProducts } from '../../../features/categories/db';
 import { getSearchProvider } from '../../../features/search';
@@ -23,7 +23,7 @@ export const OPTIONS: APIRoute = () => catalogPreflight();
  */
 export const GET: APIRoute = async ({ url }) => {
   const { query: q, limit, offset } = parseCatalogListQuery(url.searchParams);
-  const origin = publicOrigin(url.origin, env.CANONICAL_ORIGIN);
+  const origin = publicOrigin(url.origin, canonicalOrigin());
 
   let page;
   let total;
@@ -32,13 +32,13 @@ export const GET: APIRoute = async ({ url }) => {
     total = result.total;
     page = result.products;
   } else {
-    page = await listProducts(env.DB, limit, offset);
-    total = await countProducts(env.DB);
+    page = await listProducts(tenantDb(), limit, offset);
+    total = await countProducts(tenantDb());
   }
 
   const imageBaseUrl = getConfig().images.baseUrl;
   const categories = await categoriesForProducts(
-    env.DB,
+    tenantDb(),
     page.map((p) => p.id),
   );
   const products = page.map((p) =>

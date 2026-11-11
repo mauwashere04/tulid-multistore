@@ -70,14 +70,10 @@
 		}
 	],
 	"d1_databases": [
-		{
-			"binding": "DB",
-			"database_name": "minshop-db",
-			"migrations_dir": "migrations"
-		},
-		// tulid M0 spike: one D1 per tenant, picked by Host in src/middleware.ts via
-		// src/features/tenant/registry.ts. LOCAL ONLY: the database_id values are placeholders that keep the two
-		// local SQLite files apart; nothing is provisioned on Cloudflare and nothing is deployed.
+		// tulid: one D1 per store, picked by Host in src/middleware.ts via src/features/tenant/tenants.json.
+		// There is deliberately NO shared "DB" binding: a code path that forgets the tenant fails loudly instead of
+		// reading another store's data (tools/check-no-legacy-db.mjs enforces it). The database_id values below are
+		// LOCAL placeholders that keep the SQLite files apart; nothing is provisioned on Cloudflare or deployed.
 		{
 			"binding": "DB_ALPHA",
 			"database_name": "tulid-alpha",

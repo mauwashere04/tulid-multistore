@@ -1,30 +1,36 @@
 import type { D1Database } from '@cloudflare/workers-types';
+import registryJson from './tenants.json';
 
 /**
- * M0 spike: the tenant registry. One entry per store: the hostname it is served on and the D1 binding that
- * holds its data. The hostname-to-binding map is code, not a database, so resolving a tenant costs no I/O and an
- * unknown host never reaches any database.
+ * The tenant registry. One entry per store: the hostnames it is served on, the D1 binding that holds its data,
+ * its public origin, its currency and its theme. Resolving a tenant is a lookup in this bundled file, so it costs
+ * no I/O and an unknown host never reaches any database. The file holds no secrets.
  *
- * Adding a store means adding an entry here plus a `d1_databases` binding in wrangler.jsonc. (M1 decides whether
- * this stays a file or moves to something generated at deploy time.)
+ * Adding a store means an entry in tenants.json plus a `d1_databases` binding in wrangler.jsonc
+ * (scripts/add-store.mjs does both for local development).
  */
-export type TenantBinding = 'DB_ALPHA' | 'DB_BETA';
+export type TenantStatus = 'active' | 'suspended' | 'provisioning';
 
 export interface TenantEntry {
-  /** Short stable id, used in logs and counters. */
-  id: string;
-  /** Lowercase hostname without port. */
-  host: string;
-  /** Name of the D1 binding in wrangler.jsonc. */
-  binding: TenantBinding;
+  /** Short stable id: lowercase letters, digits and dashes. Used in R2 keys (t/<slug>/), logs and counters. */
+  slug: string;
+  /** Lowercase hostnames without port. */
+  hostnames: string[];
+  /** Name of the D1 binding in wrangler.jsonc, e.g. DB_ALPHA. */
+  dbBinding: string;
+  /** Public origin used for absolute URLs and emails, e.g. https://shop.example.com. No path. */
+  canonicalOrigin: string;
+  /** ISO 4217 code, lowercase. One currency per store. */
+  currency: string;
+  /** Theme id from src/themes. Carried per store; the theme itself is still chosen at build time. */
+  themeId: string;
+  status: TenantStatus;
 }
 
-export const TENANTS: readonly TenantEntry[] = [
-  { id: 'alpha', host: 'alpha.localhost', binding: 'DB_ALPHA' },
-  { id: 'beta', host: 'beta.localhost', binding: 'DB_BETA' },
-];
-
-const BY_HOST: ReadonlyMap<string, TenantEntry> = new Map(TENANTS.map((t) => [t.host, t]));
+const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
+const BINDING = /^DB_[A-Z0-9_]+$/;
+const HOSTNAME = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+const STATUSES: readonly TenantStatus[] = ['active', 'suspended', 'provisioning'];
 
 /** Lowercase, drop the port and a trailing dot. Returns '' for a missing header. */
 export function normalizeHost(raw: string | null | undefined): string {
@@ -32,37 +38,106 @@ export function normalizeHost(raw: string | null | undefined): string {
   return raw.trim().toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
 }
 
-/** The tenant that owns this Host header, or null. Pure: no I/O. */
+/** localhost, *.localhost and 127.0.0.1 only. Keeps dev-only routes and http origins off real hostnames. */
+export function isLoopbackHost(hostname: string): boolean {
+  const h = normalizeHost(hostname);
+  return h === 'localhost' || h === '127.0.0.1' || h.endsWith('.localhost');
+}
+
+function fail(index: number, message: string): never {
+  throw new Error(`tenants.json entry ${index}: ${message}`);
+}
+
+/** Validate the registry file contents. Pure: used at startup, by the dashboard and by tests. */
+export function parseRegistry(input: unknown): TenantEntry[] {
+  const list = (input as { tenants?: unknown } | null)?.tenants;
+  if (!Array.isArray(list)) throw new Error('tenants.json must be { "tenants": [...] }');
+  const slugs = new Set<string>();
+  const hosts = new Set<string>();
+  const bindings = new Set<string>();
+  return list.map((raw: Record<string, unknown>, i) => {
+    const slug = String(raw.slug ?? '');
+    if (!SLUG.test(slug)) fail(i, `bad slug "${slug}"`);
+    if (slugs.has(slug)) fail(i, `duplicate slug "${slug}"`);
+    slugs.add(slug);
+
+    const hostnames = Array.isArray(raw.hostnames) ? raw.hostnames.map((h) => String(h)) : [];
+    if (hostnames.length === 0) fail(i, 'needs at least one hostname');
+    for (const h of hostnames) {
+      if (h !== normalizeHost(h) || !HOSTNAME.test(h)) fail(i, `bad hostname "${h}" (lowercase, no port)`);
+      if (hosts.has(h)) fail(i, `hostname "${h}" is used by two tenants`);
+      hosts.add(h);
+    }
+
+    const dbBinding = String(raw.dbBinding ?? '');
+    if (!BINDING.test(dbBinding)) fail(i, `bad dbBinding "${dbBinding}" (DB_UPPER_CASE)`);
+    if (bindings.has(dbBinding)) fail(i, `binding "${dbBinding}" is used by two tenants`);
+    bindings.add(dbBinding);
+
+    let canonicalOrigin = String(raw.canonicalOrigin ?? '');
+    try {
+      const u = new URL(canonicalOrigin);
+      if (u.pathname !== '/' || u.search || u.hash || u.username || u.password) throw new Error('has a path');
+      if (u.protocol !== 'https:' && !(u.protocol === 'http:' && isLoopbackHost(u.hostname))) throw new Error('needs https');
+      canonicalOrigin = u.origin;
+    } catch (e) {
+      fail(i, `bad canonicalOrigin "${canonicalOrigin}" (${(e as Error).message}; https origin, http only for localhost)`);
+    }
+
+    const currency = String(raw.currency ?? '').toLowerCase();
+    try {
+      new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase() });
+    } catch {
+      fail(i, `bad currency "${currency}"`);
+    }
+
+    const themeId = String(raw.themeId ?? '');
+    if (!/^[a-z0-9-]+$/.test(themeId)) fail(i, `bad themeId "${themeId}"`);
+
+    const status = String(raw.status ?? '') as TenantStatus;
+    if (!STATUSES.includes(status)) fail(i, `bad status "${status}"`);
+
+    return { slug, hostnames, dbBinding, canonicalOrigin, currency, themeId, status };
+  });
+}
+
+/** Every tenant in the file, validated once at startup. */
+export const TENANTS: readonly TenantEntry[] = parseRegistry(registryJson);
+
+const BY_HOST: ReadonlyMap<string, TenantEntry> = new Map(
+  TENANTS.filter((t) => t.status === 'active').flatMap((t) => t.hostnames.map((h) => [h, t] as const)),
+);
+
+/** The active tenant that owns this Host header, or null. Pure: no I/O. */
 export function resolveTenant(hostHeader: string | null | undefined): TenantEntry | null {
   return BY_HOST.get(normalizeHost(hostHeader)) ?? null;
 }
 
-/** localhost, *.localhost and 127.0.0.1 only. Used to keep dev-only routes off real hostnames. */
-export function isLoopbackHost(hostname: string): boolean {
-  const h = normalizeHost(hostname);
-  return h === 'localhost' || h === '127.0.0.1' || h.endsWith('.localhost');
+/** Tenants that serve traffic and get cron sweeps. */
+export function activeTenants(): readonly TenantEntry[] {
+  return TENANTS.filter((t) => t.status === 'active');
 }
 
 // ── dev-only instrumentation ────────────────────────────────────────────────────────────────────────────────
 // Counters live in module memory (one Worker isolate). They only move when BENCH_ENABLED=1 (gitignored
 // .dev.vars), so a deployed Worker gets the raw binding and pays nothing.
 
-/** Calls that touched each tenant's D1 (prepare / batch / exec / dump), by tenant id. */
+/** Calls that touched each tenant's D1 (prepare / batch / exec / dump), by slug. */
 export const dbCalls: Record<string, number> = {};
-/** Completed cron sweeps, by tenant id. */
+/** Completed cron sweeps, by slug. */
 export const cronRuns: Record<string, number> = {};
 
 const COUNTED = new Set<PropertyKey>(['prepare', 'batch', 'exec', 'dump']);
 const wrapped = new Map<string, D1Database>();
 
-function counting(db: D1Database, id: string): D1Database {
+function counting(db: D1Database, slug: string): D1Database {
   return new Proxy(db, {
     get(target, prop) {
       const value = Reflect.get(target, prop, target);
       if (typeof value !== 'function') return value;
       if (COUNTED.has(prop)) {
         return (...args: unknown[]) => {
-          dbCalls[id] = (dbCalls[id] ?? 0) + 1;
+          dbCalls[slug] = (dbCalls[slug] ?? 0) + 1;
           return value.apply(target, args);
         };
       }
@@ -71,22 +146,19 @@ function counting(db: D1Database, id: string): D1Database {
   });
 }
 
-type TenantEnv = { BENCH_ENABLED?: string } & Record<TenantBinding, D1Database>;
+type TenantEnv = { BENCH_ENABLED?: string } & Record<string, unknown>;
 
 /** The D1 for a tenant. Counted when BENCH_ENABLED=1, otherwise the raw binding. */
 export function tenantDatabase(tenant: TenantEntry, env: TenantEnv): D1Database {
-  const raw = env[tenant.binding];
+  const raw = env[tenant.dbBinding] as D1Database | undefined;
+  if (!raw) {
+    throw new Error(`D1 binding ${tenant.dbBinding} for tenant "${tenant.slug}" is missing from wrangler.jsonc`);
+  }
   if (env.BENCH_ENABLED !== '1') return raw;
-  let db = wrapped.get(tenant.id);
+  let db = wrapped.get(tenant.slug);
   if (!db) {
-    db = counting(raw, tenant.id);
-    wrapped.set(tenant.id, db);
+    db = counting(raw, tenant.slug);
+    wrapped.set(tenant.slug, db);
   }
   return db;
-}
-
-/** The request's tenant DB. Throws instead of falling back to env.DB, so a missed conversion is loud. */
-export function requireTenantDb(locals: { tenantDb?: D1Database }): D1Database {
-  if (!locals.tenantDb) throw new Error('No tenant database on this request (tenant middleware did not run).');
-  return locals.tenantDb;
 }

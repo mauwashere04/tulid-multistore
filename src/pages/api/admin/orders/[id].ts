@@ -1,5 +1,5 @@
+import { tenantDb } from '../../../../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import {
   getOrder,
   getOrderByPublicId,
@@ -58,7 +58,7 @@ export const prerender = false;
 // row ids are not accepted.
 export const POST: APIRoute = async ({ request, params, redirect }) => {
   const publicId = parseOrderOrLegacyPublicId(params.id, 'order');
-  const existing = publicId ? await getOrderByPublicId(env.DB, publicId) : null;
+  const existing = publicId ? await getOrderByPublicId(tenantDb(), publicId) : null;
   if (!existing) return new Response('Not found', { status: 404 });
   const id = existing.id;
 
@@ -67,7 +67,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
   const back = redirect(`/admin/orders/${publicId}`, 303);
 
   if (action === 'unfulfill') {
-    await unfulfillOrder(env.DB, id);
+    await unfulfillOrder(tenantDb(), id);
     return back;
   }
 
@@ -88,7 +88,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
   if (action === 'resolve_inventory_exception') {
     const exceptionId = parsePublicId(form.get('exception_id'), 'inventoryException');
     if (!exceptionId) return fail('Invalid inventory exception.');
-    const resolved = await resolveInventoryException(env.DB, id, exceptionId);
+    const resolved = await resolveInventoryException(tenantDb(), id, exceptionId);
     return resolved ? notice('Inventory exception marked reconciled.') : fail('That inventory exception is already resolved or does not belong to this order.');
   }
 
@@ -113,7 +113,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
     // Rotation kills every old link the instant it lands, so refuse up front
     // when no email provider could deliver the replacement — otherwise the
     // customer would lose access with nothing on the way.
-    if (!(await getEmailProvider(await getStoreSettings(env.DB)))) {
+    if (!(await getEmailProvider(await getStoreSettings(tenantDb())))) {
       return fail(
         'Email is not configured, so the replacement link could not be delivered. Nothing was changed.',
       );
@@ -121,12 +121,12 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
     // Atomic: rotates the token AND queues the versioned
     // guest-link-reissue:<generation> notification in one D1 batch; refuses
     // unsettled checkouts (and unknown registry rows).
-    const reissued = await reissueGuestAccess(env.DB, existing.public_id);
+    const reissued = await reissueGuestAccess(tenantDb(), existing.public_id);
     if (!reissued) {
       return fail('Only settled orders with a guest link can be reissued.');
     }
     try {
-      await deliverOrderNotifications(env.DB, id, new URL(request.url).origin);
+      await deliverOrderNotifications(tenantDb(), id, new URL(request.url).origin);
     } catch (err) {
       // The row stays queued; the piggyback sweep will retry it.
       console.error('Guest-link reissue delivery failed:', err);
@@ -138,7 +138,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
 
   // Refund through the provider. Moves money.
   if (action === 'refund') {
-    const order = await getOrder(env.DB, id);
+    const order = await getOrder(tenantDb(), id);
     if (!order?.provider_session_id) return back;
 
     // Local guards first, before building a provider client: constructing one
@@ -175,7 +175,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
     // Absolute, not additive: the provider now holds the full total. The
     // charge.refunded webhook that follows reports the same number and is
     // therefore a no-op rather than a second refund.
-    const synced = await syncProviderRefund(env.DB, {
+    const synced = await syncProviderRefund(tenantDb(), {
       orderId: id,
       cumulativeRefundedCents: order.amount_total_cents,
       provider: order.payment_method ?? 'stripe',
@@ -194,12 +194,12 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
 
   // Record money already returned outside the provider. Moves no money.
   if (action === 'record_refund') {
-    const order = await getOrder(env.DB, id);
+    const order = await getOrder(tenantDb(), id);
     if (!order) return fail('Order not found.');
     const amount = cents();
     if (!Number.isFinite(amount) || amount <= 0) return fail('Enter a refund amount above zero.');
 
-    const result = await recordExternalRefund(env.DB, {
+    const result = await recordExternalRefund(tenantDb(), {
       orderId: id,
       amountCents: amount,
       // Same order + amount + note submitted twice is a double-click, not two
@@ -233,7 +233,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
   // Reconcile a refund the merchant made in the provider's own dashboard, for
   // when the webhook never arrived. Absolute: this is the provider's total.
   if (action === 'sync_refund') {
-    const order = await getOrder(env.DB, id);
+    const order = await getOrder(tenantDb(), id);
     if (!order) return fail('Order not found.');
     const amount = cents();
     if (!Number.isFinite(amount) || amount < 0) return fail('Enter the total refunded so far.');
@@ -241,7 +241,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
       return fail('That is more than the order total.');
     }
 
-    const result = await syncProviderRefund(env.DB, {
+    const result = await syncProviderRefund(tenantDb(), {
       orderId: id,
       cumulativeRefundedCents: amount,
       provider: order.payment_method ?? 'stripe',
@@ -259,7 +259,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
     // added to what was recorded by hand. The generated aggregate clamps, so
     // without this the conflict would be absorbed silently — the webhook path
     // has always checked, and this path must too.
-    const conflict = await openReviewIfOverRefunded(env.DB, id);
+    const conflict = await openReviewIfOverRefunded(tenantDb(), id);
     await sendRefundNotice(id, result.deltaCents, new URL(request.url).origin);
     if (conflict) {
       return fail(
@@ -274,9 +274,9 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
   // here at the boundary and the ledger write stays integer.
   if (action === 'void_refund') {
     const refundPublicId = parseOrderOrLegacyPublicId(form.get('refund_id'), 'refund');
-    const target = refundPublicId ? await getRefundByPublicId(env.DB, refundPublicId) : null;
+    const target = refundPublicId ? await getRefundByPublicId(tenantDb(), refundPublicId) : null;
     if (!target || target.order_id !== id) return fail('Invalid refund.');
-    const result = await voidRecordedRefund(env.DB, {
+    const result = await voidRecordedRefund(tenantDb(), {
       refundId: target.id,
       idempotencyKey: `void:${target.id}`,
       reason,
@@ -293,21 +293,21 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
   }
 
   if (action === 'review_refund') {
-    await acknowledgeRefundReview(env.DB, id, admin);
+    await acknowledgeRefundReview(tenantDb(), id, admin);
     return back;
   }
 
   /** Attempt outbox delivery of the shipped notice; true iff an email will go. */
   const queueShippedDelivery = async (orderId: number): Promise<boolean> => {
-    const settings = await getStoreSettings(env.DB);
-    const order = await getOrder(env.DB, orderId);
+    const settings = await getStoreSettings(tenantDb());
+    const order = await getOrder(tenantDb(), orderId);
     const willEmail =
       !!order?.email &&
       shouldSendCustomerOrderEmail(order.payment_method) &&
       !!(await getEmailProvider(settings));
     if (willEmail) {
       try {
-        await deliverOrderNotifications(env.DB, orderId, new URL(request.url).origin, settings);
+        await deliverOrderNotifications(tenantDb(), orderId, new URL(request.url).origin, settings);
       } catch (err) {
         // Row stays queued; the piggyback sweep retries it.
         console.error('Shipped-notification delivery failed:', err);
@@ -325,7 +325,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
   if (action === 'label_discard') {
     // Quotes and definitively-failed attempts only. A SUBMITTED purchase may
     // still be completing at Shippo — only reconciliation can settle those.
-    return (await discardLabelAttempt(env.DB, id))
+    return (await discardLabelAttempt(tenantDb(), id))
       ? notice('Label attempt discarded. You can fetch rates again.')
       : fail('There is no discardable label attempt — a submitted purchase must be reconciled with Shippo instead.');
   }
@@ -336,7 +336,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
     // order — if the lost request completes after all, its label will exist
     // only at Shippo. Reconciliation is always the safe path; this exists for
     // attempts whose POST plausibly never left the building.
-    return (await forceDiscardLabelAttempt(env.DB, id))
+    return (await forceDiscardLabelAttempt(tenantDb(), id))
       ? notice(
           'Attempt force-discarded. If the original request did reach Shippo, its label will appear only in your Shippo dashboard.',
         )
@@ -348,9 +348,9 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
   // durably records (found a SUCCESS transaction → same guarded completion as
   // a live purchase) an ambiguous attempt.
   if (action === 'label_reconcile') {
-    const token = await getSecret(env.DB, 'shippo_api_key');
+    const token = await getSecret(tenantDb(), 'shippo_api_key');
     if (!token) return fail('Add a Shippo API token in Settings first.');
-    const record = await getLabelRecord(env.DB, id);
+    const record = await getLabelRecord(tenantDb(), id);
     const settleable =
       record &&
       record.claim_token &&
@@ -380,7 +380,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
       // Bought, then refunded at the provider: record the original transaction
       // for the audit trail; only that recording reopens quoting.
       const refFound = outcome.value.label;
-      const audited = await recordRefundedAttempt(env.DB, id, record.claim_token!, {
+      const audited = await recordRefundedAttempt(tenantDb(), id, record.claim_token!, {
         transactionId: refFound.transactionId,
         provider: refFound.provider,
         service: rate?.service ?? record.service ?? '',
@@ -396,7 +396,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
     }
     if (outcome.value.state === 'none') {
       const failed = await markLabelFailed(
-        env.DB,
+        tenantDb(),
         id,
         record.claim_token!,
         'Reconciled with Shippo: the attempt terminated in ERROR without purchasing.',
@@ -407,7 +407,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
       return notice('Shippo explicitly reports the attempt failed without purchasing. You can fetch rates again.');
     }
     const found = outcome.value.label;
-    const recorded = await recordPurchased(env.DB, id, record.claim_token!, {
+    const recorded = await recordPurchased(tenantDb(), id, record.claim_token!, {
       transactionId: found.transactionId,
       provider: found.provider,
       service: rate?.service ?? record.service ?? '',
@@ -431,7 +431,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
   }
 
   if (action === 'label_rates' || action === 'buy_label') {
-    const token = await getSecret(env.DB, 'shippo_api_key');
+    const token = await getSecret(tenantDb(), 'shippo_api_key');
     if (!token) return fail('Add a Shippo API token in Settings first.');
     if (!existing.ship_address) return fail('This order has no shipping address.');
     let raw: ShippingAddress;
@@ -478,7 +478,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
           `International labels aren’t supported yet (this order ships to ${shipTo.country.toUpperCase()}). Buy this label in your Shippo dashboard, then record the tracking number here.`,
         );
       }
-      const settings = await getStoreSettings(env.DB);
+      const settings = await getStoreSettings(tenantDb());
       const parsed = parseParcelForm(
         {
           length: String(form.get('parcel_length') ?? ''),
@@ -491,9 +491,9 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
       if (!parsed.parcel) return fail(parsed.error ?? 'Check the parcel fields.');
 
       // Remember for next time regardless of whether a label gets bought.
-      await setSetting(env.DB, 'ship_from', JSON.stringify(from));
+      await setSetting(tenantDb(), 'ship_from', JSON.stringify(from));
       await setSetting(
-        env.DB,
+        tenantDb(),
         'parcel_default',
         JSON.stringify({
           length: parsed.parcel.length,
@@ -514,7 +514,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
       // The quote binds to THIS order in D1. Refusal means a purchase is in
       // progress, done, or the order is no longer labelable (unpaid, fulfilled,
       // pickup) — nothing was charged either way.
-      if (!(await recordQuote(env.DB, id, rates.value.shipmentId))) {
+      if (!(await recordQuote(tenantDb(), id, rates.value.shipmentId))) {
         return fail('This order can’t fetch rates right now — a label purchase already exists or the order is no longer eligible.');
       }
       return back;
@@ -524,18 +524,18 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
     // one concurrent submit wins, and the shipment bought from is the row's.
     const rateId = String(form.get('rate') ?? '').trim();
     if (!rateId) return fail('Pick a rate first.');
-    const claim = await claimPurchase(env.DB, id, rateId);
+    const claim = await claimPurchase(tenantDb(), id, rateId);
     if (!claim) {
       return fail('No open quote to purchase — fetch rates first (or a purchase is already under way).');
     }
     const rates = await getShipmentRates(token, claim.shipmentId);
     if (!rates.ok) {
-      await markLabelFailed(env.DB, id, claim.claimToken, rates.error);
+      await markLabelFailed(tenantDb(), id, claim.claimToken, rates.error);
       return fail(rates.error);
     }
     const rate = rates.value.find((r) => r.rateId === rateId);
     if (!rate) {
-      await markLabelFailed(env.DB, id, claim.claimToken, 'Selected rate no longer offered.');
+      await markLabelFailed(tenantDb(), id, claim.claimToken, 'Selected rate no longer offered.');
       return fail('That rate is no longer offered. Fetch rates again.');
     }
 
@@ -545,19 +545,19 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
         // The charge MAY have landed. Park it — never auto-retry a purchase —
         // and point the merchant at the dashboard record (tagged with the
         // order id via metadata) before they explicitly discard.
-        await markLabelUncertain(env.DB, id, claim.claimToken, bought.error);
+        await markLabelUncertain(tenantDb(), id, claim.claimToken, bought.error);
         return fail(
           `Shippo’s answer was lost mid-purchase (${bought.error}) — the label MAY have been bought. Use “Reconcile with Shippo” on this order to settle it either way.`,
         );
       }
-      await markLabelFailed(env.DB, id, claim.claimToken, bought.error);
+      await markLabelFailed(tenantDb(), id, claim.claimToken, bought.error);
       return fail(bought.error);
     }
 
     // One batch: label row, guarded fulfillment, label URL, and the durable
     // shipped-notification row. A crash after the charge can no longer leave a
     // paid label unrecorded, and the email survives via the outbox sweep.
-    const recorded = await recordPurchased(env.DB, id, claim.claimToken, {
+    const recorded = await recordPurchased(tenantDb(), id, claim.claimToken, {
       transactionId: bought.value.transactionId,
       provider: rate.provider,
       service: rate.service,
@@ -596,7 +596,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
   // Fulfill
   const carrier = String(form.get('carrier') ?? '').trim() || null;
   const trackingNumber = String(form.get('tracking_number') ?? '').trim() || null;
-  if (!(await fulfillOrder(env.DB, id, carrier, trackingNumber))) {
+  if (!(await fulfillOrder(tenantDb(), id, carrier, trackingNumber))) {
     return fail(
       'This order has a label purchase in progress or awaiting reconciliation — finish or discard that first.',
     );
@@ -605,9 +605,9 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
   // Durable shipped notice: queue + attempt now; a failed send is retried by
   // the outbox sweep instead of vanishing into a log line. Demo orders and
   // orders without an email are marked skipped by the deliverer itself.
-  await queueNotification(env.DB, id, 'order-shipped');
+  await queueNotification(tenantDb(), id, 'order-shipped');
   try {
-    await deliverOrderNotifications(env.DB, id, new URL(request.url).origin);
+    await deliverOrderNotifications(tenantDb(), id, new URL(request.url).origin);
   } catch (err) {
     console.error('Shipped-notification delivery failed:', err);
   }

@@ -1,5 +1,5 @@
+import { tenantDb } from '../../../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { createDraft, getPage } from '../../../features/pages/db';
 import { uniquePageSlug } from '../../../features/pages/slug';
 
@@ -16,9 +16,9 @@ export const POST: APIRoute = async ({ request, redirect }) => {
   }
 
   const slugBase = String(form.get('slug') ?? '').trim() || title;
-  const slug = await uniquePageSlug(env.DB, slugBase);
+  const slug = await uniquePageSlug(tenantDb(), slugBase);
   // The editor URL uses the page_ public ID — one read-back after the insert.
-  const id = await createDraft(env.DB, title, slug);
-  const created = await getPage(env.DB, id);
+  const id = await createDraft(tenantDb(), title, slug);
+  const created = await getPage(tenantDb(), id);
   return redirect(`/admin/pages/${created?.public_id}/edit`, 303);
 };

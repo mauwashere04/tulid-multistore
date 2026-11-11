@@ -1,5 +1,5 @@
+import { tenantDb } from '../../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { getPaymentProvider, defaultMethod } from '../../features/payments';
 import { getStoreSettings } from '../../features/settings/db';
 import { recordPaidWebhookOrder } from '../../features/orders/recordWebhook';
@@ -13,7 +13,7 @@ export const prerender = false;
 export const POST: APIRoute = async ({ request }) => {
   const payload = await request.text();
   const origin = new URL(request.url).origin;
-  const settings = await getStoreSettings(env.DB);
+  const settings = await getStoreSettings(tenantDb());
   const method = defaultMethod(settings);
 
   let result;

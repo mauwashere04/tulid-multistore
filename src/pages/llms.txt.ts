@@ -1,3 +1,4 @@
+import { tenantDb, canonicalOrigin } from '../features/tenant/context';
 import { markdownExcerpt } from '../features/pages/markdown.ts';
 import type { APIRoute } from 'astro';
 import { PUBLIC_CACHE_CONTROL } from '../features/cache/public';
@@ -23,13 +24,13 @@ const oneLine = (s: string | null, max = 100) => {
 // for LLMs/agents. Beyond the usual catalog, it documents the JSON checkout so an
 // agentic buyer can go from "what's for sale" to "place the order" without scraping.
 export const GET: APIRoute = async ({ url }) => {
-  const origin = publicOrigin(url.origin, env.CANONICAL_ORIGIN);
+  const origin = publicOrigin(url.origin, canonicalOrigin());
   const { storeName, currency } = getConfig();
 
-  const total = await countProducts(env.DB);
-  const products = total > 0 ? await listProducts(env.DB, total, 0) : [];
-  const categories = await listCategories(env.DB);
-  const pages = await listPublishedPages(env.DB);
+  const total = await countProducts(tenantDb());
+  const products = total > 0 ? await listProducts(tenantDb(), total, 0) : [];
+  const categories = await listCategories(tenantDb());
+  const pages = await listPublishedPages(tenantDb());
 
   const productLines = products.map((p) => {
     const desc = oneLine(p.description ? markdownExcerpt(p.description, 300) : null);

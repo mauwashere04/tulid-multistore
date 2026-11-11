@@ -27,7 +27,8 @@ import {
 import { addCacheTags, responseCacheTags } from './features/cache/tags';
 import { normalizeSearchQuery } from './features/search/query';
 import { isForbiddenFormOrigin } from './features/auth/formOrigin';
-import { resolveTenant, tenantDatabase } from './features/tenant/registry';
+import { resolveTenant } from './features/tenant/registry';
+import { runWithTenant, tenantDb } from './features/tenant/context';
 
 /**
  * Admin auth gate. Protects BOTH the admin UI (`/admin/*`) and the admin API
@@ -79,9 +80,8 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
     // ONE batch so /cart, /checkout, /account, /order, and /pay — which are never
     // edge-cached — don't pay a second D1 round trip.
     const wantsMenus = !path.startsWith('/admin');
-    // M0 spike: storefront documents read settings + menus from the TENANT database (picked by Host in
-    // onRequest below). /admin stays on env.DB with the rest of the code until M1 converts every env.DB use.
-    const settingsDb = wantsMenus ? context.locals.tenantDb! : env.DB;
+    // Settings and menus come from the request's tenant database (picked by Host in onRequest below).
+    const settingsDb = tenantDb();
     try {
       if (wantsMenus) {
         const [settings, menus] = await settingsDb.batch<Record<string, string>>([
@@ -167,7 +167,7 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
   // 2. Steady state: an admin password is set (via the setup wizard) → require a
   //    valid signed session. Checked before the Access header so it can't be
   //    bypassed by forging it.
-  const cred = await adminCredential(env.DB);
+  const cred = await adminCredential(tenantDb());
   if (cred.enabled) {
     // The login page itself must be reachable unauthenticated (to log in).
     if (path === '/admin/login') return next();
@@ -301,8 +301,11 @@ function withSecurityHeaders(res: Response): Response {
 }
 
 export const onRequest = defineMiddleware(async (context, next) => {
-  // M0 spike: pick the store by Host. An unknown host is answered here, before the origin check, settings,
-  // rate limiter, cache logic or any handler runs, so it makes no database call at all.
+  // ACME challenges, security.txt and the like are not store pages. They carry no tenant and no database access.
+  if (context.url.pathname.startsWith('/.well-known/')) return next();
+
+  // Pick the store by Host (case and port ignored). An unknown host is answered here, before the origin check,
+  // settings, rate limiter, cache logic or any handler runs, so it makes no database call at all.
   const tenant = resolveTenant(context.request.headers.get('host') ?? context.url.host);
   if (!tenant) {
     return withSecurityHeaders(
@@ -313,6 +316,6 @@ export const onRequest = defineMiddleware(async (context, next) => {
     );
   }
   context.locals.tenant = tenant;
-  context.locals.tenantDb = tenantDatabase(tenant, env);
-  return withSecurityHeaders(await route(context, next));
+  // Everything below, including page rendering and waitUntil work, reads its database through tenantDb().
+  return runWithTenant(tenant, async () => withSecurityHeaders(await route(context, next)));
 });

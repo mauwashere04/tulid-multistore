@@ -1,3 +1,4 @@
+import { tenantDb } from '../tenant/context';
 import { env } from 'cloudflare:workers';
 import type { AstroCookies } from 'astro';
 import { getConfig } from '../../config';
@@ -26,7 +27,7 @@ const normalize = (email: string) => email.trim().toLowerCase();
  * falling back to the build-time `features.accounts` default when unset.
  */
 export async function accountsEnabled(): Promise<boolean> {
-  const override = await getSetting(env.DB, 'accounts_enabled');
+  const override = await getSetting(tenantDb(), 'accounts_enabled');
   const on = override == null ? getConfig().features.accounts : override === '1';
   if (!on || !env.AUTH_SECRET) return false;
   return (await getEmailProvider()) !== null;
@@ -54,7 +55,7 @@ export async function requestLogin(email: string, origin: string): Promise<void>
   const emailer = await getEmailProvider();
   if (emailer) {
     try {
-      const storeName = (await getSetting(env.DB, 'store_name')) || getConfig().storeName;
+      const storeName = (await getSetting(tenantDb(), 'store_name')) || getConfig().storeName;
       await emailer.send(loginLinkEmail(addr, link, storeName));
     } catch (err) {
       console.error('Login email failed:', err);

@@ -1,5 +1,5 @@
+import { tenantDb } from '../../../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { createCategory, getCategoryByPublicId } from '../../../features/categories/db';
 import { parseCategoryForm } from '../../../features/categories/form';
 import { uniqueCategorySlug } from '../../../features/categories/slug';
@@ -20,13 +20,13 @@ export const POST: APIRoute = async ({ request, redirect }) => {
   // at the boundary — relationship writes stay integer internally.
   let parentId: number | null = null;
   if (parsed.data.parentPublicId) {
-    const parent = await getCategoryByPublicId(env.DB, parsed.data.parentPublicId);
+    const parent = await getCategoryByPublicId(tenantDb(), parsed.data.parentPublicId);
     if (!parent) return redirect(fail('That parent category no longer exists.'), 303);
     parentId = parent.id;
   }
 
-  const slug = await uniqueCategorySlug(env.DB, parsed.data.slugInput || parsed.data.name);
-  await createCategory(env.DB, {
+  const slug = await uniqueCategorySlug(tenantDb(), parsed.data.slugInput || parsed.data.name);
+  await createCategory(tenantDb(), {
     name: parsed.data.name,
     slug,
     parent_id: parentId,

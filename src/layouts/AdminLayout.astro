@@ -1,8 +1,8 @@
 ---
+import { tenantDb } from '../features/tenant/context';
 import { getConfig } from '../config';
 import { paymentsInDemoMode } from '../features/payments';
 import { shippingFor } from '../features/shipping/effective';
-import { env } from 'cloudflare:workers';
 import { countUnresolvedInventoryExceptions } from '../features/orders/db';
 // Admin's OWN stylesheet — never global.css, which carries the active
 // storefront set's tokens and base-layer rules. A dark set would otherwise
@@ -42,7 +42,7 @@ const pageTitle = title ? `${title} — ${storeName} admin` : `${storeName} admi
 // out that they cannot take orders. Resolution is already loaded for this request,
 // so this costs no query.
 const shippingIssue = shippingFor(Astro.locals.settings).issue;
-const inventoryExceptionCount = await countUnresolvedInventoryExceptions(env.DB);
+const inventoryExceptionCount = await countUnresolvedInventoryExceptions(tenantDb());
 
 const nav: { key: Section; label: string; href: string }[] = [
   { key: 'dashboard', label: 'Dashboard', href: '/admin' },

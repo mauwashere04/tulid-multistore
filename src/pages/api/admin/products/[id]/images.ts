@@ -1,5 +1,5 @@
+import { tenantDb } from '../../../../../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import {
   getProductByPublicId,
   listProductImages,
@@ -36,7 +36,7 @@ export const prerender = false;
 //   _action=delete   → remove image `image_id` (association only)
 export const POST: APIRoute = async ({ request, params, redirect }) => {
   const publicId = parsePublicId(params.id, 'product');
-  const product = publicId ? await getProductByPublicId(env.DB, publicId) : null;
+  const product = publicId ? await getProductByPublicId(tenantDb(), publicId) : null;
   if (!publicId || !product) return new Response('Not found', { status: 404 });
   const id = product.id;
 
@@ -59,11 +59,11 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
       if (imgErr) return back(imgErr);
     }
     for (const file of files) {
-      const media = await uploadMedia(env.DB, storage, await optimizeUpload(file), file.name);
-      const attached = await attachMediaToProduct(env.DB, id, media.id);
+      const media = await uploadMedia(tenantDb(), storage, await optimizeUpload(file), file.name);
+      const attached = await attachMediaToProduct(tenantDb(), id, media.id);
       if (!attached.ok) return back(attached.error);
     }
-    await syncPrimaryImage(env.DB, id); // first image stays primary
+    await syncPrimaryImage(tenantDb(), id); // first image stays primary
     await purgeProduct();
     return back();
   }
@@ -73,18 +73,18 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
   // media that has since been deleted.
   if (action === 'attach') {
     const mediaPublicId = parsePublicId(form.get('media_id'), 'media');
-    const media = mediaPublicId ? await getMediaByPublicId(env.DB, mediaPublicId) : null;
+    const media = mediaPublicId ? await getMediaByPublicId(tenantDb(), mediaPublicId) : null;
     if (!media) return back('Choose an image.');
-    const attached = await attachMediaToProduct(env.DB, id, media.id);
+    const attached = await attachMediaToProduct(tenantDb(), id, media.id);
     if (!attached.ok) return back(attached.error);
-    await syncPrimaryImage(env.DB, id);
+    await syncPrimaryImage(tenantDb(), id);
     await purgeProduct();
     return back();
   }
 
   // The remaining actions address this product's own gallery rows by pimg_
   // public ID; resolve them to row ids here — the writes stay integer.
-  const gallery = await listProductImages(env.DB, id);
+  const gallery = await listProductImages(tenantDb(), id);
   const byPublicId = new Map(gallery.map((img) => [img.public_id ?? '', img]));
 
   // Bulk reorder from drag-and-drop (fetch). No single image_id; returns 204.
@@ -94,8 +94,8 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
       .map((v) => parsePublicId(v, 'productImage'))
       .map((pid) => (pid ? byPublicId.get(pid)?.id : undefined))
       .filter((n): n is number => n !== undefined);
-    await reorderProductImages(env.DB, id, ids);
-    await syncPrimaryImage(env.DB, id); // new first image becomes primary
+    await reorderProductImages(tenantDb(), id, ids);
+    await syncPrimaryImage(tenantDb(), id); // new first image becomes primary
     await purgeProduct();
     return new Response(null, { status: 204 });
   }
@@ -106,21 +106,21 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
   const imageId = img.id;
 
   if (action === 'alt') {
-    await setProductImageAlt(env.DB, imageId, String(form.get('alt') ?? ''));
+    await setProductImageAlt(tenantDb(), imageId, String(form.get('alt') ?? ''));
     await purgeProduct();
     return back();
   }
 
   if (action === 'primary') {
-    await makeImagePrimary(env.DB, id, imageId);
+    await makeImagePrimary(tenantDb(), id, imageId);
     await purgeProduct();
     return back();
   }
 
   if (action === 'move') {
     const dir = form.get('direction') === 'up' ? 'up' : 'down';
-    await moveProductImage(env.DB, imageId, dir);
-    await syncPrimaryImage(env.DB, id);
+    await moveProductImage(tenantDb(), imageId, dir);
+    await syncPrimaryImage(tenantDb(), id);
     await purgeProduct();
     return back();
   }
@@ -130,9 +130,9 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
     // may still be used by another product, a page, or the logo — and where it
     // is deleted explicitly. Removing an image from one product must never
     // break it somewhere else.
-    await deleteProductImageRow(env.DB, imageId);
-    await clearVariantImage(env.DB, imageId); // drop dangling variant references
-    await syncPrimaryImage(env.DB, id); // promotes the new first image (or null)
+    await deleteProductImageRow(tenantDb(), imageId);
+    await clearVariantImage(tenantDb(), imageId); // drop dangling variant references
+    await syncPrimaryImage(tenantDb(), id); // promotes the new first image (or null)
     await purgeProduct();
     return back();
   }

@@ -1,4 +1,5 @@
 ---
+import { tenantDb } from '../../features/tenant/context';
 export const prerender = false;
 import { env } from 'cloudflare:workers';
 import AdminLayout from '../../layouts/AdminLayout.astro';
@@ -28,7 +29,7 @@ if (Astro.request.method === 'POST') {
   const name = String(form.get('store_name') ?? '').trim();
   const tz = normalizeTimeZone(String(form.get('time_zone') ?? ''));
   const pw = String(form.get('admin_password') ?? '');
-  const hasPasswordAlready = !!(await getSetting(env.DB, 'admin_password_hash'));
+  const hasPasswordAlready = !!(await getSetting(tenantDb(), 'admin_password_hash'));
   // Middleware sets adminEmail only after verifying the Access JWT — a safe signal.
   const behindAccess = !!Astro.locals.adminEmail;
 
@@ -46,14 +47,14 @@ if (Astro.request.method === 'POST') {
 
   if (!timeZoneError && !passwordError) {
     // Empty name → clear the override (fall back to the build-time STORE_NAME).
-    await setSetting(env.DB, 'store_name', name || null);
-    await setSetting(env.DB, 'time_zone', tz!);
+    await setSetting(tenantDb(), 'store_name', name || null);
+    await setSetting(tenantDb(), 'time_zone', tz!);
     if (pw) {
       // Hash + store the admin password (server-side min-length already enforced).
-      await setAdminPassword(env.DB, pw);
+      await setAdminPassword(tenantDb(), pw);
       // Setting the password activates the admin gate; issue a session now (auto-login)
       // so the operator isn't locked out on the redirect to /admin.
-      const hash = (await adminPasswordHash(env.DB))!;
+      const hash = (await adminPasswordHash(tenantDb()))!;
       const signingKey = env.AUTH_SECRET || hash;
       const token = await signSession(signingKey, hash, SESSION_TTL, Date.now() / 1000);
       Astro.cookies.set('admin_session', token, {
@@ -66,25 +67,25 @@ if (Astro.request.method === 'POST') {
     }
     // Optional demo catalog (guarded so it never clobbers an existing catalog; a
     // seed failure shouldn't block finishing — the store just starts empty).
-    if (form.get('seed_demo') === 'on' && (await catalogIsEmpty(env.DB))) {
+    if (form.get('seed_demo') === 'on' && (await catalogIsEmpty(tenantDb()))) {
       try {
-        await seedDemoCatalog(env.DB);
+        await seedDemoCatalog(tenantDb());
       } catch (err) {
         console.error('Demo catalog seed failed:', err);
       }
     }
-    await setSetting(env.DB, 'setup_complete', '1');
+    await setSetting(tenantDb(), 'setup_complete', '1');
     await purgeCacheTags([CACHE_TAG.shell, CACHE_TAG.catalog]);
     return Astro.redirect('/admin?msg=setup-complete', 303);
   }
 }
 
-const settings = await getStoreSettings(env.DB);
+const settings = await getStoreSettings(tenantDb());
 const storeName = settings.storeName ?? cfg.storeName;
 const timeZone = settings.timeZone ?? cfg.timeZone;
 const timeZones = allTimeZones();
-const hasPassword = !!(await getSetting(env.DB, 'admin_password_hash'));
-const catalogEmpty = await catalogIsEmpty(env.DB);
+const hasPassword = !!(await getSetting(tenantDb(), 'admin_password_hash'));
+const catalogEmpty = await catalogIsEmpty(tenantDb());
 ---
 
 <AdminLayout title="Setup" active="dashboard">

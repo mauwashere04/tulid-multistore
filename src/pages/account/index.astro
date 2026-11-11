@@ -1,6 +1,6 @@
 ---
+import { tenantDb } from '../../features/tenant/context';
 export const prerender = false;
-import { env } from 'cloudflare:workers';
 import Layout from '../../layouts/Layout.astro';
 import { formatPrice, formatDate, getConfig } from '../../config';
 import { accountsEnabled, getCustomerEmail } from '../../features/auth/customer';
@@ -18,16 +18,16 @@ if (!email) return Astro.redirect('/account/login', 303);
 const PAGE_SIZE = 20;
 const { page, offset, totalPages } = paginate(
   Astro.url.searchParams,
-  await countOrdersByEmail(env.DB, email),
+  await countOrdersByEmail(tenantDb(), email),
   PAGE_SIZE,
 );
-const orders = await listOrdersByEmail(env.DB, email, PAGE_SIZE, offset);
+const orders = await listOrdersByEmail(tenantDb(), email, PAGE_SIZE, offset);
 // Tokenized guest links for the customer's OWN orders — the authenticated
 // account view is an allowlisted token position, same as their emails. Orders
 // with no resolvable link render as plain text rather than a dead bare-id URL.
 const orderLinks = new Map(
   await Promise.all(
-    orders.map(async (o) => [o.id, await guestOrderUrl(env.DB, o.public_id, '')] as const),
+    orders.map(async (o) => [o.id, await guestOrderUrl(tenantDb(), o.public_id, '')] as const),
   ),
 );
 const hrefFor = (p: number) => queryHref('/account', { page: p > 1 ? p : undefined });

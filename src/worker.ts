@@ -2,8 +2,9 @@ import { handle } from '@astrojs/cloudflare/handler';
 import { env } from 'cloudflare:workers';
 import { sweepStaleNotifications } from './features/email/outbox';
 import { releaseExpiredReservations } from './features/orders/reservations';
-import { getSetting } from './features/settings/db';
-import { TENANTS, cronRuns, tenantDatabase } from './features/tenant/registry';
+import { canonicalOrigin, runWithTenant, tenantDb } from './features/tenant/context';
+import { activeTenants, cronRuns, type TenantEntry } from './features/tenant/registry';
+import { tenantsForTick } from './features/tenant/rotation';
 
 /**
  * Worker entrypoint.
@@ -25,59 +26,62 @@ import { TENANTS, cronRuns, tenantDatabase } from './features/tenant/registry';
  * and reservation release is guarded per row. Nothing below is exclusive to the
  * cron — it is the same code the request paths call, just on a clock.
  */
-async function runScheduledSweeps(db: D1Database, label = 'legacy'): Promise<void> {
+async function runScheduledSweeps(db: D1Database, label: string): Promise<void> {
   // Inventory first: it needs no configuration and it is the one that silently
   // costs sales, since held stock reads as sold out to every shopper.
   try {
-    await releaseExpiredReservations(db, 50);
+    await releaseExpiredReservations(db, CRON_RESERVATIONS_PER_TENANT);
   } catch (err) {
     console.error(`Scheduled reservation sweep failed (${label}):`, err);
   }
 
-  // Notification retry needs an origin to build order links with, and a cron
-  // has no request to take one from. rememberStoreUrl records it from live
-  // traffic; until a first order has flowed there is nothing queued to retry
-  // anyway, so skipping is correct rather than merely safe. Never guess here —
-  // a wrong origin sends real customers dead links.
+  // Notification retry needs an origin to build order links with, and a cron has no request to take one from.
+  // The store's canonicalOrigin comes from the tenant registry, so it is never guessed.
   try {
-    const origin = await getSetting(db, 'store_url');
-    if (origin) {
-      await sweepStaleNotifications(db, origin);
-    }
+    await sweepStaleNotifications(db, canonicalOrigin());
   } catch (err) {
     console.error(`Scheduled notification sweep failed (${label}):`, err);
   }
 }
 
 /**
- * M0 spike: the cron loops over every tenant. Each tenant's sweep is isolated, so one failing database never
- * strands the other. After a tenant's sweep a marker row (`cron_last_run`) is written into THAT tenant's own
- * settings table and a log line is emitted, which is what tools/isolation-check.mjs reads to prove both
- * databases were touched. The legacy env.DB sweep stays until M1 converts the remaining env.DB uses.
+ * The cron loops over the tenants, one isolated sweep per store, so one failing database never strands the others.
+ *
+ * Budget: the Free plan allows 50 D1 queries per invocation and 10 ms CPU, and a quiet store's sweep costs about 6
+ * queries (reservation select, guest-access sweep, notification select, marker write in dev, plus any rows). So one
+ * tick sweeps at most 3 stores (tenantsForTick), rotating through the registry by schedule slot. With 2 to 3
+ * stores every tick covers everyone; with 9 stores each is swept every third tick (15 minutes on a 5-minute cron).
+ * Requests also release expired holds on their own, so a longer rotation only delays retries.
  */
-async function runTenantSweeps(): Promise<void> {
-  for (const tenant of TENANTS) {
+const CRON_RESERVATIONS_PER_TENANT = 5;
+
+async function sweepTenant(tenant: TenantEntry): Promise<void> {
+  await runWithTenant(tenant, async () => {
     try {
-      const db = tenantDatabase(tenant, env);
-      await runScheduledSweeps(db, tenant.id);
-      await db
-        .prepare(
-          "INSERT INTO settings (key, value) VALUES ('cron_last_run', ?1) " +
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
-        )
-        .bind(new Date().toISOString())
-        .run();
-      cronRuns[tenant.id] = (cronRuns[tenant.id] ?? 0) + 1;
-      console.log(JSON.stringify({ event: 'cron_tenant_sweep', tenant: tenant.id, binding: tenant.binding }));
+      await runScheduledSweeps(tenantDb(), tenant.slug);
+      // Dev-only evidence for tools/isolation-check.mjs: a marker row in THIS tenant's own settings table.
+      // Skipped in production (it would cost one D1 write per store per tick).
+      if ((env as unknown as { BENCH_ENABLED?: string }).BENCH_ENABLED === '1') {
+        await tenantDb()
+          .prepare(
+            "INSERT INTO settings (key, value) VALUES ('cron_last_run', ?1) " +
+              "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
+          )
+          .bind(new Date().toISOString())
+          .run();
+        cronRuns[tenant.slug] = (cronRuns[tenant.slug] ?? 0) + 1;
+        console.log(JSON.stringify({ event: 'cron_tenant_sweep', tenant: tenant.slug, binding: tenant.dbBinding }));
+      }
     } catch (err) {
-      console.error(`Scheduled sweep failed for tenant ${tenant.id}:`, err);
+      console.error(`Scheduled sweep failed for tenant ${tenant.slug}:`, err);
     }
-  }
+  });
 }
 
-async function runAllSweeps(): Promise<void> {
-  await runScheduledSweeps(env.DB);
-  await runTenantSweeps();
+async function runAllSweeps(scheduledTime: number): Promise<void> {
+  for (const tenant of tenantsForTick(activeTenants(), scheduledTime)) {
+    await sweepTenant(tenant);
+  }
 }
 
 export default {
@@ -85,8 +89,8 @@ export default {
 
   // Each sweep catches its own errors, so one failing job never strands the
   // others. waitUntil keeps the invocation alive for the whole pass.
-  scheduled(_controller, _env, ctx) {
-    ctx.waitUntil(runAllSweeps());
+  scheduled(controller, _env, ctx) {
+    ctx.waitUntil(runAllSweeps(controller.scheduledTime));
   },
   // Bindings are reached through the `cloudflare:workers` env import (as every
   // other module here does), so the handler itself needs no Env generic.

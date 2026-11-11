@@ -1,0 +1,22 @@
+{
+  "tenants": [
+    {
+      "slug": "alpha",
+      "hostnames": ["alpha.localhost"],
+      "dbBinding": "DB_ALPHA",
+      "canonicalOrigin": "http://alpha.localhost:8787",
+      "currency": "usd",
+      "themeId": "default",
+      "status": "active"
+    },
+    {
+      "slug": "beta",
+      "hostnames": ["beta.localhost"],
+      "dbBinding": "DB_BETA",
+      "canonicalOrigin": "http://beta.localhost:8787",
+      "currency": "eur",
+      "themeId": "default",
+      "status": "active"
+    }
+  ]
+}

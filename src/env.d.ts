@@ -8,6 +8,15 @@ declare module '*.sql?raw' {
   export default content;
 }
 
+// AsyncLocalStorage from the Workers Node.js compatibility layer (nodejs_compat is on in wrangler.jsonc). Declared
+// here, narrowly, rather than adding @types/node: src/features/tenant/context.ts is the only user.
+declare module 'node:async_hooks' {
+  export class AsyncLocalStorage<T> {
+    run<R>(store: T, callback: () => R): R;
+    getStore(): T | undefined;
+  }
+}
+
 // Cloudflare extends the browser CacheStorage surface with the colo-local
 // default cache. The DOM lib does not declare it, so merge only that property.
 interface CacheStorage {
@@ -38,19 +47,17 @@ declare namespace App {
     /** Resolved header/footer navigation, batched with settings so uncached
      *  routes (/cart, /checkout, /account) pay no extra round trip. */
     menus?: import('./features/navigation/db').Menus;
-    /** M0 spike: the tenant resolved from the Host header (src/features/tenant/registry.ts). Always set for
-     *  requests that reach a page; unknown hosts are answered 404 before any handler runs. */
+    /** The tenant resolved from the Host header (src/features/tenant/registry.ts). Set for every request that
+     *  reaches a page; unknown hosts are answered 404 before any handler runs. Read the tenant's database with
+     *  tenantDb() from src/features/tenant/context.ts. */
     tenant?: import('./features/tenant/registry').TenantEntry;
-    /** M0 spike: that tenant's D1. Only the home and catalog read paths use it so far; everything else is
-     *  still on env.DB until M1. */
-    tenantDb?: import('@cloudflare/workers-types').D1Database;
   }
 }
 
 declare namespace Cloudflare {
   interface Env {
-    DB: import('@cloudflare/workers-types').D1Database;
-    // M0 spike tenant databases (src/features/tenant/registry.ts).
+    // One D1 per store (src/features/tenant/tenants.json). There is no shared `DB` binding any more; read the
+    // request's database with tenantDb(). Bindings are looked up by name from the registry.
     DB_ALPHA: import('@cloudflare/workers-types').D1Database;
     DB_BETA: import('@cloudflare/workers-types').D1Database;
     // Dev-only: set to '1' in .dev.vars to enable /api/dev-bench and /api/dev-tenants on loopback hosts.
@@ -82,10 +89,8 @@ declare namespace Cloudflare {
     IMAGE_BASE_URL?: string;
     /** This store's MCP endpoint, advertised in llms.txt. Unset = not advertised. */
     MCP_URL?: string;
-    // Stable HTTPS origin for absolute URLs embedded in public cached responses.
-    // Set when a custom domain is the sole ingress; fresh workers.dev instances
-    // omit it and use their request origin until a custom domain is attached.
-    CANONICAL_ORIGIN?: string;
+    // (CANONICAL_ORIGIN is gone: each store's public origin is canonicalOrigin in
+    // src/features/tenant/tenants.json, read with canonicalOrigin() from tenant/context.)
     // Admin auth (src/middleware.ts): the password is set in the first-run setup
     // wizard and stored as a PBKDF2 hash in D1 — there is no ADMIN_PASSWORD env var.
     // Until one is set the wizard is reachable to create it (bootstrap); Cloudflare

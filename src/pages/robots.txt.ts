@@ -1,11 +1,11 @@
+import { canonicalOrigin } from '../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { publicOrigin } from '../features/http/origin';
 
 export const prerender = false;
 
 export const GET: APIRoute = ({ url }) => {
-  const origin = publicOrigin(url.origin, env.CANONICAL_ORIGIN);
+  const origin = publicOrigin(url.origin, canonicalOrigin());
   const body = `User-agent: *
 Allow: /
 Disallow: /admin

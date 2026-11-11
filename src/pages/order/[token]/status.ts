@@ -1,5 +1,5 @@
+import { tenantDb } from '../../../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { isAccessToken } from '../../../features/ids/token.ts';
 import { resolveAccessToken } from '../../../features/orders/guestAccess.ts';
 import { getOrderByPublicId, listOrderItems } from '../../../features/orders/db.ts';
@@ -31,12 +31,12 @@ export const GET: APIRoute = async ({ params, request }) => {
   if (!token || !isAccessToken(token)) {
     return new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers });
   }
-  const access = await resolveAccessToken(env.DB, token);
+  const access = await resolveAccessToken(tenantDb(), token);
   if (!access) return new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers });
 
-  const order = await getOrderByPublicId(env.DB, access.order_public_id);
+  const order = await getOrderByPublicId(tenantDb(), access.order_public_id);
   if (order) {
-    const items = await listOrderItems(env.DB, order.id);
+    const items = await listOrderItems(tenantDb(), order.id);
     const fullyRefunded = order.refunded_cents >= order.amount_total_cents;
     const base = new URL(request.url).origin;
     return new Response(
@@ -64,8 +64,8 @@ export const GET: APIRoute = async ({ params, request }) => {
       headers,
     });
   }
-  await expireSelfRenderedReservation(env.DB, access.order_public_id, purgeStockProductCache);
-  const reservation = await getReservationStatusSnapshot(env.DB, access.order_public_id);
+  await expireSelfRenderedReservation(tenantDb(), access.order_public_id, purgeStockProductCache);
+  const reservation = await getReservationStatusSnapshot(tenantDb(), access.order_public_id);
   if (!reservation || reservation.status === 'settled') {
     return new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers });
   }

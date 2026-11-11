@@ -1,5 +1,5 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../features/tenant/context';
 import AdminLayout from '../../layouts/AdminLayout.astro';
 import {
   getMenus,
@@ -30,7 +30,7 @@ const pickerLocation: MenuLocation = url.searchParams.get('location') === 'foote
 const pickerQuery = url.searchParams.get('q') ?? '';
 
 const homePage = Astro.locals.settings?.homePage ?? null;
-const menus = await getMenus(env.DB, homePage);
+const menus = await getMenus(tenantDb(), homePage);
 
 // Every object type's options are fetched and rendered up front so switching the
 // type <select> is instant — CSS reveals the matching picker instead of a page
@@ -40,7 +40,7 @@ const OBJECT_TYPES = ['page', 'product', 'category'] as const satisfies readonly
 // mean searching "beanie" under Products and then switching to Pages shows a
 // page list mysteriously filtered by a product search.
 const choiceList = await Promise.all(
-  OBJECT_TYPES.map((t) => targetChoices(env.DB, t, t === pickerType ? pickerQuery : '')),
+  OBJECT_TYPES.map((t) => targetChoices(tenantDb(), t, t === pickerType ? pickerQuery : '')),
 );
 const choices = Object.fromEntries(
   OBJECT_TYPES.map((t, i) => [t, choiceList[i]]),

@@ -1,5 +1,5 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../../../features/tenant/context';
 import AdminLayout from '../../../../layouts/AdminLayout.astro';
 import MediaPicker from '../../../../features/media/MediaPicker.astro';
 import ProductForm from '../../../../features/products/ProductForm.astro';
@@ -20,20 +20,20 @@ import { shippingFor } from '../../../../features/shipping/effective';
 
 // The route param is the prod_ public ID; numeric row ids are not accepted.
 const publicId = parsePublicId(Astro.params.id, 'product');
-const product = publicId ? await getProductByPublicId(env.DB, publicId) : null;
+const product = publicId ? await getProductByPublicId(tenantDb(), publicId) : null;
 
 if (!product) {
   return new Response('Not found', { status: 404 });
 }
 
-const categoryOptions = flattenTree(buildTree(await listCategories(env.DB)));
-const selectedCategoryIds = (await categoriesForProduct(env.DB, product.id)).map((c) => c.id);
-const images = await listProductImages(env.DB, product.id);
+const categoryOptions = flattenTree(buildTree(await listCategories(tenantDb())));
+const selectedCategoryIds = (await categoriesForProduct(tenantDb(), product.id)).map((c) => c.id);
+const images = await listProductImages(tenantDb(), product.id);
 const error = Astro.url.searchParams.get('error');
 
 // Variants + extras (show all, including any inactive, so the admin sees everything).
-const variants = await listVariants(env.DB, product.id, true);
-const extras = await listExtras(env.DB, product.id, true);
+const variants = await listVariants(tenantDb(), product.id, true);
+const extras = await listExtras(tenantDb(), product.id, true);
 // The product's main photo — a variant with no specific image falls back to this
 // (so new variants default to showing it rather than an empty box).
 const imgBase = getConfig().images.baseUrl;

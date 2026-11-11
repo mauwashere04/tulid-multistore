@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../tenant/context';
 import { getStoreSettings } from '../../settings/db';
 import { getSecret } from '../../secrets/store';
 import type { LightningBackend } from './backend';
@@ -14,11 +14,11 @@ export type { LightningBackend } from './backend';
  * backend isn't fully configured. Async because it reads D1.
  */
 export async function getLightningBackend(): Promise<LightningBackend> {
-  const s = await getStoreSettings(env.DB);
+  const s = await getStoreSettings(tenantDb());
 
   if (s.lightningBackend === 'lnbits') {
     const url = s.lnbitsUrl;
-    const key = await getSecret(env.DB, 'lnbits_api_key');
+    const key = await getSecret(tenantDb(), 'lnbits_api_key');
     if (!url || !key) {
       throw new Error('LNbits not configured: set the URL + invoice/read key in Settings → Payments.');
     }
@@ -27,7 +27,7 @@ export async function getLightningBackend(): Promise<LightningBackend> {
 
   // Default: phoenixd.
   const url = s.phoenixdUrl;
-  const pw = await getSecret(env.DB, 'phoenixd_password');
+  const pw = await getSecret(tenantDb(), 'phoenixd_password');
   if (!url || !pw) {
     throw new Error('phoenixd not configured: set the URL + password in Settings → Payments.');
   }

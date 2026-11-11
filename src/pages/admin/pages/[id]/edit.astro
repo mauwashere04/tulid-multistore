@@ -1,5 +1,5 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../../../features/tenant/context';
 import AdminLayout from '../../../../layouts/AdminLayout.astro';
 import MediaPicker from '../../../../features/media/MediaPicker.astro';
 import { getPageByPublicId } from '../../../../features/pages/db';
@@ -11,7 +11,7 @@ import { parsePublicId } from '../../../../features/ids/publicId';
 
 // The route param is the page_ public ID; numeric row ids are not accepted.
 const publicId = parsePublicId(Astro.params.id, 'page');
-const page = publicId ? await getPageByPublicId(env.DB, publicId) : null;
+const page = publicId ? await getPageByPublicId(tenantDb(), publicId) : null;
 if (!page) return new Response('Not found', { status: 404 });
 
 const error = Astro.url.searchParams.get('error');

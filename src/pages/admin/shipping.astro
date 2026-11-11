@@ -1,5 +1,5 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../features/tenant/context';
 import AdminLayout from '../../layouts/AdminLayout.astro';
 import { getConfig } from '../../config';
 import { zonesRequireWeight, type ShippingConfig } from '../../features/shipping/calculator';
@@ -149,9 +149,9 @@ if (Astro.request.method === 'POST') {
     // A weight-only zone plus products without weights would quietly stop those
     // sales. Refuse the save instead of reporting it after the fact.
     if (errors.length === 0 && zonesRequireWeight({ ...parsedForm.document } as ShippingConfig)) {
-      const missing = await countProductsMissingWeight(env.DB);
+      const missing = await countProductsMissingWeight(tenantDb());
       if (missing > 0) {
-        const names = await sampleProductsMissingWeight(env.DB);
+        const names = await sampleProductsMissingWeight(tenantDb());
         errors = [
           {
             field: 'document',
@@ -168,8 +168,8 @@ if (Astro.request.method === 'POST') {
     if (errors.length === 0) {
       const result =
         action === 'replace' && invalidFingerprint
-          ? await replaceInvalidShippingConfig(env.DB, String(form.get('fingerprint') ?? ''), parsedForm.document)
-          : await saveRuntimeShippingConfig(env.DB, parsedForm.revision, parsedForm.document);
+          ? await replaceInvalidShippingConfig(tenantDb(), String(form.get('fingerprint') ?? ''), parsedForm.document)
+          : await saveRuntimeShippingConfig(tenantDb(), parsedForm.revision, parsedForm.document);
 
       if (result.ok) return Astro.redirect('/admin/shipping?saved=1', 303);
       if (result.reason === 'conflict') {

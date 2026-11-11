@@ -1,5 +1,5 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../features/tenant/context';
 import Layout from '../layouts/Layout.astro';
 import { getSearchProvider } from '../features/search';
 import { productsInSharedCategories } from '../features/categories/db';
@@ -40,7 +40,7 @@ const TARGET = 12;
 const fillers =
   page === 1 && total < TARGET && products.length > 0 && products.length < TARGET
     ? await productsInSharedCategories(
-        env.DB,
+        tenantDb(),
         products.map((p) => p.id),
         TARGET - products.length,
       )

@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../tenant/context';
 import type { PaymentProvider } from './provider';
 import type { StoreSettings } from '../settings/db';
 import { getStoreSettings } from '../settings/db';
@@ -120,22 +120,22 @@ export function offeredMethods(
  * checkout + webhook + refund routes are the only callers.
  */
 export async function getPaymentProvider(method?: PaymentMethod): Promise<PaymentProvider> {
-  const settings = await getStoreSettings(env.DB);
+  const settings = await getStoreSettings(tenantDb());
   const m = method ?? settings.paymentProvider;
-  if (m === 'demo') return createDemoProvider(env.DB);
+  if (m === 'demo') return createDemoProvider(tenantDb());
   switch (m) {
     case 'lightning':
       // Self-hosted Lightning (phoenixd / LNbits) behind a self-rendered pay page.
-      return createLightningProvider(env.DB, await getLightningBackend());
+      return createLightningProvider(tenantDb(), await getLightningBackend());
     case 'opennode': {
-      const key = await getSecret(env.DB, 'opennode_api_key');
+      const key = await getSecret(tenantDb(), 'opennode_api_key');
       if (!key) throw new Error('OpenNode is not configured.');
-      return createOpenNodeProvider(env.DB, key, settings.opennodeApiUrl ?? undefined);
+      return createOpenNodeProvider(tenantDb(), key, settings.opennodeApiUrl ?? undefined);
     }
     case 'stripe':
     default: {
-      const secretKey = await getSecret(env.DB, 'stripe_secret_key');
-      const webhookSecret = await getSecret(env.DB, 'stripe_webhook_secret');
+      const secretKey = await getSecret(tenantDb(), 'stripe_secret_key');
+      const webhookSecret = await getSecret(tenantDb(), 'stripe_webhook_secret');
       if (!secretKey || !webhookSecret) throw new Error('Stripe is not fully configured.');
       return createStripeProvider(secretKey, webhookSecret);
     }

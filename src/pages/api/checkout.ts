@@ -1,5 +1,5 @@
+import { tenantDb } from '../../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { getProductByPublicId, getProductBySlug, type Product } from '../../features/products/db';
 import {
   listVariants,
@@ -105,7 +105,7 @@ export const OPTIONS: APIRoute = () => new Response(null, { status: 204, headers
 // GET /api/checkout — discovery: which payment methods this store offers, so an
 // agent can choose one to pass as { method } below.
 export const GET: APIRoute = async () => {
-  const settings = await getStoreSettings(env.DB);
+  const settings = await getStoreSettings(tenantDb());
   const methods = enabledMethods(settings);
   return cjson({ available_methods: methods, default: methods[0] });
 };
@@ -134,13 +134,13 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
     return new Response('Invalid product id (expected a prod_… public ID).', { status: 400 });
   }
   if (productPublicId) {
-    const product = await getProductByPublicId(env.DB, productPublicId);
+    const product = await getProductByPublicId(tenantDb(), productPublicId);
     if (!product || !product.active) {
       return new Response('Product unavailable', { status: 404 });
     }
     // Express "Buy now" — resolve variant + extras right here so it checks out
     // WITHOUT the cart (works even when the cart is switched off).
-    const variants = await listVariants(env.DB, product.id);
+    const variants = await listVariants(tenantDb(), product.id);
     let variant: ProductVariant | null = null;
     if (variants.length > 0) {
       const wantedVariant = parsePublicId(form.get('variant_id'), 'variant');
@@ -158,7 +158,7 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
       .map((v) => parsePublicId(v, 'extra'))
       .filter((v): v is string => v !== null);
     const extras = extraPublicIds.length
-      ? await getExtrasByPublicIds(env.DB, product.id, extraPublicIds)
+      ? await getExtrasByPublicIds(tenantDb(), product.id, extraPublicIds)
       : [];
     lines = [
       {
@@ -176,7 +176,7 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
     cancelUrl = `${origin}/products/${product.slug}?canceled=1`;
     errorPath = `/products/${product.slug}`;
   } else {
-    const { lines: cartLines } = await resolveCart(env.DB, readCart(cookies));
+    const { lines: cartLines } = await resolveCart(tenantDb(), readCart(cookies));
     lines = cartLines.map((l) => ({
       product: l.product,
       qty: l.qty,
@@ -209,7 +209,7 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
   // this guards a crafted POST). Otherwise resolve to a usable method (demo always).
   const requestedRaw = String(form.get('method') ?? '').trim();
   const requested = requestedRaw as PaymentMethod;
-  const settings = await getStoreSettings(env.DB);
+  const settings = await getStoreSettings(tenantDb());
   if (
     requestedRaw &&
     requestedRaw !== 'demo' &&
@@ -360,10 +360,10 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
   // handoff: the ord_ id ties reservation → pending payment → settled order,
   // and the access token is the only thing guest URLs carry. success_url points
   // at /order/<token>; the webhook stores the ord_ id on the order.
-  const { publicId, accessToken } = await claimOrderIdentity(env.DB);
+  const { publicId, accessToken } = await claimOrderIdentity(tenantDb());
   const items = reservationItems(lines);
   const reserved = await reserveInventory(
-    env.DB,
+    tenantDb(),
     publicId,
     items,
     reservationTtlSeconds(selected),
@@ -371,7 +371,7 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
     purgeStockProductCache,
   );
   if (!reserved) {
-    await deleteGuestAccessIfUnsettled(env.DB, publicId);
+    await deleteGuestAccessIfUnsettled(tenantDb(), publicId);
     return redirect(
       `${errorPath}?error=${encodeURIComponent('Some inventory just sold out — please review your cart.')}`,
       303,
@@ -411,8 +411,8 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
     checkoutUrl = result.url;
   } catch (error) {
     // Compensate the whole claim: stock hold AND the guest credential.
-    await releaseInventoryReservation(env.DB, publicId, purgeStockProductCache);
-    await deleteGuestAccessIfUnsettled(env.DB, publicId);
+    await releaseInventoryReservation(tenantDb(), publicId, purgeStockProductCache);
+    await deleteGuestAccessIfUnsettled(tenantDb(), publicId);
     throw error;
   }
 
@@ -469,7 +469,7 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
 
   // Optional { method } selects the rail; default = the store's default (first
   // available). Must be one the store actually offers.
-  const jsonSettings = await getStoreSettings(env.DB);
+  const jsonSettings = await getStoreSettings(tenantDb());
   const available = enabledMethods(jsonSettings);
   if (available.length === 0) {
     return cjson({ error: 'This store is not accepting payments right now.' }, 503);
@@ -525,19 +525,19 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
         );
       }
       selector = pid;
-      product = await getProductByPublicId(env.DB, pid);
+      product = await getProductByPublicId(tenantDb(), pid);
     } else {
       const slug = typeof r.slug === 'string' ? r.slug.trim() : '';
       if (!slug) return cjson({ error: 'Each item needs a "product_id" (or "slug").' }, 400);
       selector = slug;
-      product = await getProductBySlug(env.DB, slug);
+      product = await getProductBySlug(tenantDb(), slug);
     }
     if (!Number.isInteger(qty) || qty < 1) return cjson({ error: `Invalid quantity for "${selector}".` }, 400);
     if (!product || !product.active) return cjson({ error: `Product not found: ${selector}` }, 404);
     const slug = product.slug;
 
     // Variant: required when the product has any. Validate it belongs + is active.
-    const variants = await listVariants(env.DB, product.id);
+    const variants = await listVariants(tenantDb(), product.id);
     let variant: ProductVariant | null = null;
     if (variants.length > 0) {
       if (r.variant_id !== undefined && typeof r.variant_id !== 'string') {
@@ -578,7 +578,7 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
         }
         wantExtras.push(xid);
       }
-      extras = wantExtras.length ? await getExtrasByPublicIds(env.DB, product.id, wantExtras) : [];
+      extras = wantExtras.length ? await getExtrasByPublicIds(tenantDb(), product.id, wantExtras) : [];
     }
 
     const availableStock = variant ? variant.stock : product.stock;
@@ -767,9 +767,9 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
   }
 
   if (method === 'lightning' && shippingOn && shipTo && chosen && inAppQuote) {
-    const { publicId: lnPublicId, accessToken: lnAccessToken } = await claimOrderIdentity(env.DB);
+    const { publicId: lnPublicId, accessToken: lnAccessToken } = await claimOrderIdentity(tenantDb());
     const lnReserved = await reserveInventory(
-      env.DB,
+      tenantDb(),
       lnPublicId,
       reservationItems(lines),
       reservationTtlSeconds('lightning'),
@@ -777,11 +777,11 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
       purgeStockProductCache,
     );
     if (!lnReserved) {
-      await deleteGuestAccessIfUnsettled(env.DB, lnPublicId);
+      await deleteGuestAccessIfUnsettled(tenantDb(), lnPublicId);
       return cjson({ error: 'Some inventory just sold out. Refresh the catalog and retry.' }, 409);
     }
     try {
-      const minted = await mintLightningOrder(env.DB, await getLightningBackend(), {
+      const minted = await mintLightningOrder(tenantDb(), await getLightningBackend(), {
         origin,
         publicId: lnPublicId,
         accessToken: lnAccessToken,
@@ -842,8 +842,8 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
       // The Lightning node can be briefly unreachable. Release the held stock and
       // the guest credential, and return a retryable 503 rather than a 500, so an
       // agent can back off + retry.
-      await releaseInventoryReservation(env.DB, lnPublicId, purgeStockProductCache);
-      await deleteGuestAccessIfUnsettled(env.DB, lnPublicId);
+      await releaseInventoryReservation(tenantDb(), lnPublicId, purgeStockProductCache);
+      await deleteGuestAccessIfUnsettled(tenantDb(), lnPublicId);
       console.error(
         JSON.stringify({
           event: 'lightning_invoice_failed',
@@ -857,11 +857,11 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
     }
   }
 
-  const { publicId, accessToken } = await claimOrderIdentity(env.DB);
+  const { publicId, accessToken } = await claimOrderIdentity(tenantDb());
   const provider = await getPaymentProvider(method);
   const items = reservationItems(lines);
   const reserved = await reserveInventory(
-    env.DB,
+    tenantDb(),
     publicId,
     items,
     reservationTtlSeconds(method),
@@ -869,7 +869,7 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
     purgeStockProductCache,
   );
   if (!reserved) {
-    await deleteGuestAccessIfUnsettled(env.DB, publicId);
+    await deleteGuestAccessIfUnsettled(tenantDb(), publicId);
     return cjson({ error: 'Some inventory just sold out. Refresh the catalog and retry.' }, 409);
   }
 
@@ -917,8 +917,8 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
       accessToken,
     });
   } catch (error) {
-    await releaseInventoryReservation(env.DB, publicId, purgeStockProductCache);
-    await deleteGuestAccessIfUnsettled(env.DB, publicId);
+    await releaseInventoryReservation(tenantDb(), publicId, purgeStockProductCache);
+    await deleteGuestAccessIfUnsettled(tenantDb(), publicId);
     throw error;
   }
 

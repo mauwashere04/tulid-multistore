@@ -1,6 +1,6 @@
 ---
+import { tenantDb } from '../../features/tenant/context';
 export const prerender = false;
-import { env } from 'cloudflare:workers';
 import Layout from '../../layouts/Layout.astro';
 import { getConfig } from '../../config';
 import { getPendingByPublicId } from '../../features/payments/lightning/pending';
@@ -24,7 +24,7 @@ import {
 const guestParam = Astro.params.publicId;
 let orderPublicId: string | null = null;
 if (guestParam && isAccessToken(guestParam)) {
-  const access = await resolveAccessToken(env.DB, guestParam);
+  const access = await resolveAccessToken(tenantDb(), guestParam);
   orderPublicId = access?.order_public_id ?? null;
 } else if (guestParam && isLegacyPublicId(guestParam)) {
   orderPublicId = guestParam;
@@ -38,11 +38,11 @@ Astro.response.headers.set('referrer-policy', 'no-referrer');
 // STATUS-FIRST: a settled order redirects to /order/<same guest param>
 // unconditionally — even when the original pending payment has expired.
 // Expiry gates only the unpaid flow below.
-if (await getOrderByPublicId(env.DB, orderPublicId)) {
+if (await getOrderByPublicId(tenantDb(), orderPublicId)) {
   return Astro.redirect(`/order/${guestParam}`, 303);
 }
 
-const pending = await getPendingByPublicId(env.DB, orderPublicId);
+const pending = await getPendingByPublicId(tenantDb(), orderPublicId);
 if (!pending) return new Response('Not found', { status: 404 });
 
 const isDemo = pending.backend === 'demo';

@@ -1,5 +1,5 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../../features/tenant/context';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import Pagination from '../../../components/Pagination.astro';
 import { MEDIA_PAGE_SIZE, countMedia } from '../../../features/media/db';
@@ -12,7 +12,7 @@ const error = Astro.url.searchParams.get('error');
 
 // Count first so paginate() clamps an out-of-range ?page= to the last real page
 // instead of querying past the end and rendering an empty grid.
-const total = await countMedia(env.DB);
+const total = await countMedia(tenantDb());
 const { page, offset, totalPages } = paginate(Astro.url.searchParams, total, MEDIA_PAGE_SIZE);
 const { items, usage, baseUrl } = await loadMediaPage(MEDIA_PAGE_SIZE, offset);
 const hrefFor = (p: number) => queryHref('/admin/media', { page: p > 1 ? p : undefined });

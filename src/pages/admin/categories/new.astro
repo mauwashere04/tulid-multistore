@@ -1,10 +1,10 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../../features/tenant/context';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import CategoryForm from '../../../features/categories/CategoryForm.astro';
 import { listCategories, buildTree, flattenTree } from '../../../features/categories/db';
 
-const parentOptions = flattenTree(buildTree(await listCategories(env.DB)));
+const parentOptions = flattenTree(buildTree(await listCategories(tenantDb())));
 const error = Astro.url.searchParams.get('error');
 ---
 

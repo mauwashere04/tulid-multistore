@@ -1,5 +1,5 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../../../features/tenant/context';
 import AdminLayout from '../../../../layouts/AdminLayout.astro';
 import CategoryForm from '../../../../features/categories/CategoryForm.astro';
 import {
@@ -13,15 +13,15 @@ import { parsePublicId } from '../../../../features/ids/publicId';
 
 // The route param is the cat_ public ID; numeric row ids are not accepted.
 const publicId = parsePublicId(Astro.params.id, 'category');
-const category = publicId ? await getCategoryByPublicId(env.DB, publicId) : null;
+const category = publicId ? await getCategoryByPublicId(tenantDb(), publicId) : null;
 
 if (!category) {
   return new Response('Not found', { status: 404 });
 }
 
 // A category can't be moved under itself or one of its descendants — exclude them.
-const blocked = new Set(await descendantIds(env.DB, category.id));
-const parentOptions = flattenTree(buildTree(await listCategories(env.DB))).filter(
+const blocked = new Set(await descendantIds(tenantDb(), category.id));
+const parentOptions = flattenTree(buildTree(await listCategories(tenantDb()))).filter(
   (o) => !blocked.has(o.id),
 );
 const error = Astro.url.searchParams.get('error');

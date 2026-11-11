@@ -1,14 +1,14 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../../features/tenant/context';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { listPages } from '../../../features/pages/db';
 import { menuReferencesFor } from '../../../features/navigation/admin';
 
-const pages = await listPages(env.DB);
+const pages = await listPages(tenantDb());
 // Deleting a page that a menu links to silently shrinks the storefront nav.
 // One bounded query for the whole list, so say so before it happens.
 const menuRefs = await menuReferencesFor(
-  env.DB,
+  tenantDb(),
   'page',
   pages.map((p) => p.id),
 );

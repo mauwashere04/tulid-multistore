@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../tenant/context';
 import {
   markPendingSettled,
   pendingToPaidOrder,
@@ -78,10 +78,10 @@ export async function settleLightningOnLoad(
   }
   if (!paid) return false;
   const order = pendingToPaidOrder(pending);
-  const orderId = await recordPaidOrder(env.DB, order, purgeStockProductCache);
+  const orderId = await recordPaidOrder(tenantDb(), order, purgeStockProductCache);
   let settledOrderId = orderId;
   if (!orderId) {
-    const existing = await getOrderByProviderSessionId(env.DB, order.providerSessionId);
+    const existing = await getOrderByProviderSessionId(tenantDb(), order.providerSessionId);
     if (!existing) {
       throw new Error(`Inventory reservation ${pending.public_id} is no longer active.`);
     }
@@ -89,12 +89,12 @@ export async function settleLightningOnLoad(
     // Won the settlement → the batch already marked the pending row. Lost it
     // (webhook got there first) → that winner's batch marked it; settle again
     // explicitly only in that race, as belt and braces for the redirect check.
-    await markPendingSettled(env.DB, pending.payment_hash);
+    await markPendingSettled(tenantDb(), pending.payment_hash);
   }
   // This path exists precisely for installations with NO public webhook, so if
   // it doesn't dispatch the outbox rows nothing else reliably will (the sweep
   // needs a later sale). Backgrounded when the page has an execution context.
-  const deliver = () => deliverOrderNotifications(env.DB, settledOrderId!, origin, settings);
+  const deliver = () => deliverOrderNotifications(tenantDb(), settledOrderId!, origin, settings);
   if (waitUntil) waitUntil(deliver().catch((err) => console.error('Notification delivery failed:', err)));
   else await deliver();
   return true;

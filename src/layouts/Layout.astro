@@ -1,4 +1,5 @@
 ---
+import { canonicalOrigin } from '../features/tenant/context';
 import { env } from 'cloudflare:workers';
 import { getConfig } from '../config';
 import { publicOrigin } from '../features/http/origin';
@@ -63,7 +64,7 @@ const query =
     : '';
 
 const desc = (description ?? `Shop ${storeName}.`).slice(0, 160);
-const origin = publicOrigin(Astro.url.origin, env.CANONICAL_ORIGIN);
+const origin = publicOrigin(Astro.url.origin, canonicalOrigin());
 const canonical = canonicalOverride ?? new URL(Astro.url.pathname, origin).href;
 const ogImage = image ? new URL(image, origin).href : undefined;
 

@@ -1,5 +1,5 @@
+import { tenantDb } from '../../../../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { isAccessToken } from '../../../../features/ids/token.ts';
 import { parsePublicId } from '../../../../features/ids/publicId.ts';
 import { resolveAccessToken } from '../../../../features/orders/guestAccess.ts';
@@ -31,14 +31,14 @@ export const GET: APIRoute = async ({ params }) => {
   const token = params.token;
   const itemPublicId = parsePublicId(params.itemPublicId, 'orderItem');
   if (!token || !isAccessToken(token) || !itemPublicId) return new Response('Not found', { status: 404, headers: PRIVATE_HEADERS });
-  const access = await resolveAccessToken(env.DB, token);
+  const access = await resolveAccessToken(tenantDb(), token);
   if (!access) return new Response('Not found', { status: 404, headers: PRIVATE_HEADERS });
-  const order = access ? await getOrderByPublicId(env.DB, access.order_public_id) : null;
+  const order = access ? await getOrderByPublicId(tenantDb(), access.order_public_id) : null;
   if (!order) return new Response('Payment is not settled.', { status: 403, headers: PRIVATE_HEADERS });
   if (order.refunded_cents >= order.amount_total_cents) {
     return new Response('Downloads are unavailable for a fully refunded order.', { status: 403, headers: PRIVATE_HEADERS });
   }
-  const item = await env.DB
+  const item = await tenantDb()
     .prepare(
       `SELECT oi.id, oi.file_key, oi.file_name, oi.file_mime
          FROM order_items oi
@@ -49,7 +49,7 @@ export const GET: APIRoute = async ({ params }) => {
   if (!item) return new Response('Not found', { status: 404, headers: PRIVATE_HEADERS });
   const stored = await getFileStorage().get(item.file_key);
   if (!stored) return new Response('File unavailable', { status: 404, headers: PRIVATE_HEADERS });
-  await env.DB.prepare('UPDATE order_items SET downloads = downloads + 1 WHERE id = ?').bind(item.id).run();
+  await tenantDb().prepare('UPDATE order_items SET downloads = downloads + 1 WHERE id = ?').bind(item.id).run();
   return new Response(stored.body, {
     headers: {
       ...PRIVATE_HEADERS,

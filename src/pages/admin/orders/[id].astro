@@ -1,5 +1,5 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../../features/tenant/context';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { formatPrice, formatDate, getConfig } from '../../../config';
 import { getOrderByPublicId, listOrderItemsWithImages, listOrderInventoryExceptions } from '../../../features/orders/db';
@@ -29,7 +29,7 @@ import { parseOrderOrLegacyPublicId } from '../../../features/ids/publicId';
 // The route param is the order public ID — ord_ or a preserved legacy shape
 // (hex32/UUID). Numeric row ids are not accepted.
 const publicId = parseOrderOrLegacyPublicId(Astro.params.id, 'order');
-const order = publicId ? await getOrderByPublicId(env.DB, publicId) : null;
+const order = publicId ? await getOrderByPublicId(tenantDb(), publicId) : null;
 
 if (!order) {
   return new Response('Not found', { status: 404 });
@@ -48,8 +48,8 @@ const paymentLabel = order.payment_method
   ? (PAYMENT_LABELS[order.payment_method] ?? order.payment_method)
   : '—';
 const timeZone = Astro.locals.settings?.timeZone ?? getConfig().timeZone;
-const items = await listOrderItemsWithImages(env.DB, order.id);
-const inventoryExceptions = await listOrderInventoryExceptions(env.DB, order.id);
+const items = await listOrderItemsWithImages(tenantDb(), order.id);
+const inventoryExceptions = await listOrderInventoryExceptions(tenantDb(), order.id);
 const fulfilled = order.fulfillment_status === 'fulfilled';
 const weightUnit = Astro.locals.settings?.weightUnit ?? 'g';
 
@@ -59,13 +59,13 @@ const weightUnit = Astro.locals.settings?.weightUnit ?? 'g';
 // All label state lives in this order's shipping_labels row; the page never
 // reads a shipment id from the URL, so another order's quote cannot be spliced
 // in. Rates render on a plain GET, so the flow needs no JS.
-const shippoToken = await getSecret(env.DB, 'shippo_api_key');
+const shippoToken = await getSecret(tenantDb(), 'shippo_api_key');
 // canLabel gates QUOTING AND BUYING only. The label record itself is loaded
 // unconditionally: a purchased label whose order refused fulfillment (refund
 // mid-purchase, forced manual fulfil) is money already spent, and it must stay
 // visible on fulfilled/refunded orders — even if the Shippo token was removed.
-const labelRecord = await getLabelRecord(env.DB, order.id);
-const labelAttempts = await listLabelAttempts(env.DB, order.id);
+const labelRecord = await getLabelRecord(tenantDb(), order.id);
+const labelAttempts = await listLabelAttempts(tenantDb(), order.id);
 const canLabel =
   !!shippoToken &&
   !!order.ship_address &&
@@ -99,10 +99,10 @@ let shipFrom: Partial<ShipFrom> = {};
 let parcelDefault: Partial<{ length: number; width: number; height: number }> = {};
 if (canLabel) {
   try {
-    shipFrom = JSON.parse((await getSetting(env.DB, 'ship_from')) ?? '{}');
+    shipFrom = JSON.parse((await getSetting(tenantDb(), 'ship_from')) ?? '{}');
   } catch {}
   try {
-    parcelDefault = JSON.parse((await getSetting(env.DB, 'parcel_default')) ?? '{}');
+    parcelDefault = JSON.parse((await getSetting(tenantDb(), 'parcel_default')) ?? '{}');
   } catch {}
 }
 const dimUnit = distanceUnitFor(weightUnit);
@@ -148,7 +148,7 @@ const labelInternational =
 const willEmailCustomer =
   !!order.email &&
   order.payment_method !== 'demo' &&
-  !!(await getEmailProvider(Astro.locals.settings ?? (await getStoreSettings(env.DB))));
+  !!(await getEmailProvider(Astro.locals.settings ?? (await getStoreSettings(tenantDb()))));
 ---
 
 <AdminLayout title={`Order #${num}`} active="orders">

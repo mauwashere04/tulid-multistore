@@ -1,5 +1,5 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../../features/tenant/context';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { menuReferencesFor } from '../../../features/navigation/admin';
 import {
@@ -9,11 +9,11 @@ import {
   productCounts,
 } from '../../../features/categories/db';
 
-const rows = flattenTree(buildTree(await listCategories(env.DB)));
-const counts = await productCounts(env.DB);
+const rows = flattenTree(buildTree(await listCategories(tenantDb())));
+const counts = await productCounts(tenantDb());
 // Categories have no draft state, so deletion is the ONLY way one becomes
 // unavailable — which makes this the easiest broken link to create silently.
-const menuRefs = await menuReferencesFor(env.DB, 'category', rows.map((r) => r.id));
+const menuRefs = await menuReferencesFor(tenantDb(), 'category', rows.map((r) => r.id));
 ---
 
 <AdminLayout title="Categories" active="categories">

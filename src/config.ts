@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { storeOverrides } from './store.config';
 import type { ShippingConfig } from './features/shipping/calculator';
+import { tryCurrentTenant } from './features/tenant/context';
 
 /**
  * Site-wide settings SCHEMA + DEFAULTS. This file is upstream-owned: to change
@@ -196,7 +197,9 @@ function defaultConfig(): SiteConfig {
     images: {
       optimizeOnUpload: false, // set true after enabling Transformations (free ≤5k/mo)
       maxWidth: 1000,
-      baseUrl: (env.IMAGE_BASE_URL ?? '').replace(/\/+$/, ''),
+      // Always served through the /images route. An R2 custom domain would bypass the per-store key prefix
+      // (t/<slug>/), so IMAGE_BASE_URL is ignored in the multi-tenant build.
+      baseUrl: '',
     },
     orderNumber: {
       offset: 1000, // first order shows as #1000
@@ -265,8 +268,19 @@ function defaultConfig(): SiteConfig {
 // once and reuse it. getConfig() is called all over (per product card, per
 // formatPrice), and deepMerge isn't free.
 let configCache: SiteConfig | undefined;
+// One config object per store: identical to the base except the store's own currency (one currency per store,
+// from the tenant registry, no FX). Money is still formatted by ./money.
+const tenantConfigs = new Map<string, SiteConfig>();
 export function getConfig(): SiteConfig {
-  return (configCache ??= deepMerge<SiteConfig>(defaultConfig(), storeOverrides));
+  const base = (configCache ??= deepMerge<SiteConfig>(defaultConfig(), storeOverrides));
+  const tenant = tryCurrentTenant();
+  if (!tenant) return base;
+  let cfg = tenantConfigs.get(tenant.slug);
+  if (!cfg || cfg.currency !== tenant.currency) {
+    cfg = { ...base, currency: tenant.currency };
+    tenantConfigs.set(tenant.slug, cfg);
+  }
+  return cfg;
 }
 
 // Currency scaling lives in the dependency-free ./money module (so unit-tested

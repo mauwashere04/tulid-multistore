@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../tenant/context';
 import type { WebhookResult } from '../payments/provider';
 import { recordPaidOrder, getOrderByProviderSessionId } from './db';
 import { deliverOrderNotifications, sweepStaleNotifications } from '../email/outbox';
@@ -43,19 +43,19 @@ export async function recordPaidWebhookOrder(
 ): Promise<void> {
   const markPending = async () => {
     if (result.settlePendingPaymentId) {
-      await markPendingSettled(env.DB, result.settlePendingPaymentId);
+      await markPendingSettled(tenantDb(), result.settlePendingPaymentId);
     }
   };
   if (result.releaseReservationId) {
     await markInventoryReservationTerminal(
-      env.DB,
+      tenantDb(),
       result.releaseReservationId,
       'failed',
       purgeStockProductCache,
     );
   }
   if (result.pendingReservationId) {
-    await markInventoryReservationPaymentPending(env.DB, result.pendingReservationId);
+    await markInventoryReservationPaymentPending(tenantDb(), result.pendingReservationId);
   }
 
   // A refund reported by the provider. persistRefundEvent is deliberately NOT
@@ -64,7 +64,7 @@ export async function recordPaidWebhookOrder(
   // so an unmatched or conflicting event still answers 200 rather than making
   // the provider redeliver a valid event forever.
   if (result.refundSync) {
-    await persistRefundEvent(env.DB, paymentMethod, result.refundSync);
+    await persistRefundEvent(tenantDb(), paymentMethod, result.refundSync);
     // Building the client throws if the rail isn't fully configured. That must
     // not turn a valid, already-persisted event into a 500 and an endless
     // provider retry — without the lookup the event simply stays queued.
@@ -75,7 +75,7 @@ export async function recordPaidWebhookOrder(
     } catch (err) {
       console.error('Refund correlation provider unavailable:', err);
     }
-    const outcome = await applyRefundEvent(env.DB, paymentMethod, result.refundSync, {
+    const outcome = await applyRefundEvent(tenantDb(), paymentMethod, result.refundSync, {
       findSessionIdForPayment,
     });
     if (outcome.status === 'processed') {
@@ -91,16 +91,16 @@ export async function recordPaidWebhookOrder(
   // and ensuring settlement consumes inventory that was atomically held.
   let paidOrder = result.order;
   if (paidOrder.reservationId) {
-    const reservation = await getSettlementReservation(env.DB, paidOrder.reservationId);
+    const reservation = await getSettlementReservation(tenantDb(), paidOrder.reservationId);
     if (!reservation) {
       // Normal idempotent redelivery after the first delivery settled the
       // reservation. Anything else is a real integrity failure and must retry.
       // This is THE redelivery path for reserved checkouts, so it must finish
       // any emails the first delivery left unsent — same as the branch below.
-      const settled = await getOrderByProviderSessionId(env.DB, paidOrder.providerSessionId);
+      const settled = await getOrderByProviderSessionId(tenantDb(), paidOrder.providerSessionId);
       if (settled) {
         await markPending();
-        await deliverOrderNotifications(env.DB, settled.id, origin, settings);
+        await deliverOrderNotifications(tenantDb(), settled.id, origin, settings);
         return;
       }
       throw new Error(`Missing or expired inventory reservation ${paidOrder.reservationId}.`);
@@ -120,18 +120,18 @@ export async function recordPaidWebhookOrder(
   // recordPaidOrder returns the new id, or null if this session was already
   // recorded (re-delivered webhook) — so emails send exactly once.
   const orderId = await recordPaidOrder(
-    env.DB,
+    tenantDb(),
     { ...paidOrder, paymentMethod },
     purgeStockProductCache,
   );
   if (!orderId) {
-    const existing = await getOrderByProviderSessionId(env.DB, paidOrder.providerSessionId);
+    const existing = await getOrderByProviderSessionId(tenantDb(), paidOrder.providerSessionId);
     if (existing) {
       await markPending();
       // The redelivery IS the safety net: if the first delivery recorded the
       // order but died before its emails went out, this retry finishes them.
       // (Previously this path returned with the emails unsent, forever.)
-      await deliverOrderNotifications(env.DB, existing.id, origin, settings);
+      await deliverOrderNotifications(tenantDb(), existing.id, origin, settings);
       return;
     }
     throw new Error(`Could not settle inventory reservation ${paidOrder.reservationId ?? 'legacy'}.`);
@@ -147,8 +147,8 @@ export async function recordPaidWebhookOrder(
   // this call reports outcomes into the outbox instead of throwing. The sweep
   // rides along to drain any OTHER order's stranded rows a little per sale.
   const deliver = async () => {
-    await deliverOrderNotifications(env.DB, orderId, origin, settings);
-    await sweepStaleNotifications(env.DB, origin);
+    await deliverOrderNotifications(tenantDb(), orderId, origin, settings);
+    await sweepStaleNotifications(tenantDb(), origin);
   };
   if (waitUntil) waitUntil(deliver().catch((err) => console.error('Notification delivery failed:', err)));
   else await deliver();

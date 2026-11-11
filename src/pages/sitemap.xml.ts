@@ -1,6 +1,6 @@
+import { tenantDb, canonicalOrigin } from '../features/tenant/context';
 import type { APIRoute } from 'astro';
 import { PUBLIC_CACHE_CONTROL } from '../features/cache/public';
-import { env } from 'cloudflare:workers';
 import { listProducts, countProducts } from '../features/products/db';
 import { listCategories } from '../features/categories/db';
 import { listPublishedPages } from '../features/pages/db';
@@ -41,11 +41,11 @@ export function sitemapLocs(
 // Dynamic sitemap: storefront + every active product, category, and published page. Slugs are
 // URL-safe (a-z0-9-), so no XML escaping is needed.
 export const GET: APIRoute = async ({ url, locals }) => {
-  const origin = publicOrigin(url.origin, env.CANONICAL_ORIGIN);
-  const total = await countProducts(env.DB);
-  const products = total > 0 ? await listProducts(env.DB, total, 0) : [];
-  const categories = await listCategories(env.DB);
-  const pages = await listPublishedPages(env.DB);
+  const origin = publicOrigin(url.origin, canonicalOrigin());
+  const total = await countProducts(tenantDb());
+  const products = total > 0 ? await listProducts(tenantDb(), total, 0) : [];
+  const categories = await listCategories(tenantDb());
+  const pages = await listPublishedPages(tenantDb());
 
   const locs = sitemapLocs(origin, locals.settings?.homePage, { categories, products, pages });
 

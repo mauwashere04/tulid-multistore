@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../tenant/context';
 import { getOrder } from '../orders/db';
 import { getEmailProvider } from '../email';
 import { orderRefundedEmail } from '../email/orderConfirmation';
@@ -30,16 +30,16 @@ export async function sendRefundNotice(
   origin: string,
 ): Promise<void> {
   if (deltaCents <= 0) return;
-  const order = await getOrder(env.DB, orderId);
+  const order = await getOrder(tenantDb(), orderId);
   if (!order?.email) return;
   if (!shouldSendCustomerOrderEmail(order.payment_method)) return;
   const emailer = await getEmailProvider();
   if (!emailer) return;
   try {
-    const storeName = (await getSetting(env.DB, 'store_name')) || getConfig().storeName;
+    const storeName = (await getSetting(tenantDb(), 'store_name')) || getConfig().storeName;
     await emailer.send(
       orderRefundedEmail(order, deltaCents, order.refunded_cents, storeName,
-        await guestOrderUrl(env.DB, order.public_id, origin)),
+        await guestOrderUrl(tenantDb(), order.public_id, origin)),
     );
   } catch (err) {
     console.error('Refund email failed:', err);

@@ -13,8 +13,10 @@ export function publicOrigin(
   if (!value) throw new Error('CANONICAL_ORIGIN must not be empty');
 
   const url = new URL(value);
+  // https only, except plain http on a loopback name (local development: alpha.localhost, 127.0.0.1).
+  const loopbackHttp = url.protocol === 'http:' && /^(localhost|127\.0\.0\.1|[a-z0-9-]+\.localhost)$/.test(url.hostname);
   if (
-    url.protocol !== 'https:' ||
+    (url.protocol !== 'https:' && !loopbackHttp) ||
     url.username ||
     url.password ||
     url.pathname !== '/' ||

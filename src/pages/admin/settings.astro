@@ -1,4 +1,5 @@
 ---
+import { tenantDb } from '../../features/tenant/context';
 import { env } from 'cloudflare:workers';
 import AdminLayout from '../../layouts/AdminLayout.astro';
 import MediaPicker from '../../features/media/MediaPicker.astro';
@@ -68,10 +69,10 @@ if (Astro.request.method === 'POST') {
   const applySecrets = async (names: SecretName[]) => {
     for (const n of names) {
       try {
-        if (String(form.get(`clear:${n}`)) === '1') await setSecret(env.DB, n, null);
+        if (String(form.get(`clear:${n}`)) === '1') await setSecret(tenantDb(), n, null);
         else {
           const v = String(form.get(`secret:${n}`) ?? '').trim();
-          if (v) await setSecret(env.DB, n, v);
+          if (v) await setSecret(tenantDb(), n, v);
         }
       } catch {
         // No SECRETS_KEK → can't store; ignore (the UI gates key inputs on the KEK).
@@ -82,19 +83,19 @@ if (Astro.request.method === 'POST') {
     const method = String(form.get('method') ?? '');
     // `disabled` carries the NEW state the click applies (1 = turn off, 0 = turn on).
     const disabled = String(form.get('disabled')) === '1';
-    const current = await getStoreSettings(env.DB);
+    const current = await getStoreSettings(tenantDb());
     if (!isPaymentMethod(method)) {
       validationError = 'Unknown payment method.';
     } else if (!disabled && !isMethodAvailable(method, current, capabilities.vault)) {
       validationError = 'Configure this payment method before enabling it.';
     } else {
-      await setPaymentMethodDisabled(env.DB, method, disabled);
+      await setPaymentMethodDisabled(tenantDb(), method, disabled);
     }
   } else if (action === 'toggle_feature') {
     const feature = String(form.get('feature') ?? '');
     const on = String(form.get('enabled')) === '1'; // `enabled` carries the NEW state
     if (feature === 'cart_enabled' || feature === 'buy_now_enabled') {
-      await setFeatureEnabled(env.DB, feature, on);
+      await setFeatureEnabled(tenantDb(), feature, on);
     } else if (
       feature === 'discounts_enabled' ||
       feature === 'tax_enabled' ||
@@ -104,8 +105,8 @@ if (Astro.request.method === 'POST') {
     ) {
       let prerequisiteError = '';
       if (on && (feature === 'discounts_enabled' || feature === 'tax_enabled')) {
-        const stripeSecret = await getSecret(env.DB, 'stripe_secret_key');
-        const stripeWebhook = await getSecret(env.DB, 'stripe_webhook_secret');
+        const stripeSecret = await getSecret(tenantDb(), 'stripe_secret_key');
+        const stripeWebhook = await getSecret(tenantDb(), 'stripe_webhook_secret');
         if (!stripeSecret || !stripeWebhook) {
           prerequisiteError = 'Configure Stripe before enabling this Stripe-only feature.';
         }
@@ -122,20 +123,20 @@ if (Astro.request.method === 'POST') {
         validationError = prerequisiteError;
       } else {
         // These default OFF, so store an explicit '1'/'0' (absent = inherit config).
-        await setSetting(env.DB, feature, on ? '1' : '0');
+        await setSetting(tenantDb(), feature, on ? '1' : '0');
       }
     }
   } else if (action === 'save_weight_unit') {
     // Display/input preference only: stored weights stay in grams, so changing the
     // unit never rewrites a single product row — forms simply re-render converted.
     const unit = String(form.get('weight_unit') ?? '');
-    await setSetting(env.DB, 'weight_unit', isWeightUnit(unit) && unit !== 'g' ? unit : '');
+    await setSetting(tenantDb(), 'weight_unit', isWeightUnit(unit) && unit !== 'g' ? unit : '');
   } else if (action === 'save_store') {
     // Empty → setSetting deletes the row → falls back to the STORE_NAME default.
-    await setSetting(env.DB, 'store_name', String(form.get('store_name') ?? '').trim());
+    await setSetting(tenantDb(), 'store_name', String(form.get('store_name') ?? '').trim());
     const zone = normalizeTimeZone(String(form.get('time_zone') ?? ''));
     if (zone) {
-      await setSetting(env.DB, 'time_zone', zone);
+      await setSetting(tenantDb(), 'time_zone', zone);
     } else {
       validationError = 'Enter a valid IANA time zone, such as UTC or America/New_York.';
     }
@@ -143,8 +144,8 @@ if (Astro.request.method === 'POST') {
     const key = String(form.get('logo_image_key') ?? '').trim();
     if (!key) {
       // Empty → setSetting deletes the row → the header falls back to text.
-      await setSetting(env.DB, 'logo_image_key', '');
-    } else if (!(await setLogoFromMedia(env.DB, key))) {
+      await setSetting(tenantDb(), 'logo_image_key', '');
+    } else if (!(await setLogoFromMedia(tenantDb(), key))) {
       // One guarded statement, sourced from `media`: checking first and writing
       // second leaves a window where the file is deleted between the two, which
       // would persist a key that renders a broken logo on every page.
@@ -161,16 +162,16 @@ if (Astro.request.method === 'POST') {
       stored = '';
     } else if (choice.startsWith('page:')) {
       const pid = parsePublicId(choice.slice('page:'.length), 'page');
-      const page = pid ? await getPageByPublicId(env.DB, pid) : null;
+      const page = pid ? await getPageByPublicId(tenantDb(), pid) : null;
       if (page) stored = `page:${page.id}`;
     } else if (choice.startsWith('product:')) {
       const pid = parsePublicId(choice.slice('product:'.length), 'product');
-      const product = pid ? await getProductByPublicId(env.DB, pid) : null;
+      const product = pid ? await getProductByPublicId(tenantDb(), pid) : null;
       if (product) stored = `product:${product.id}`;
     }
-    if (stored !== null && (await homeTargetIsValid(env.DB, stored))) {
+    if (stored !== null && (await homeTargetIsValid(tenantDb(), stored))) {
       // '' deletes the row, so the catalog list is the default by absence.
-      await setSetting(env.DB, 'home_page', stored);
+      await setSetting(tenantDb(), 'home_page', stored);
     } else {
       // Draft pages and inactive products are not valid targets — the same rule
       // the storefront resolves by, so the setting cannot point somewhere that
@@ -191,8 +192,8 @@ if (Astro.request.method === 'POST') {
     if (!safeHref) {
       validationError = 'The announcement link must be a path like /sale or an http(s) URL.';
     } else {
-      await setSetting(env.DB, 'announcement', message);
-      await setSetting(env.DB, 'announcement_href', message ? href : '');
+      await setSetting(tenantDb(), 'announcement', message);
+      await setSetting(tenantDb(), 'announcement_href', message ? href : '');
     }
   } else if (action === 'set_image_delivery') {
     const delivery = String(form.get('image_delivery') ?? '');
@@ -201,10 +202,10 @@ if (Astro.request.method === 'POST') {
         validationError =
           'Connect an HTTPS R2 custom domain and set IMAGE_BASE_URL before enabling on-demand images.';
       } else {
-        await setSetting(env.DB, 'image_delivery', 'cloudflare');
+        await setSetting(tenantDb(), 'image_delivery', 'cloudflare');
       }
     } else if (delivery === 'original') {
-      await setSetting(env.DB, 'image_delivery', null);
+      await setSetting(tenantDb(), 'image_delivery', null);
     } else {
       validationError = 'Choose a valid image delivery method.';
     }
@@ -215,7 +216,7 @@ if (Astro.request.method === 'POST') {
     if (provider === 'vector' && !semanticSearchAvailable(capabilities)) {
       validationError = 'Add the AI and VECTORIZE bindings before enabling semantic search.';
     } else if (provider === 'fts' || provider === 'vector') {
-      await setSetting(env.DB, 'search_provider', provider);
+      await setSetting(tenantDb(), 'search_provider', provider);
     }
   } else if (action === 'save_email') {
     // Whole Email section: config + the Resend key, in one save. Store only the
@@ -223,16 +224,16 @@ if (Astro.request.method === 'POST') {
     const requestedEnabled = String(form.get('email_enabled')) === '1';
     const ep = String(form.get('email_provider') ?? '');
     const provider = ep === 'cloudflare' ? 'cloudflare' : 'resend';
-    await setSetting(env.DB, 'email_provider', provider === 'cloudflare' ? 'cloudflare' : null);
-    await setSetting(env.DB, 'email_from', String(form.get('email_from') ?? '').trim() || null);
-    await setSetting(env.DB, 'email_from_name', String(form.get('email_from_name') ?? '').trim() || null);
-    await setSetting(env.DB, 'email_notify_to', String(form.get('email_notify_to') ?? '').trim() || null);
+    await setSetting(tenantDb(), 'email_provider', provider === 'cloudflare' ? 'cloudflare' : null);
+    await setSetting(tenantDb(), 'email_from', String(form.get('email_from') ?? '').trim() || null);
+    await setSetting(tenantDb(), 'email_from_name', String(form.get('email_from_name') ?? '').trim() || null);
+    await setSetting(tenantDb(), 'email_notify_to', String(form.get('email_notify_to') ?? '').trim() || null);
     await applySecrets(['resend_api_key']);
     const ready =
       provider === 'cloudflare'
         ? !!env.EMAIL
-        : !!(await getSecret(env.DB, 'resend_api_key'));
-    await setSetting(env.DB, 'email_enabled', requestedEnabled && ready ? null : '0');
+        : !!(await getSecret(tenantDb(), 'resend_api_key'));
+    await setSetting(tenantDb(), 'email_enabled', requestedEnabled && ready ? null : '0');
     if (requestedEnabled && !ready) {
       validationError =
         provider === 'cloudflare'
@@ -242,17 +243,17 @@ if (Astro.request.method === 'POST') {
   } else if (action === 'save_turnstile') {
     const requestedEnabled = String(form.get('turnstile_enabled')) === '1';
     const siteKey = String(form.get('turnstile_site_key') ?? '').trim();
-    await setSetting(env.DB, 'turnstile_site_key', siteKey || null);
+    await setSetting(tenantDb(), 'turnstile_site_key', siteKey || null);
     await applySecrets(['turnstile_secret_key']);
-    const secret = await getSecret(env.DB, 'turnstile_secret_key');
+    const secret = await getSecret(tenantDb(), 'turnstile_secret_key');
     const ready = !!siteKey && !!secret;
-    await setSetting(env.DB, 'turnstile_enabled', requestedEnabled && ready ? '1' : null);
+    await setSetting(tenantDb(), 'turnstile_enabled', requestedEnabled && ready ? '1' : null);
     if (requestedEnabled && !ready) {
       validationError = 'Add both the Turnstile site key and secret before enabling bot protection.';
     }
   } else if (action === 'save_default') {
     const prov = String(form.get('payment_provider') ?? '');
-    const current = await getStoreSettings(env.DB);
+    const current = await getStoreSettings(tenantDb());
     const disabled = new Set(current.disabledPaymentMethods);
     if (
       !isPaymentMethod(prov) ||
@@ -262,7 +263,7 @@ if (Astro.request.method === 'POST') {
       validationError = 'Choose an enabled, configured payment method as the default.';
     } else {
       await setSetting(
-        env.DB,
+        tenantDb(),
         'payment_provider',
         prov === 'stripe' ? null : prov,
       );
@@ -281,7 +282,7 @@ if (Astro.request.method === 'POST') {
       const url = String(form.get(urlField) ?? '').trim();
       const suppliedSecret = String(form.get(`secret:${secretName}`) ?? '').trim();
       const clearSecret = form.get(`clear:${secretName}`) === '1';
-      const existingSecret = clearSecret ? null : await getSecret(env.DB, secretName);
+      const existingSecret = clearSecret ? null : await getSecret(tenantDb(), secretName);
       validationError =
         lightningConfigurationError(
           backend,
@@ -290,15 +291,15 @@ if (Astro.request.method === 'POST') {
         ) ?? '';
 
       if (!validationError) {
-        await setSetting(env.DB, 'lightning_backend', backend === 'lnbits' ? 'lnbits' : null);
-        await setSetting(env.DB, urlField, url);
+        await setSetting(tenantDb(), 'lightning_backend', backend === 'lnbits' ? 'lnbits' : null);
+        await setSetting(tenantDb(), urlField, url);
         await applySecrets([secretName]);
       }
     }
   } else if (action === 'save_shippo') {
     await applySecrets(['shippo_api_key']);
   } else if (action === 'save_opennode') {
-    await setSetting(env.DB, 'opennode_api_url', String(form.get('opennode_api_url') ?? '').trim() || null);
+    await setSetting(tenantDb(), 'opennode_api_url', String(form.get('opennode_api_url') ?? '').trim() || null);
     await applySecrets(['opennode_api_key']);
   }
   // Admin saves are deliberately coarse and infrequent. Purge both public
@@ -334,7 +335,7 @@ const flash = Astro.cookies.get('flash')?.value ?? null;
 if (flash) Astro.cookies.delete('flash', { path: '/admin/settings' });
 const msg = validationError || flash || Astro.url.searchParams.get('msg');
 
-const settings = await getStoreSettings(env.DB);
+const settings = await getStoreSettings(tenantDb());
 const disabledSet = new Set(settings.disabledPaymentMethods);
 // Store name is a runtime overlay (this field / the setup wizard) over STORE_NAME.
 const storeName = settings.storeName ?? cfg.storeName;
@@ -343,8 +344,8 @@ const logoUrl = settings.logoImageKey ? mediaUrl(settings.logoImageKey, cfg.imag
 // are offered, matching what the storefront will actually resolve. The product
 // list is bounded — a selector is not a place to render a whole catalog.
 const HOME_PRODUCT_CHOICES = 100;
-const homePages = await listPublishedPageOptions(env.DB);
-const homeProducts = await listProducts(env.DB, HOME_PRODUCT_CHOICES, 0, 'name COLLATE NOCASE');
+const homePages = await listPublishedPageOptions(tenantDb());
+const homeProducts = await listProducts(tenantDb(), HOME_PRODUCT_CHOICES, 0, 'name COLLATE NOCASE');
 const homeChoice = settings.homePage ?? '';
 // The list is bounded, so a store with more products than that could render a
 // selector with NO option matching the current choice. The browser would then
@@ -356,7 +357,7 @@ if (chosenProductId && !homeProducts.some((p) => p.id === chosenProductId)) {
   // INACTIVE product back in would show it as the selected home page while the
   // storefront had already fallen back — and saving it would fail validation,
   // leaving a form that cannot be submitted without changing the answer.
-  const [chosen] = await getProductsByIds(env.DB, [chosenProductId]);
+  const [chosen] = await getProductsByIds(tenantDb(), [chosenProductId]);
   if (chosen) homeProducts.unshift(chosen);
 }
 // A stored choice with no matching option — deactivated product, unpublished or
@@ -372,7 +373,7 @@ const homeChoiceMissing =
 // menu links the catalog, the shop becomes unreachable from the storefront. Warn
 // at the point of the decision rather than silently editing a menu the merchant
 // curates; they may genuinely want it unlinked.
-const catalogOrphaned = await catalogIsOrphaned(env.DB, settings.homePage);
+const catalogOrphaned = await catalogIsOrphaned(tenantDb(), settings.homePage);
 const timeZone = settings.timeZone ?? cfg.timeZone;
 const weightUnit = settings.weightUnit;
 // One control, one source of truth: the old on/off toggle lived here and the zones
@@ -485,7 +486,7 @@ const email = {
   notifyPlaceholder: cfg.email.notifyTo || 'you@yourdomain.com',
 };
 const resendStoredInD1 = inD1('resend_api_key');
-const resendReady = !!(await getSecret(env.DB, 'resend_api_key'));
+const resendReady = !!(await getSecret(tenantDb(), 'resend_api_key'));
 // The Cloudflare `send_email` binding is present when declared in wrangler.jsonc.
 // Presence ≠ deliverable: sending still needs a Workers Paid plan + an onboarded
 // sender domain (that only fails at send time). Mirrors the Search section's
@@ -500,7 +501,7 @@ const turnstile = {
   siteKey: settings.turnstileSiteKey ?? '',
 };
 const turnstileSecretInD1 = inD1('turnstile_secret_key');
-const turnstileSecretReady = !!(await getSecret(env.DB, 'turnstile_secret_key'));
+const turnstileSecretReady = !!(await getSecret(tenantDb(), 'turnstile_secret_key'));
 const turnstileReady =
   turnstileConfigured(settings, capabilities) && turnstileSecretReady;
 

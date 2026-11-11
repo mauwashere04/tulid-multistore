@@ -1,5 +1,5 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb, canonicalOrigin } from '../../features/tenant/context';
 import Layout from '../../layouts/Layout.astro';
 import ProductDetail from '#theme/ProductDetail.astro';
 import { loadProductDetail } from '../../features/storefront/productDetail';
@@ -7,14 +7,14 @@ import { getConfig } from '../../config';
 import { publicOrigin } from '../../features/http/origin';
 import { addCacheTags, productCacheTags } from '../../features/cache/tags';
 
-const loaded = await loadProductDetail(env.DB, {
+const loaded = await loadProductDetail(tenantDb(), {
   slug: Astro.params.slug,
   searchParams: Astro.url.searchParams,
   settings: Astro.locals.settings,
   imageBaseUrl: getConfig().images.baseUrl,
   delivery: Astro.locals.settings?.imageDelivery,
   currency: getConfig().currency,
-  origin: publicOrigin(Astro.url.origin, env.CANONICAL_ORIGIN),
+  origin: publicOrigin(Astro.url.origin, canonicalOrigin()),
   pathname: Astro.url.pathname,
 });
 

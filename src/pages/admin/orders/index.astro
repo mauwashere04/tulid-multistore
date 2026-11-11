@@ -1,5 +1,5 @@
 ---
-import { env } from 'cloudflare:workers';
+import { tenantDb } from '../../../features/tenant/context';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { formatPrice, formatDate, getConfig } from '../../../config';
 import {
@@ -46,10 +46,10 @@ if (rawQuery !== null) {
     const candidates = [
       parseOrderOrLegacyPublicId(query, 'order'),
       query.length === PUBLIC_ID_TOKEN_LENGTH ? bareToken : null,
-      await findOrderPublicIdByReference(env.DB, query),
+      await findOrderPublicIdByReference(tenantDb(), query),
     ].filter((c): c is string => c !== null);
     for (const candidate of candidates) {
-      const found = await getOrderByPublicId(env.DB, candidate);
+      const found = await getOrderByPublicId(tenantDb(), candidate);
       if (found) return Astro.redirect(`/admin/orders/${found.public_id}`, 302);
     }
     lookupError = `No order matches “${query}”.`;
@@ -65,10 +65,10 @@ const filtered = hasOrderFilters(filters);
 const filterQuery = orderFilterParams(filters);
 
 const PAGE_SIZE = 50;
-const matchCount = await countOrders(env.DB, filterClause);
+const matchCount = await countOrders(tenantDb(), filterClause);
 const { page, offset, totalPages } = paginate(Astro.url.searchParams, matchCount, PAGE_SIZE);
 const orders = await listOrders(
-  env.DB,
+  tenantDb(),
   PAGE_SIZE,
   orderByClause(sort, dir),
   offset,
@@ -92,15 +92,15 @@ const arrow = (col: string) => (sort === col ? (dir === 'asc' ? ' ↑' : ' ↓')
 
 // Refunds a provider reported that no order claims — real money that moved, so
 // they surface here rather than sitting silently in a table.
-const unmatched = await listUnmatchedRefundEvents(env.DB);
-const inventoryExceptions = await listUnresolvedInventoryExceptions(env.DB);
+const unmatched = await listUnmatchedRefundEvents(tenantDb());
+const inventoryExceptions = await listUnresolvedInventoryExceptions(tenantDb());
 // The conflicting order for each matched event, so the warning can link and
 // label it by public ID + reference (never the row id). Bounded by the queue.
 const conflictOrders = new Map(
   await Promise.all(
     unmatched
       .filter((e) => e.order_id != null)
-      .map(async (e) => [e.order_id!, await getOrder(env.DB, e.order_id!)] as const),
+      .map(async (e) => [e.order_id!, await getOrder(tenantDb(), e.order_id!)] as const),
   ),
 );
 const listError = Astro.url.searchParams.get('error');
