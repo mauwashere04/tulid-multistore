@@ -15,7 +15,10 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { req, waitForServer } from './lib/req.mjs';
+import { FORM_HEADERS, form, multipart, noKeepAlive, req, waitForServer } from './lib/req.mjs';
+import { d1Row } from './lib/links.mjs';
+
+noKeepAlive();
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -29,9 +32,10 @@ const PRODUCTS = {
 const STORE_NAME = { alpha: 'Alpha Store', beta: 'Beta Store' };
 
 const checks = [];
+const quiet = args.includes('--quiet'); // print failures and the summary only
 function check(name, ok, detail = '') {
   checks.push({ name, ok, detail });
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+  if (!ok || !quiet) console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
 }
 
 await waitForServer(base);
@@ -44,6 +48,14 @@ async function counters() {
   }
   return JSON.parse(r.body);
 }
+
+// Baseline for the legacy-binding trap: zero it, so a previous run's deliberate negative control does not count.
+await req(base, '/api/dev-tenants', {
+  method: 'POST',
+  host: 'alpha.localhost:8787',
+  headers: FORM_HEADERS('http://alpha.localhost:8787'),
+  body: form({ action: 'reset-legacy' }),
+});
 
 // 1. each host shows only its own data ------------------------------------------------------------------------
 for (const tenant of ['alpha', 'beta']) {
@@ -130,6 +142,126 @@ for (const [id, binding] of [['alpha', 'DB_ALPHA'], ['beta', 'DB_BETA']]) {
   }
   check(`${binding} holds a fresh cron_last_run marker`, !!marker && marker >= startedAt, `marker ${marker}, since ${startedAt}`);
 }
+
+// 4. M1 cross-host cases ------------------------------------------------------------------------------------------
+const H = { alpha: 'alpha.localhost:8787', beta: 'beta.localhost:8787' };
+const o = (slug) => `http://${H[slug]}`;
+const get = (slug, path, cookie) => req(base, path, { host: H[slug], headers: cookie ? { cookie } : {} });
+const post = (slug, path, fields, cookie, extra = {}) =>
+  req(base, path, { method: 'POST', host: H[slug], headers: { ...FORM_HEADERS(o(slug)), ...(cookie ? { cookie } : {}), ...extra }, body: form(fields) });
+const sessionOf = (res) => res.setCookie.find((c) => c.startsWith('admin_session='))?.split(';')[0] ?? null;
+
+// Product pages (the M0 bug): each host serves its own product and 404s everything else.
+for (const [slug, own, foreign] of [
+  ['alpha', 'alpha-anvil', ['sample-tee', 'beta-bell', 'beta-kettle']],
+  ['beta', 'beta-bell', ['sample-tee', 'alpha-anvil', 'alpha-lantern']],
+]) {
+  const r = await get(slug, `/products/${own}`);
+  check(`${slug}: /products/${own} is 200 and shows the product`, r.status === 200, `${r.status}`);
+  for (const f of foreign) {
+    const x = await get(slug, `/products/${f}`);
+    check(`${slug}: /products/${f} is 404`, x.status === 404, `${x.status}`);
+  }
+  const apiOwn = await get(slug, `/api/products/${own}`);
+  check(`${slug}: /api/products/${own} is 200`, apiOwn.status === 200, `${apiOwn.status}`);
+  const apiForeign = await get(slug, `/api/products/${foreign[1]}`);
+  check(`${slug}: /api/products/${foreign[1]} (another store's) is 404`, apiForeign.status === 404, `${apiForeign.status}`);
+}
+
+// One signed-in owner per store (dev-only invite route; the Worker issues and accepts the link itself).
+const owners = {};
+for (const slug of ['alpha', 'beta']) {
+  await post(slug, '/api/dev-auth', { action: 'reset' });
+  const inv = JSON.parse((await post(slug, '/api/dev-auth', { action: 'invite', email: `iso-${slug}@${slug}.test`, role: 'owner' })).body).url;
+  const res = await post(slug, '/admin/verify', { token: new URL(inv).searchParams.get('token') });
+  owners[slug] = sessionOf(res);
+  check(`${slug}: test owner signed in`, !!owners[slug], `${res.status}`);
+}
+
+// Admin cookies and admin API calls never cross stores.
+for (const [from, to] of [['alpha', 'beta'], ['beta', 'alpha']]) {
+  const page = await get(to, '/admin', owners[from]);
+  check(`${from} admin cookie on ${to}: /admin redirects to sign-in`, page.status === 303 && page.headers.location === '/admin/login', `${page.status}`);
+  const api = await post(to, '/api/admin/stock', { product_id: 'prod_aaaaaaaaaa', stock: '1' }, owners[from]);
+  check(`${from} admin cookie on ${to}: admin API is 401`, api.status === 401, `${api.status}`);
+}
+
+// Another store's product id through an admin API: the owner's own database has no such row.
+const betaProduct = d1Row('DB_BETA', "SELECT public_id FROM products WHERE slug = 'beta-bell'")?.public_id;
+const alphaProduct = d1Row('DB_ALPHA', "SELECT public_id FROM products WHERE slug = 'alpha-anvil'")?.public_id;
+const crossEdit = await post('alpha', `/api/admin/products/${betaProduct}`, { name: 'hijack', price: '1', stock: '1' }, owners.alpha);
+check("alpha owner: editing beta's product id through the admin API is 404", crossEdit.status === 404, `${crossEdit.status}`);
+const crossPage = await get('alpha', `/admin/products/${betaProduct}/edit`, owners.alpha);
+check("alpha owner: beta's product edit page is not found", crossPage.status === 404 || crossPage.status === 303, `${crossPage.status}`);
+const betaStillBeta = d1Row('DB_BETA', "SELECT name FROM products WHERE slug = 'beta-bell'")?.name;
+check("beta's product was not changed", betaStillBeta === 'Beta Bell', betaStillBeta);
+
+// Cart: another store's product id adds nothing.
+const cartAdd = await post('alpha', '/api/cart', { _action: 'add', product_id: betaProduct });
+check("alpha: adding beta's product id to the cart sets no cart", !cartAdd.setCookie.some((c) => c.startsWith('cart=')), cartAdd.setCookie.map((c) => c.split('=')[0]).join(','));
+
+// Images: an object uploaded to alpha is served by alpha only.
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+const mp = multipart({}, [{ name: 'files', filename: 'iso.png', type: 'image/png', data: png }]);
+const up = await req(base, '/api/admin/media', {
+  method: 'POST',
+  host: H.alpha,
+  headers: { origin: o('alpha'), cookie: owners.alpha, accept: 'application/json', 'content-type': mp.contentType },
+  body: mp.body,
+});
+const imageKey = up.status === 200 ? JSON.parse(up.body).media?.[0]?.imageKey : null;
+check('alpha: owner uploads an image', !!imageKey, `${up.status} ${imageKey ?? up.body.slice(0, 80)}`);
+if (imageKey) {
+  const own = await get('alpha', `/images/${imageKey}`);
+  check("alpha: serves its own image", own.status === 200 && /image\/png/.test(own.headers['content-type'] ?? ''), `${own.status} ${own.headers['content-type']}`);
+  const other = await get('beta', `/images/${imageKey}`);
+  check("beta: alpha's image key is 404", other.status === 404, `${other.status}`);
+  const climb = await get('beta', `/images/..%2Ft%2Falpha%2F${encodeURIComponent(imageKey)}`);
+  check("beta: climbing out of its prefix (..%2Ft%2Falpha%2F...) is 404", climb.status === 404, `${climb.status}`);
+  const climb2 = await get('beta', `/images/t/alpha/${imageKey}`);
+  check("beta: asking for the raw prefixed key (t/alpha/...) is 404", climb2.status === 404, `${climb2.status}`);
+}
+
+// Orders: a demo order placed on alpha has a token that only alpha knows.
+const pdp = await get('alpha', '/products/alpha-anvil');
+const addRes = await post('alpha', '/api/cart', { _action: 'add', product_id: alphaProduct ?? /value="(prod_[^"]+)"/.exec(pdp.body)?.[1] });
+const cartCookie = addRes.setCookie.map((c) => c.split(';')[0]).join('; ');
+const placed = await post('alpha', '/checkout', {
+  method: 'demo', email: 'buyer@example.com', name: 'Iso Buyer', line1: '1 Test St', city: 'Springfield', postal: '12345', country: 'US',
+}, cartCookie);
+const payPath = placed.headers.location ?? '';
+const orderToken = /\/pay\/([^/?#]+)/.exec(payPath)?.[1];
+check('alpha: a demo order can be placed (POST /checkout -> /pay/<token>)', placed.status === 303 && !!orderToken, `${placed.status} ${payPath.slice(0, 40)}`);
+if (orderToken) {
+  check('alpha: its /pay page is 200', (await get('alpha', `/pay/${orderToken}`, cartCookie)).status === 200);
+  const payB = await get('beta', `/pay/${orderToken}`);
+  check("beta: alpha's order token on /pay is 404", payB.status === 404, `${payB.status}`);
+  const stA = await get('alpha', `/order/${orderToken}/status`);
+  check('alpha: its /order/<token>/status is 200', stA.status === 200, `${stA.status}`);
+  const stB = await get('beta', `/order/${orderToken}/status`);
+  check("beta: alpha's order token on /order/<token>/status is 404", stB.status === 404, `${stB.status}`);
+  // The /order/<token> page itself answers any well-formed token with the neutral "Confirming your order" page
+  // (200) on purpose: the payment webhook may not have created the order yet. It must show no order data.
+  const ordB = await get('beta', `/order/${orderToken}`);
+  check(
+    "beta: alpha's order token on the /order page shows no order data",
+    ordB.status === 200 && !/Thank you|Alpha Anvil|buyer@example\.com|Iso Buyer/.test(ordB.body),
+    `${ordB.status}`,
+  );
+}
+
+// The legacy binding was never read during any of the above.
+const afterRun = await counters();
+check('legacy env.DB trap is installed', afterRun.legacy?.trapInstalled === true, afterRun.legacy?.trapError || '');
+check('legacy env.DB was read 0 times during the whole run', afterRun.legacy?.reads === 0, `reads ${afterRun.legacy?.reads}`);
+
+// NEGATIVE CONTROL: read env.DB on purpose. The trap must fire, and the assertion above must then fail.
+const control = await post('alpha', '/api/dev-legacy-probe', {});
+const controlBody = control.status === 200 ? JSON.parse(control.body) : {};
+check('negative control: a deliberate env.DB read throws', controlBody.threw === true, controlBody.message ?? `status ${control.status}`);
+const afterControl = await counters();
+check('negative control: the trap counted it, so "0 legacy reads" would now FAIL', (afterControl.legacy?.reads ?? 0) >= 1, `reads ${afterControl.legacy?.reads}`);
+await req(base, '/api/dev-tenants', { method: 'POST', host: H.alpha, headers: FORM_HEADERS(o('alpha')), body: form({ action: 'reset-legacy' }) });
 
 const failed = checks.filter((c) => !c.ok);
 mkdirSync(join(root, '.spike'), { recursive: true });

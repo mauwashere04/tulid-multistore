@@ -1,3 +1,4 @@
+import { env } from 'cloudflare:workers';
 import { tenantDb } from '../tenant/context';
 import type { PaymentProvider } from './provider';
 import type { StoreSettings } from '../settings/db';
@@ -17,8 +18,8 @@ export {
 } from './provider';
 export { DEMO_CHECKOUT_TTL_SECONDS } from './demo';
 
-// 'demo' is a first-class method — a simulated checkout that's ALWAYS offered
-// (records a real, demo-tagged order). The real rails work only when configured.
+// 'demo' is a first-class method — a simulated checkout (records a real, demo-tagged order). Upstream always offers
+// it; here it needs ENABLE_DEMO_RAIL=1 (see demoRailEnabled). The real rails work only when configured.
 export type PaymentMethod = 'stripe' | 'lightning' | 'opennode' | 'demo';
 const ALL_METHODS: PaymentMethod[] = ['stripe', 'lightning', 'opennode'];
 // The buttons always presented at checkout. Each real rail works if configured,
@@ -52,8 +53,17 @@ export function isMethodAvailable(
         ? !!settings.lnbitsUrl && has('lnbits_api_key')
         : !!settings.phoenixdUrl && has('phoenixd_password');
     case 'demo':
-      return true; // demo is always usable
+      return demoRailEnabled();
   }
+}
+
+/**
+ * The demo rail records real, demo-tagged orders and reserves stock without taking money. Upstream offers it on
+ * every store ("demo always works"). In the multi-tenant build it is OFF unless the dev flag ENABLE_DEMO_RAIL=1 is
+ * set (gitignored .dev.vars), so a deployed store cannot be filled with fake orders. Real rails are unaffected.
+ */
+export function demoRailEnabled(): boolean {
+  return (env as unknown as { ENABLE_DEMO_RAIL?: string }).ENABLE_DEMO_RAIL === '1';
 }
 
 /** True when at least one REAL payment rail is configured (demo doesn't count). */
@@ -90,7 +100,7 @@ export function enabledMethods(
     .filter((m): m is Exclude<PaymentMethod, 'demo'> => m !== 'demo')
     .filter((m) => isMethodAvailable(m, settings, vault))
     .filter((m) => !off.has(m));
-  if (off.has('demo')) return real;
+  if (off.has('demo') || !demoRailEnabled()) return real;
   return def === 'demo' ? ['demo', ...real] : [...real, 'demo'];
 }
 
@@ -109,7 +119,9 @@ export function offeredMethods(
   const extra = ALL_METHODS.filter(
     (m) => !OFFERED.includes(m) && isMethodAvailable(m, settings, vault),
   );
-  return (['stripe', 'lightning', ...extra, 'demo'] as PaymentMethod[]).filter((m) => !off.has(m));
+  return (['stripe', 'lightning', ...extra, 'demo'] as PaymentMethod[])
+    .filter((m) => !off.has(m))
+    .filter((m) => m !== 'demo' || demoRailEnabled());
 }
 
 /**
@@ -122,7 +134,10 @@ export function offeredMethods(
 export async function getPaymentProvider(method?: PaymentMethod): Promise<PaymentProvider> {
   const settings = await getStoreSettings(tenantDb());
   const m = method ?? settings.paymentProvider;
-  if (m === 'demo') return createDemoProvider(tenantDb());
+  if (m === 'demo') {
+    if (!demoRailEnabled()) throw new Error('The demo payment rail is disabled on this server.');
+    return createDemoProvider(tenantDb());
+  }
   switch (m) {
     case 'lightning':
       // Self-hosted Lightning (phoenixd / LNbits) behind a self-rendered pay page.

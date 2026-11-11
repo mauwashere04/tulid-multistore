@@ -25,7 +25,7 @@ import {
 import { addCacheTags, responseCacheTags } from './features/cache/tags';
 import { normalizeSearchQuery } from './features/search/query';
 import { isForbiddenFormOrigin } from './features/auth/formOrigin';
-import { resolveTenant } from './features/tenant/registry';
+import { ensureDevInstrumentation, resolveTenant } from './features/tenant/registry';
 import { runWithTenant, tenantDb } from './features/tenant/context';
 
 /**
@@ -243,6 +243,8 @@ function withSecurityHeaders(res: Response): Response {
 }
 
 export const onRequest = defineMiddleware(async (context, next) => {
+  ensureDevInstrumentation(env as unknown as { BENCH_ENABLED?: string });
+
   // ACME challenges, security.txt and the like are not store pages. They carry no tenant and no database access.
   if (context.url.pathname.startsWith('/.well-known/')) return next();
 

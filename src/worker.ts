@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers';
 import { sweepStaleNotifications } from './features/email/outbox';
 import { releaseExpiredReservations } from './features/orders/reservations';
 import { canonicalOrigin, runWithTenant, tenantDb } from './features/tenant/context';
-import { activeTenants, cronRuns, type TenantEntry } from './features/tenant/registry';
+import { activeTenants, cronRuns, ensureDevInstrumentation, type TenantEntry } from './features/tenant/registry';
 import { tenantsForTick } from './features/tenant/rotation';
 
 /**
@@ -90,6 +90,7 @@ export default {
   // Each sweep catches its own errors, so one failing job never strands the
   // others. waitUntil keeps the invocation alive for the whole pass.
   scheduled(controller, _env, ctx) {
+    ensureDevInstrumentation(env as unknown as { BENCH_ENABLED?: string });
     ctx.waitUntil(runAllSweeps(controller.scheduledTime));
   },
   // Bindings are reached through the `cloudflare:workers` env import (as every

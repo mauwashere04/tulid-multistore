@@ -19,7 +19,7 @@ function run(...a) {
   const res = spawnSync(process.execPath, [wr, ...a], {
     cwd: root,
     encoding: 'utf8',
-    timeout: 180_000,
+    timeout: 600_000, // a fresh 40-file migration run is slow on Windows
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   if (res.status !== 0) {

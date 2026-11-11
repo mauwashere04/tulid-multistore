@@ -63,6 +63,8 @@ declare namespace Cloudflare {
     DB_BETA: import('@cloudflare/workers-types').D1Database;
     // Dev-only: set to '1' in .dev.vars to enable /api/dev-bench and /api/dev-tenants on loopback hosts.
     BENCH_ENABLED?: string;
+    // Dev-only: set to '1' in .dev.vars to turn the demo payment rail on. Off (absent) in any deployed Worker.
+    ENABLE_DEMO_RAIL?: string;
     BUCKET: import('@cloudflare/workers-types').R2Bucket;
     FILES: import('@cloudflare/workers-types').R2Bucket;
     // Native edge counters for anonymous credential and paid-provider abuse.

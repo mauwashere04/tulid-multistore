@@ -165,12 +165,11 @@ const RAIL_LABEL: Record<InAppRail, string> = {
 };
 
 /**
- * Demo orders don't ship anywhere, so the demo rail skips this page entirely:
- * the first GET is treated as a submission of this hard-coded sample address
- * with the first quoted rate, and the shopper lands straight on /pay — one
- * click (Approve) end to end, with the demo banner as the first thing they
- * see. The form only renders for demo in the error fallback (e.g. shipping
- * cannot be quoted). The real-money rails (Lightning/OpenNode) always type.
+ * Demo orders don't ship anywhere, so the demo rail pre-fills this hard-coded sample address and, once the shopper
+ * presses "Place demo order" (a POST), takes the first quoted rate and lands on /pay. Upstream submitted the form
+ * itself on the first GET; that made a GET reserve stock and create a pending order, so anyone (or any crawler)
+ * could drain inventory. In this build a GET only renders: reserving stock and creating the order happen on POST.
+ * The real-money rails (Lightning/OpenNode) always type their own address.
  */
 const DEMO_ADDRESS = {
   email: 'demo@example.com',
@@ -198,8 +197,8 @@ let stage: 'address' | 'shipping' = 'address';
 let options: { label: string; amountCents: number; pickup?: boolean }[] = [];
 const errors: string[] = [];
 
-// Demo submits itself: the sample address on the first GET, no typing.
-const submitted = isPost || rail === 'demo';
+// Only a POST is a submission. A GET renders the (for demo, pre-filled) form and writes nothing.
+const submitted = isPost;
 if (submitted) {
   if (!/.+@.+\..+/.test(addr.email)) errors.push('A valid email is required.');
   if (!addr.name) errors.push('Name is required.');

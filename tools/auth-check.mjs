@@ -18,9 +18,10 @@ const HOST = { alpha: 'alpha.localhost:8787', beta: 'beta.localhost:8787' };
 const BINDING = { alpha: 'DB_ALPHA', beta: 'DB_BETA' };
 
 const checks = [];
+const quiet = args.includes('--quiet'); // print failures and the summary only
 function check(name, ok, detail = '') {
   checks.push({ name, ok: !!ok, detail });
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+  if (!ok || !quiet) console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
 }
 
 const origin = (slug) => `http://${HOST[slug]}`;

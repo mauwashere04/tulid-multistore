@@ -146,6 +146,45 @@ function counting(db: D1Database, slug: string): D1Database {
   });
 }
 
+// ── legacy single-store binding trap (dev only) ─────────────────────────────────────────────────────────────────
+// The shared `DB` binding is gone from wrangler.jsonc, so a missed conversion would read `undefined` and crash. The
+// ban check (tools/check-no-legacy-db.mjs) is the build-time guard; under BENCH_ENABLED=1 this is the runtime one:
+// `env.DB` becomes a getter that counts the read and throws, so tools/isolation-check.mjs can assert the count is 0
+// after a whole run. Nothing is installed when BENCH_ENABLED is unset.
+export const legacy = { reads: 0, trapInstalled: false, trapError: '' };
+
+function installLegacyTrap(env: object): void {
+  if (legacy.trapInstalled || legacy.trapError) return;
+  try {
+    Object.defineProperty(env, 'DB', {
+      configurable: true,
+      enumerable: false,
+      get() {
+        legacy.reads += 1;
+        throw new Error('The legacy env.DB binding was read. Use tenantDb() (src/features/tenant/context.ts).');
+      },
+    });
+    legacy.trapInstalled = true;
+  } catch (err) {
+    legacy.trapError = err instanceof Error ? err.message : String(err);
+  }
+}
+
+/** Install the dev-only instrumentation once per isolate (a no-op unless BENCH_ENABLED=1). */
+export function ensureDevInstrumentation(env: { BENCH_ENABLED?: string } & object): void {
+  if (env.BENCH_ENABLED === '1') installLegacyTrap(env);
+}
+
+/** NEGATIVE CONTROL for the trap: reads env.DB on purpose. Only the dev-only /api/dev-legacy-probe route calls it. */
+export function probeLegacyDb(env: object): { threw: boolean; message: string; reads: number } {
+  try {
+    void (env as { DB?: unknown }).DB;
+    return { threw: false, message: 'env.DB was readable (no trap)', reads: legacy.reads };
+  } catch (err) {
+    return { threw: true, message: err instanceof Error ? err.message : String(err), reads: legacy.reads };
+  }
+}
+
 type TenantEnv = { BENCH_ENABLED?: string } & Record<string, unknown>;
 
 /** The D1 for a tenant. Counted when BENCH_ENABLED=1, otherwise the raw binding. */

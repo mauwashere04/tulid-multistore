@@ -58,4 +58,22 @@ export function percentile(values, p) {
 }
 
 export const form = (fields) => new URLSearchParams(fields).toString();
+
+/** Build a multipart/form-data body: fields = { name: value }, files = [{ name, filename, type, data: Buffer }]. */
+export function multipart(fields, files = []) {
+  const boundary = `----spike${Math.random().toString(16).slice(2)}`;
+  const parts = [];
+  for (const [name, value] of Object.entries(fields)) {
+    parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`));
+  }
+  for (const f of files) {
+    parts.push(
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${f.name}"; filename="${f.filename}"\r\nContent-Type: ${f.type}\r\n\r\n`),
+      f.data,
+      Buffer.from('\r\n'),
+    );
+  }
+  parts.push(Buffer.from(`--${boundary}--\r\n`));
+  return { body: Buffer.concat(parts), contentType: `multipart/form-data; boundary=${boundary}` };
+}
 export const FORM_HEADERS = (base) => ({ 'content-type': 'application/x-www-form-urlencoded', origin: base });
