@@ -10,6 +10,7 @@ import {
   setProductFile,
 } from '../../../../features/products/db';
 import { parseProductForm } from '../../../../features/products/form';
+import { audit } from '../../../../features/auth/audit';
 import { zonesRequireWeight } from '../../../../features/shipping/calculator';
 import { shippingFor } from '../../../../features/shipping/effective';
 import { uniqueSlug } from '../../../../features/products/slug';
@@ -119,6 +120,7 @@ export const POST: APIRoute = async ({ request, params, redirect, locals }) => {
     } catch (err) {
       console.error('Search unindex (delete) failed:', err);
     }
+    await audit(locals.admin, 'product_deleted', publicId, { name: existing.name }, request);
     await purgeCacheTags([CACHE_TAG.catalog, CACHE_TAG.product(publicId)]);
     return redirect('/admin/products', 303);
   }
@@ -189,6 +191,19 @@ export const POST: APIRoute = async ({ request, params, redirect, locals }) => {
   }
 
   await updateProduct(tenantDb(), id, { ...parsed.data, image_key, slug });
+  // Price and stock edits are audited with before and after; other edits are logged without the numbers.
+  const priceChanged = existing.price_cents !== parsed.data.price_cents;
+  const stockChanged = existing.stock !== parsed.data.stock;
+  await audit(
+    locals.admin,
+    stockChanged && !priceChanged ? 'stock_changed' : 'product_updated',
+    publicId,
+    {
+      ...(priceChanged ? { price_cents: [existing.price_cents, parsed.data.price_cents] } : {}),
+      ...(stockChanged ? { stock: [existing.stock, parsed.data.stock] } : {}),
+    },
+    request,
+  );
   if (attachmentActive() && deliverable instanceof File && deliverable.size > 0) {
     await setProductFile(tenantDb(), id, await uploadDigitalFile(getFileStorage(), deliverable));
   } else if (attachmentActive() && form.get('remove_deliverable') != null) {

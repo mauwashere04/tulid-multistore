@@ -1,72 +1,77 @@
 ---
-import { tenantDb } from '../../features/tenant/context';
 export const prerender = false;
-import { env } from 'cloudflare:workers';
 import Layout from '../../layouts/Layout.astro';
+import { tenantDb } from '../../features/tenant/context';
 import { verifyConfiguredTurnstile, TURNSTILE_FIELD } from '../../features/auth/turnstile';
-import { signSession, verifySession } from '../../features/auth/session';
-import { adminCredential } from '../../features/auth/admin';
 import { getSecret } from '../../features/secrets/store';
 import Turnstile from '../../features/auth/Turnstile.astro';
+import { authConfigured } from '../../features/auth/derive';
+import { resolveAdmin, SESSION_COOKIE } from '../../features/auth/adminSession';
+import { isValidEmail, issueLink, normalizeEmail, recentLoginLink } from '../../features/auth/links';
+import { getUserByEmail, legacyResetPending } from '../../features/auth/users';
+import { deliverAdminLink } from '../../features/auth/delivery';
 
-// Credential = the PBKDF2 hash set in D1 by the setup wizard.
-const cred = await adminCredential(tenantDb());
-// No password set yet → nothing to log into; send them to the setup wizard (open
-// during bootstrap) to create one.
-if (!cred.enabled) return Astro.redirect('/admin/setup', 303);
+// Admin sign-in is by emailed single-use link: no password exists or is checked (PBKDF2 does not fit the 10 ms CPU
+// limit). The form always answers the same way, so it cannot be used to find out which addresses are admins.
 
-// Sessions are signed with AUTH_SECRET (high-entropy), bound to the credential via a
-// tag so rotation invalidates them. Fall back to the credential as the key only when
-// AUTH_SECRET isn't set (degrades to the old behaviour rather than breaking login).
-const signingKey = env.AUTH_SECRET || cred.tagSource;
+// Already signed in -> straight to the admin.
+if (await resolveAdmin(Astro.cookies.get(SESSION_COOKIE)?.value)) return Astro.redirect('/admin', 303);
 
-const now = Date.now() / 1000;
-// Already signed in → straight to the admin.
-if (
-  await verifySession(Astro.cookies.get('admin_session')?.value ?? null, signingKey, cred.tagSource, now)
-) {
-  return Astro.redirect('/admin', 303);
-}
-
-const SESSION_TTL = 7 * 24 * 3600; // 7 days
 let error = '';
+let sent = false;
+const notConfigured = !authConfigured();
+const legacyReset = !notConfigured && (await legacyResetPending());
 
-if (Astro.request.method === 'POST') {
+if (Astro.request.method === 'POST' && !notConfigured) {
   const form = await Astro.request.formData();
   // Bot challenge (if enabled in Settings): verify with the vault secret.
   const turnstileEnabled = Astro.locals.settings?.turnstileEnabled === true;
-  const tsSecret = turnstileEnabled
-    ? await getSecret(tenantDb(), 'turnstile_secret_key')
-    : null;
+  const tsSecret = turnstileEnabled ? await getSecret(tenantDb(), 'turnstile_secret_key') : null;
   const tsOk = await verifyConfiguredTurnstile(
     turnstileEnabled,
     form.get(TURNSTILE_FIELD)?.toString(),
     tsSecret,
     Astro.request.headers.get('CF-Connecting-IP'),
   );
-  const pwOk = await cred.verify(form.get('password')?.toString() ?? '');
+  const email = normalizeEmail(form.get('email')?.toString() ?? '');
 
   if (!tsOk) {
     error = 'Verification failed — please try again.';
-  } else if (!pwOk) {
-    error = 'Incorrect password.';
+  } else if (!isValidEmail(email)) {
+    error = 'Enter a valid email address.';
   } else {
-    const token = await signSession(signingKey, cred.tagSource, SESSION_TTL, now);
-    Astro.cookies.set('admin_session', token, {
-      httpOnly: true,
-      secure: Astro.url.protocol === 'https:',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: SESSION_TTL,
-    });
-    return Astro.redirect('/admin', 303);
+    // Same answer whether or not the address belongs to an admin. A link goes out only for an active user, and at
+    // most one per minute per address (the rate limiter already throttles the client).
+    const user = await getUserByEmail(email);
+    if (user && user.status === 'active' && !(await recentLoginLink(email))) {
+      const link = await issueLink({ kind: 'login', email, issuedBy: 'self' });
+      await deliverAdminLink({ email, token: link.token, kind: 'login', origin: Astro.url.origin });
+    }
+    sent = true;
   }
 }
 ---
 
-<Layout title="Admin login">
+<Layout title="Admin sign in">
   <div class="mx-auto max-w-sm py-10">
     <h1 class="mb-6 text-2xl font-bold">Admin sign in</h1>
+
+    {
+      notConfigured && (
+        <p class="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          Sign-in is not configured on this server (AUTH_SECRET is missing).
+        </p>
+      )
+    }
+
+    {
+      legacyReset && (
+        <p class="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          This store used a password sign-in that has been retired. Ask the platform administrator for an owner
+          invitation.
+        </p>
+      )
+    }
 
     {
       error && (
@@ -76,29 +81,38 @@ if (Astro.request.method === 'POST') {
       )
     }
 
-    <form method="POST" action="/admin/login" class="space-y-4">
-      <label class="block text-sm">
-        <span class="mb-1 block font-medium">Password</span>
-        <input
-          type="password"
-          name="password"
-          required
-          autofocus
-          autocomplete="current-password"
-          class="w-full rounded-md border border-gray-200 px-3 py-2"
-        />
-      </label>
+    {
+      sent ? (
+        <p class="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">
+          If that address belongs to an admin of this store, a sign-in link is on its way. It works once and expires
+          in 15 minutes.
+        </p>
+      ) : (
+        <form method="POST" action="/admin/login" class="space-y-4">
+          <label class="block text-sm">
+            <span class="mb-1 block font-medium">Email</span>
+            <input
+              type="email"
+              name="email"
+              required
+              autofocus
+              autocomplete="email"
+              class="w-full rounded-md border border-gray-200 px-3 py-2"
+            />
+          </label>
 
-      <div class="flex justify-center">
-        <Turnstile />
-      </div>
+          <div class="flex justify-center">
+            <Turnstile />
+          </div>
 
-      <button
-        type="submit"
-        class="w-full rounded-md bg-brand px-4 py-2.5 font-medium text-white hover:bg-brand-hover"
-      >
-        Sign in
-      </button>
-    </form>
+          <button
+            type="submit"
+            class="w-full rounded-md bg-brand px-4 py-2.5 font-medium text-white hover:bg-brand-hover"
+          >
+            Email me a sign-in link
+          </button>
+        </form>
+      )
+    }
   </div>
 </Layout>

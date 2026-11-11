@@ -3,6 +3,11 @@
 import http from 'node:http';
 
 const agent = new http.Agent({ keepAlive: true, maxSockets: 4 });
+let useKeepAlive = true;
+/** One connection per request: for functional checks, where a reset on a reused socket would be noise. */
+export function noKeepAlive() {
+  useKeepAlive = false;
+}
 
 /** Send one request to `base` (e.g. http://127.0.0.1:8787). `host` overrides the Host header. Resolves with timing. */
 export function req(base, path, { method = 'GET', headers = {}, body, host } = {}) {
@@ -12,7 +17,7 @@ export function req(base, path, { method = 'GET', headers = {}, body, host } = {
   if (body !== undefined) h['content-length'] = Buffer.byteLength(body);
   return new Promise((resolve, reject) => {
     const t0 = performance.now();
-    const r = http.request({ hostname: u.hostname, port: u.port, path, method, headers: h, agent }, (res) => {
+    const r = http.request({ hostname: u.hostname, port: u.port, path, method, headers: h, agent: useKeepAlive ? agent : false }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () =>

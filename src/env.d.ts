@@ -41,7 +41,8 @@ interface ImagesBindingMin {
 type CloudflareRuntime = import('@astrojs/cloudflare').Runtime;
 declare namespace App {
   interface Locals extends CloudflareRuntime {
-    adminEmail?: string;
+    /** The signed-in admin, set by the middleware for every /admin and /api/admin request that passed the gate. */
+    admin?: import('./features/auth/adminSession').AdminIdentity;
     /** Runtime settings overlay (store name etc.), loaded once per request. */
     settings?: import('./features/settings/db').StoreSettings;
     /** Resolved header/footer navigation, batched with settings so uncached

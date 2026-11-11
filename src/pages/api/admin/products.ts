@@ -18,6 +18,7 @@ import { validateImage } from '../../../features/products/image';
 import { optimizeUpload } from '../../../features/products/imageOptimize';
 import { uploadMedia } from '../../../features/media/upload';
 import { attachMediaToProduct } from '../../../features/media/db';
+import { audit } from '../../../features/auth/audit';
 import { getStorage, getFileStorage } from '../../../features/storage';
 import { uploadDigitalFile, validateDigitalFile } from '../../../features/products/digitalFile.ts';
 import { attachmentActive } from '../../../features/digitalDelivery/rollout.ts';
@@ -66,6 +67,7 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
   // media row is unreferenced until the attach lands, so a concurrent library
   // delete could leave the product pointing at an object that no longer exists.
   const productId = await createProduct(tenantDb(), { ...parsed.data, image_key: null, slug });
+  await audit(locals.admin, 'product_created', slug, { price_cents: parsed.data.price_cents, stock: parsed.data.stock }, request);
   if (attachmentActive() && deliverable instanceof File && deliverable.size > 0) {
     await setProductFile(tenantDb(), productId, await uploadDigitalFile(getFileStorage(), deliverable));
   }

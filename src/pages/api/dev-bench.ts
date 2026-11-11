@@ -2,6 +2,10 @@ import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import { hashPassword, verifyPassword } from '../../features/auth/password';
 import { signSession } from '../../features/auth/session';
+import { readLink, signLink, type LinkPayload } from '../../features/auth/links';
+import { readSession as readAdminSession, signSession as signAdminSession } from '../../features/auth/adminSession';
+import { randomNonce } from '../../features/auth/hmac';
+import { currentTenant } from '../../features/tenant/context';
 import { isLoopbackHost } from '../../features/tenant/registry';
 
 export const prerender = false;
@@ -12,7 +16,8 @@ export const prerender = false;
 // Guard: the route answers only when BENCH_ENABLED=1 is set AND the request host is loopback. BENCH_ENABLED
 // lives only in the gitignored .dev.vars, which is never uploaded, so a deployed Worker (and any other host)
 // gets a plain 404 and does no work.
-//   GET /api/dev-bench?op=pbkdf2-hash|pbkdf2-verify|hmac-magic|hmac-session|noop&n=1
+//   GET /api/dev-bench?op=pbkdf2-hash|pbkdf2-verify|hmac-magic|hmac-session|link-issue|link-verify|
+//                       session-issue|session-verify|noop&n=1
 function benchAllowed(url: URL): boolean {
   const flag = (env as unknown as Record<string, unknown>).BENCH_ENABLED;
   return flag === '1' && isLoopbackHost(url.hostname);
@@ -36,21 +41,48 @@ async function magicLinkHmac(): Promise<boolean> {
   return sig === again;
 }
 
+// The M1 sign-in scheme (needs a tenant Host so the per-store keys exist):
+//   link-issue      signLink(): build the payload and sign it            (no database; the row write is I/O, not CPU)
+//   link-verify     readLink(): parse, store binding, expiry, HMAC check  (the check on every link click)
+//   session-issue   signSession(): sign a cookie payload
+//   session-verify  readSession(): parse and verify a cookie              (the per-request check; the user row read is I/O)
+let benchLink: string | null = null;
+let benchSession: string | null = null;
+
+async function benchLinkPayload(): Promise<LinkPayload> {
+  return { k: 'login', s: currentTenant().slug, e: 'owner@example.com', n: randomNonce(), x: Math.floor(Date.now() / 1000) + 900 };
+}
+
 export const GET: APIRoute = async ({ url }) => {
   if (!benchAllowed(url)) return notFound();
 
   const op = url.searchParams.get('op') ?? 'noop';
   const n = Math.min(Math.max(Number(url.searchParams.get('n') ?? 1) || 1, 1), 200);
   if (op === 'pbkdf2-verify' && !storedHash) storedHash = await hashPassword('spike-password');
+  // Pre-built inputs stay outside the timed section.
+  if (op === 'link-verify') benchLink = await signLink(await benchLinkPayload());
+  if (op === 'session-verify') {
+    benchSession = await signAdminSession({
+      s: currentTenant().slug, u: 1, r: 'owner', v: 1, x: Math.floor(Date.now() / 1000) + 3600,
+    });
+  }
 
   const ms: number[] = [];
   for (let i = 0; i < n; i++) {
+    const payload = op === 'link-issue' ? await benchLinkPayload() : null; // nonce generation excluded from the timing
     const t0 = performance.now();
     if (op === 'pbkdf2-hash') await hashPassword('spike-password');
     else if (op === 'pbkdf2-verify') await verifyPassword('spike-password', storedHash!);
     else if (op === 'hmac-magic') await magicLinkHmac();
     else if (op === 'hmac-session') await signSession('spike-auth-secret', 'cred', 3600, Date.now() / 1000);
-    else if (op !== 'noop') return new Response('Unknown op', { status: 400 });
+    else if (op === 'link-issue') await signLink(payload!);
+    else if (op === 'link-verify') {
+      if (!(await readLink(benchLink))) return new Response('link-verify failed', { status: 500 });
+    } else if (op === 'session-issue') {
+      await signAdminSession({ s: currentTenant().slug, u: 1, r: 'owner', v: 1, x: Math.floor(Date.now() / 1000) + 3600 });
+    } else if (op === 'session-verify') {
+      if (!(await readAdminSession(benchSession))) return new Response('session-verify failed', { status: 500 });
+    } else if (op !== 'noop') return new Response('Unknown op', { status: 400 });
     ms.push(performance.now() - t0);
   }
 

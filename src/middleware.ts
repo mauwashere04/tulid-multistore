@@ -1,10 +1,8 @@
 import { defineMiddleware } from 'astro:middleware';
 import type { APIContext, MiddlewareNext } from 'astro';
 import { env } from 'cloudflare:workers';
-import { verifyAccessJwt } from './features/auth/access';
-import { accessGateDecision } from './features/auth/accessGate';
-import { verifySession } from './features/auth/session';
-import { adminCredential } from './features/auth/admin';
+import { resolveAdmin, SESSION_COOKIE } from './features/auth/adminSession';
+import { can, capabilityFor, isPublicAdminPath } from './features/auth/roles';
 import {
   getStoreSettings,
   parseStoreSettings,
@@ -35,27 +33,13 @@ import { runWithTenant, tenantDb } from './features/tenant/context';
  * (`/api/admin/*`) — the API is a separate path, so gating only `/admin` would
  * leave the mutation endpoints open.
  *
- * Precedence:
- *   1. Local dev (`astro dev`) → always allowed (no Access in front of localhost).
- *   2. Admin password set in D1 (via the setup wizard) → form login at
- *      `/admin/login` (password + optional Turnstile) that issues a signed session
- *      cookie; protected requests without a valid cookie are redirected to the
- *      login form (APIs get 401).
- *   3. Cloudflare Access assertion present → ALWAYS verify the JWT signature
- *      against the team JWKS (forge-proof, even against direct *.workers.dev
- *      hits). Access mode REQUIRES CF_ACCESS_TEAM_DOMAIN + CF_ACCESS_AUD; without
- *      both, an assertion is rejected (403) rather than trusted — a bare header is
- *      forgeable at the public origin, so trust-on-presence is a bypass.
- *   4. BOOTSTRAP (first run): no password yet and no Access → the setup wizard
- *      (`/admin/setup`) is OPEN so the operator can create the password; the rest
- *      of /admin bounces there. The wizard auto-logs-you-in on save, which trips
- *      step 2 and closes the window. Set the password promptly, or front /admin
- *      with Access, on a public deploy.
- *
- * Cloudflare Access is the recommended production protection (edge SSO/MFA); the
- * wizard-set password is the built-in alternative. See README → Admin auth. JWT
- * verification lives in features/auth/access.ts; session signing in
- * features/auth/session.ts.
+ * Multi-tenant build (M1): the single shared password, the "localhost dev is open" shortcut, the open bootstrap
+ * wizard and the Cloudflare Access branch are gone. A request needs a host-only session cookie that this store
+ * issued (features/auth/adminSession.ts), and the user's role must allow the path (features/auth/roles.ts).
+ * Sessions are established by emailed single-use links (/admin/login -> /admin/verify) or, for the platform
+ * operator, by a jump token (/admin/jump). No password is ever verified on a request.
+ * (features/auth/access.ts stays in the tree but is no longer wired in: its CF_ACCESS_* vars are global to the
+ * Worker and cannot express one Access app per store.)
  */
 function isProtected(pathname: string): boolean {
   return (
@@ -161,68 +145,26 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
 
   if (!isProtected(context.url.pathname)) return next();
 
-  // 1. Localhost dev has no Access edge — don't lock yourself out.
-  if (import.meta.env.DEV) return next();
+  // The pages that establish a session are reachable without one.
+  if (isPublicAdminPath(path)) return next();
 
-  // 2. Steady state: an admin password is set (via the setup wizard) → require a
-  //    valid signed session. Checked before the Access header so it can't be
-  //    bypassed by forging it.
-  const cred = await adminCredential(tenantDb());
-  if (cred.enabled) {
-    // The login page itself must be reachable unauthenticated (to log in).
-    if (path === '/admin/login') return next();
-    const session = context.cookies.get('admin_session')?.value ?? null;
-    // Sign/verify with AUTH_SECRET (high-entropy key); the credential is the bound tag.
-    const signingKey = env.AUTH_SECRET || cred.tagSource;
-    if (await verifySession(session, signingKey, cred.tagSource, Date.now() / 1000)) return next();
-    // Not authenticated: humans go to the login form, API callers get 401.
-    if (path.startsWith('/api/')) {
-      return new Response('Authentication required.', { status: 401 });
-    }
+  // Everything else under /admin and /api/admin needs a valid session for THIS host, and a role that may do it.
+  const admin = await resolveAdmin(context.cookies.get(SESSION_COOKIE)?.value);
+  if (!admin) {
+    // Humans go to the sign-in form, API callers get 401.
+    if (path.startsWith('/api/')) return new Response('Authentication required.', { status: 401 });
     return context.redirect('/admin/login', 303);
   }
-
-  // 3. Cloudflare Access. The edge injects a signed JWT into the origin request.
-  //    We ALWAYS verify its signature (against the team JWKS) — the header is
-  //    otherwise trivially forgeable against the public *.workers.dev origin,
-  //    which bypasses the edge Access app bound to your custom hostname. So
-  //    Access mode REQUIRES CF_ACCESS_TEAM_DOMAIN + CF_ACCESS_AUD; without both we
-  //    fail closed rather than trust an unverifiable header.
-  const access = accessGateDecision(
-    context.request.headers.get('Cf-Access-Jwt-Assertion'),
-    env.CF_ACCESS_TEAM_DOMAIN,
-    env.CF_ACCESS_AUD,
-  );
-  if (access.action === 'deny') {
-    return new Response(access.message, { status: 403 });
+  const needed = capabilityFor(path);
+  if (!can(admin.role, needed)) {
+    if (path.startsWith('/api/')) return new Response('Forbidden.', { status: 403 });
+    return new Response(`Your role (${admin.role}) can't open this page.`, {
+      status: 403,
+      headers: { 'content-type': 'text/plain; charset=utf-8' },
+    });
   }
-  if (access.action === 'verify') {
-    let identity = null;
-    try {
-      identity = await verifyAccessJwt(access.token, {
-        teamDomain: access.teamDomain,
-        aud: access.aud,
-      });
-    } catch {
-      identity = null; // JWKS unreachable etc. → fail closed
-    }
-    if (identity) {
-      context.locals.adminEmail = identity.email;
-      return next();
-    }
-    return new Response('Invalid Access token.', { status: 403 });
-  }
-
-  // 4. Bootstrap (first run): no admin password and no Access configuration. The
-  //    setup wizard is open so the operator can create the password — which trips
-  //    step 2 and locks the door. Everything else under /admin bounces to setup;
-  //    admin APIs get 401. (Set the password promptly, or front /admin with
-  //    Cloudflare Access, to close this window. See README → Admin auth.)
-  if (path === '/admin/setup') return next();
-  if (path.startsWith('/api/')) {
-    return new Response('Admin not set up yet — complete /admin/setup first.', { status: 401 });
-  }
-  return context.redirect('/admin/setup', 303);
+  context.locals.admin = admin;
+  return next();
 }
 
 async function route(context: APIContext, next: MiddlewareNext): Promise<Response> {
@@ -317,5 +259,25 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
   context.locals.tenant = tenant;
   // Everything below, including page rendering and waitUntil work, reads its database through tenantDb().
-  return runWithTenant(tenant, async () => withSecurityHeaders(await route(context, next)));
+  return runWithTenant(tenant, async () => {
+    const response = withSecurityHeaders(await route(context, next));
+    await drainUnreadBody(context.request);
+    return response;
+  });
 });
+
+/**
+ * Local development only (BENCH_ENABLED=1). Under `wrangler dev`, answering a POST without reading its body (a
+ * redirect to sign-in, a 401/403/429) leaves the proxy's connection to workerd in a bad state and the NEXT request
+ * fails with "Network connection lost". Reading the body first avoids it. Deployed Workers are not affected, so
+ * nothing changes there.
+ */
+async function drainUnreadBody(request: Request): Promise<void> {
+  if ((env as unknown as { BENCH_ENABLED?: string }).BENCH_ENABLED !== '1') return;
+  if (request.method === 'GET' || request.method === 'HEAD' || request.bodyUsed || !request.body) return;
+  try {
+    await request.arrayBuffer();
+  } catch {
+    // The client went away; nothing to drain.
+  }
+}

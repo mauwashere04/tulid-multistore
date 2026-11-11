@@ -1,11 +1,17 @@
 import { tenantDb } from '../tenant/context';
-import { env } from 'cloudflare:workers';
 import type { AstroCookies } from 'astro';
 import { getConfig } from '../../config';
 import { getSetting } from '../settings/db';
 import { getEmailProvider } from '../email';
 import { loginLinkEmail } from '../email/loginLink';
 import { signToken, verifyToken } from './token';
+import { authConfigured, deriveSecret } from './derive';
+
+/**
+ * Customer links and cookies are signed with a per-store key (derive(AUTH_SECRET, "customer:<slug>")), so a customer
+ * session from one store is not valid at another even though the Worker holds one AUTH_SECRET.
+ */
+const signingSecret = async (): Promise<string | null> => (authConfigured() ? deriveSecret('customer') : null);
 
 /**
  * Passwordless customer auth (magic-link). Default adapter for the storefront
@@ -29,7 +35,7 @@ const normalize = (email: string) => email.trim().toLowerCase();
 export async function accountsEnabled(): Promise<boolean> {
   const override = await getSetting(tenantDb(), 'accounts_enabled');
   const on = override == null ? getConfig().features.accounts : override === '1';
-  if (!on || !env.AUTH_SECRET) return false;
+  if (!on || !authConfigured()) return false;
   return (await getEmailProvider()) !== null;
 }
 
@@ -44,7 +50,7 @@ export function isValidEmail(email: string): boolean {
  * email delivery.
  */
 export async function requestLogin(email: string, origin: string): Promise<void> {
-  const secret = env.AUTH_SECRET;
+  const secret = await signingSecret();
   if (!secret) return;
   const addr = normalize(email);
   const token = await signToken(addr, secret, MAGIC_TTL, now());
@@ -65,7 +71,7 @@ export async function requestLogin(email: string, origin: string): Promise<void>
 
 /** Verify a magic-link token → the email it was issued for, or null. */
 export async function verifyLoginToken(token: string | null): Promise<string | null> {
-  const secret = env.AUTH_SECRET;
+  const secret = await signingSecret();
   if (!secret) return null;
   return verifyToken(token, secret, now());
 }
@@ -76,7 +82,7 @@ export async function setCustomerSession(
   email: string,
   secure: boolean,
 ): Promise<void> {
-  const secret = env.AUTH_SECRET;
+  const secret = await signingSecret();
   if (!secret) return;
   const token = await signToken(email, secret, SESSION_TTL, now());
   cookies.set(COOKIE, token, {
@@ -94,7 +100,7 @@ export function clearCustomerSession(cookies: AstroCookies): void {
 
 /** The logged-in customer's email (verified session cookie), or null. */
 export async function getCustomerEmail(cookies: AstroCookies): Promise<string | null> {
-  const secret = env.AUTH_SECRET;
+  const secret = await signingSecret();
   if (!secret) return null;
   return verifyToken(cookies.get(COOKIE)?.value ?? null, secret, now());
 }

@@ -1,7 +1,11 @@
 ---
 export const prerender = false;
-// Clears the admin session cookie and returns to the login form. Reached only
-// when already authenticated (it's under the protected /admin/* path).
-Astro.cookies.delete('admin_session', { path: '/' });
+import { clearSession } from '../../features/auth/adminSession';
+import { audit } from '../../features/auth/audit';
+// Clears this host's admin session cookie and returns to the sign-in form. Reached only when already
+// authenticated (it's under the protected /admin/* path). Other devices stay signed in; "sign out everywhere"
+// lives on /admin/users.
+await audit(Astro.locals.admin, 'logout', Astro.locals.admin?.email, undefined, Astro.request);
+clearSession(Astro.cookies);
 return Astro.redirect('/admin/login', 303);
 ---

@@ -50,13 +50,25 @@ import { shouldSendCustomerOrderEmail } from '../../../../features/email/orderPo
 import { getPaymentProvider, type PaymentMethod } from '../../../../features/payments';
 import { formatPrice } from '../../../../config';
 import { parseOrderOrLegacyPublicId, parsePublicId } from '../../../../features/ids/publicId';
+import { audit } from '../../../../features/auth/audit';
+import { can } from '../../../../features/auth/roles';
 
 export const prerender = false;
+
+/** Actions that move or reconcile money: owner and platform only. */
+const MONEY_ACTIONS = new Set(['refund', 'record_refund', 'sync_refund', 'void_refund', 'review_refund']);
 
 // POST /api/admin/orders/:id — fulfill, unfulfill, refund, or reissue the guest
 // link. :id is the order public ID (ord_ or a preserved legacy shape); numeric
 // row ids are not accepted.
-export const POST: APIRoute = async ({ request, params, redirect }) => {
+export const POST: APIRoute = async ({ request, params, locals, redirect }) => {
+  // The gate admits staff to the order API (capability 'orders'). Money movement is owner and platform only, so
+  // the refund actions re-check the role here, before anything is looked up: this route mixes privileges. The
+  // body is read from a clone so the handler below can read it again.
+  const peek = String((await request.clone().formData()).get('_action'));
+  if (MONEY_ACTIONS.has(peek) && !can(locals.admin?.role, 'refunds')) {
+    return new Response('Forbidden.', { status: 403 });
+  }
   const publicId = parseOrderOrLegacyPublicId(params.id, 'order');
   const existing = publicId ? await getOrderByPublicId(tenantDb(), publicId) : null;
   if (!existing) return new Response('Not found', { status: 404 });
@@ -68,6 +80,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
 
   if (action === 'unfulfill') {
     await unfulfillOrder(tenantDb(), id);
+    await audit(locals.admin, 'order_unfulfilled', publicId, undefined, request);
     return back;
   }
 
@@ -81,7 +94,8 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
     const n = Math.round(Number(raw) * 100);
     return Number.isFinite(n) ? n : NaN;
   };
-  const admin = String(form.get('_admin') ?? '') || null;
+  // Who acted comes from the verified session, never from a form field the client controls.
+  const admin = locals.admin?.email ?? null;
   const note = String(form.get('note') ?? '').trim() || null;
   const reason = String(form.get('reason') ?? '').trim() || null;
 
@@ -188,6 +202,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
     // first sends exactly one notice.
     if (synced.ok && synced.advanced) {
       await sendRefundNotice(id, synced.deltaCents, new URL(request.url).origin);
+      await audit(locals.admin, 'refund', publicId, { cents: synced.deltaCents, provider: order.payment_method ?? 'stripe' }, request);
     }
     return back;
   }
@@ -227,6 +242,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
     }
     // sendRefundNotice applies the demo rule itself, so demo orders stay silent.
     await sendRefundNotice(id, amount, new URL(request.url).origin);
+    await audit(locals.admin, 'refund_recorded', publicId, { cents: amount }, request);
     return back;
   }
 
@@ -261,6 +277,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
     // has always checked, and this path must too.
     const conflict = await openReviewIfOverRefunded(tenantDb(), id);
     await sendRefundNotice(id, result.deltaCents, new URL(request.url).origin);
+    await audit(locals.admin, 'refund_synced', publicId, { total_cents: amount }, request);
     if (conflict) {
       return fail(
         'Recorded, but the provider total plus refunds recorded here now exceeds the order total. Review the refunds on this order.',
@@ -289,6 +306,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
           : 'Only manually recorded refunds can be voided.',
       );
     }
+    await audit(locals.admin, 'refund_voided', publicId, { refund: refundPublicId }, request);
     return back;
   }
 
@@ -606,6 +624,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
   // the outbox sweep instead of vanishing into a log line. Demo orders and
   // orders without an email are marked skipped by the deliverer itself.
   await queueNotification(tenantDb(), id, 'order-shipped');
+  await audit(locals.admin, 'order_fulfilled', publicId, { carrier, trackingNumber }, request);
   try {
     await deliverOrderNotifications(tenantDb(), id, new URL(request.url).origin);
   } catch (err) {

@@ -23,12 +23,28 @@ function purgeFailure(
  * write. A failed tag purge falls back to the whole entrypoint cache; if that
  * also fails, the handler fails rather than silently accepting stale content.
  */
+let warnedNoPurge = false;
+/**
+ * Local workerd (wrangler dev) has no `cache.purge`, so every admin save that purges used to answer 500 after it had
+ * already written to D1. Workers Caching is off in this build (wrangler.jsonc `cache.enabled: false`), so there is
+ * nothing to purge; skip with a one-time warning. Deployed Workers have the function and take the normal path.
+ */
+function purgeUnavailable(purger: CachePurger | undefined): boolean {
+  if (typeof (purger as { purge?: unknown } | undefined)?.purge === 'function') return false;
+  if (!warnedNoPurge) {
+    warnedNoPurge = true;
+    console.warn('cache.purge is not available in this runtime (local workerd); skipping cache purges.');
+  }
+  return true;
+}
+
 export async function purgeCacheTags(
   tags: Iterable<string>,
   purger: CachePurger = cache,
 ): Promise<void> {
   const normalized = normalizeCacheTags(tags);
   if (normalized.length === 0) return;
+  if (purgeUnavailable(purger)) return;
 
   try {
     const result = await purger.purge({ tags: normalized });
@@ -60,6 +76,7 @@ export function purgeProductCache(
 export async function purgeEntireCache(
   purger: CachePurger = cache,
 ): Promise<void> {
+  if (purgeUnavailable(purger)) return;
   try {
     const result = await purger.purge({ purgeEverything: true });
     if (result.success) return;
@@ -81,6 +98,7 @@ export async function purgeStockProductCache(
 ): Promise<void> {
   const tags = productCacheTags(productPublicIds);
   if (tags.length === 0) return;
+  if (purgeUnavailable(purger)) return;
 
   try {
     const result = await purger.purge({ tags });

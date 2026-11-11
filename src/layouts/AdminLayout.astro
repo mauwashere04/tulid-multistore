@@ -4,6 +4,7 @@ import { getConfig } from '../config';
 import { paymentsInDemoMode } from '../features/payments';
 import { shippingFor } from '../features/shipping/effective';
 import { countUnresolvedInventoryExceptions } from '../features/orders/db';
+import { can, capabilityFor } from '../features/auth/roles';
 // Admin's OWN stylesheet — never global.css, which carries the active
 // storefront set's tokens and base-layer rules. A dark set would otherwise
 // restyle every authenticated Admin page (see src/styles/admin.css).
@@ -19,6 +20,8 @@ type Section =
   | 'pages'
   | 'navigation'
   | 'shipping'
+  | 'stock'
+  | 'users'
   | 'settings';
 
 interface Props {
@@ -32,9 +35,9 @@ const storeName = Astro.locals.settings?.storeName ?? config.storeName;
 // Nudge to finish first-run setup — except while on the wizard itself.
 const showSetupNudge =
   !Astro.locals.settings?.setupComplete && Astro.url.pathname !== '/admin/setup';
-// Show "Log out" only when a password-login session cookie is present. Under
-// Cloudflare Access or local dev there's no minshop session to clear.
-const showLogout = !!Astro.cookies.get('admin_session')?.value;
+// The signed-in admin (set by the gate). "Log out" shows whenever there is a session to clear.
+const admin = Astro.locals.admin;
+const showLogout = !!admin;
 const pageTitle = title ? `${title} — ${storeName} admin` : `${storeName} admin`;
 // Configuration that fails closed blocks checkout for physical orders, and the only
 // other signal is a Worker log nobody is watching. Surface it on EVERY admin page,
@@ -44,9 +47,10 @@ const pageTitle = title ? `${title} — ${storeName} admin` : `${storeName} admi
 const shippingIssue = shippingFor(Astro.locals.settings).issue;
 const inventoryExceptionCount = await countUnresolvedInventoryExceptions(tenantDb());
 
-const nav: { key: Section; label: string; href: string }[] = [
+const allNav: { key: Section; label: string; href: string }[] = [
   { key: 'dashboard', label: 'Dashboard', href: '/admin' },
   { key: 'products', label: 'Products', href: '/admin/products' },
+  { key: 'stock', label: 'Stock', href: '/admin/stock' },
   { key: 'orders', label: 'Orders', href: '/admin/orders' },
   { key: 'customers', label: 'Customers', href: '/admin/customers' },
   { key: 'categories', label: 'Categories', href: '/admin/categories' },
@@ -54,8 +58,11 @@ const nav: { key: Section; label: string; href: string }[] = [
   { key: 'navigation', label: 'Navigation', href: '/admin/navigation' },
   { key: 'shipping', label: 'Shipping', href: '/admin/shipping' },
   { key: 'media', label: 'Media', href: '/admin/media' },
+  { key: 'users', label: 'Users', href: '/admin/users' },
   { key: 'settings', label: 'Settings', href: '/admin/settings' },
 ];
+// Only the links this role may open (the gate enforces the same rule on the server).
+const nav = allNav.filter((n) => can(admin?.role, capabilityFor(n.href)));
 // Label of the section we're on — shown in the collapsed mobile disclosure.
 const currentLabel = nav.find((n) => n.key === active)?.label ?? 'Menu';
 ---
@@ -136,6 +143,7 @@ const currentLabel = nav.find((n) => n.key === active)?.label ?? 'Menu';
 
         <div class="mt-4 flex gap-4 text-xs uppercase tracking-widest text-gray-400 sm:mt-8 sm:flex-col sm:gap-2">
           <a href="/" class="hover:text-brand">&larr; View store</a>
+          {admin && <span class="normal-case tracking-normal" data-admin-role={admin.role}>{admin.email} · {admin.role}</span>}
           {showLogout && <a href="/admin/logout" class="hover:text-brand">Log out</a>}
         </div>
       </aside>
