@@ -28,9 +28,11 @@ const themeStamp = {
   hooks: {
     'astro:build:done': async () => {
       const { writeFileSync, mkdirSync } = await import('node:fs');
-      mkdirSync(new URL('./dist', import.meta.url).pathname, { recursive: true });
+      // fileURLToPath, not URL.pathname: on Windows .pathname gives "/C:/dev/..." and mkdir fails (tulid M0 fix).
+      const { fileURLToPath } = await import('node:url');
+      mkdirSync(fileURLToPath(new URL('./dist', import.meta.url)), { recursive: true });
       writeFileSync(
-        new URL('./dist/theme.json', import.meta.url).pathname,
+        fileURLToPath(new URL('./dist/theme.json', import.meta.url)),
         `${JSON.stringify({ theme: theme.id }, null, 2)}\n`,
       );
     },

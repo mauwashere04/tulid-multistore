@@ -38,12 +38,23 @@ declare namespace App {
     /** Resolved header/footer navigation, batched with settings so uncached
      *  routes (/cart, /checkout, /account) pay no extra round trip. */
     menus?: import('./features/navigation/db').Menus;
+    /** M0 spike: the tenant resolved from the Host header (src/features/tenant/registry.ts). Always set for
+     *  requests that reach a page; unknown hosts are answered 404 before any handler runs. */
+    tenant?: import('./features/tenant/registry').TenantEntry;
+    /** M0 spike: that tenant's D1. Only the home and catalog read paths use it so far; everything else is
+     *  still on env.DB until M1. */
+    tenantDb?: import('@cloudflare/workers-types').D1Database;
   }
 }
 
 declare namespace Cloudflare {
   interface Env {
     DB: import('@cloudflare/workers-types').D1Database;
+    // M0 spike tenant databases (src/features/tenant/registry.ts).
+    DB_ALPHA: import('@cloudflare/workers-types').D1Database;
+    DB_BETA: import('@cloudflare/workers-types').D1Database;
+    // Dev-only: set to '1' in .dev.vars to enable /api/dev-bench and /api/dev-tenants on loopback hosts.
+    BENCH_ENABLED?: string;
     BUCKET: import('@cloudflare/workers-types').R2Bucket;
     FILES: import('@cloudflare/workers-types').R2Bucket;
     // Native edge counters for anonymous credential and paid-provider abuse.

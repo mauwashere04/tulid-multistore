@@ -74,6 +74,21 @@
 			"binding": "DB",
 			"database_name": "minshop-db",
 			"migrations_dir": "migrations"
+		},
+		// tulid M0 spike: one D1 per tenant, picked by Host in src/middleware.ts via
+		// src/features/tenant/registry.ts. LOCAL ONLY: the database_id values are placeholders that keep the two
+		// local SQLite files apart; nothing is provisioned on Cloudflare and nothing is deployed.
+		{
+			"binding": "DB_ALPHA",
+			"database_name": "tulid-alpha",
+			"database_id": "00000000-0000-4000-8000-0000000000a1",
+			"migrations_dir": "migrations"
+		},
+		{
+			"binding": "DB_BETA",
+			"database_name": "tulid-beta",
+			"database_id": "00000000-0000-4000-8000-0000000000b2",
+			"migrations_dir": "migrations"
 		}
 	],
 	"r2_buckets": [

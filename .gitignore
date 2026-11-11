@@ -29,6 +29,8 @@ wrangler.jsonc.bak
 .claude/settings.local.json
 
 # Tooling artifacts
+# tulid M0 spike scratch output (dry-run bundle, bench results, a local admin session cookie)
+.spike/
 .playwright-mcp/
 coverage/
 .overmind.sock

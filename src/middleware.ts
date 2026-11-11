@@ -27,6 +27,7 @@ import {
 import { addCacheTags, responseCacheTags } from './features/cache/tags';
 import { normalizeSearchQuery } from './features/search/query';
 import { isForbiddenFormOrigin } from './features/auth/formOrigin';
+import { resolveTenant, tenantDatabase } from './features/tenant/registry';
 
 /**
  * Admin auth gate. Protects BOTH the admin UI (`/admin/*`) and the admin API
@@ -78,11 +79,14 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
     // ONE batch so /cart, /checkout, /account, /order, and /pay — which are never
     // edge-cached — don't pay a second D1 round trip.
     const wantsMenus = !path.startsWith('/admin');
+    // M0 spike: storefront documents read settings + menus from the TENANT database (picked by Host in
+    // onRequest below). /admin stays on env.DB with the rest of the code until M1 converts every env.DB use.
+    const settingsDb = wantsMenus ? context.locals.tenantDb! : env.DB;
     try {
       if (wantsMenus) {
-        const [settings, menus] = await env.DB.batch<Record<string, string>>([
-          env.DB.prepare(STORE_SETTINGS_SQL),
-          env.DB.prepare(MENU_ITEMS_SQL),
+        const [settings, menus] = await settingsDb.batch<Record<string, string>>([
+          settingsDb.prepare(STORE_SETTINGS_SQL),
+          settingsDb.prepare(MENU_ITEMS_SQL),
         ]);
         context.locals.settings = parseStoreSettings(
           (settings.results ?? []) as Array<{ key: string; value: string }>,
@@ -92,7 +96,7 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
           context.locals.settings.homePage,
         );
       } else {
-        context.locals.settings = await getStoreSettings(env.DB);
+        context.locals.settings = await getStoreSettings(settingsDb);
       }
     } catch {
       // A batch is all-or-nothing, so a missing `menu_items` table (pre-migration)
@@ -101,7 +105,7 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
       // Empty menus render a bare header and a copyright-only footer: degraded
       // but navigable. Losing settings is not.
       try {
-        context.locals.settings = await getStoreSettings(env.DB);
+        context.locals.settings = await getStoreSettings(settingsDb);
         context.locals.menus = EMPTY_MENUS;
       } catch {
         // Settings table missing too → fall back to build-time defaults.
@@ -297,5 +301,18 @@ function withSecurityHeaders(res: Response): Response {
 }
 
 export const onRequest = defineMiddleware(async (context, next) => {
+  // M0 spike: pick the store by Host. An unknown host is answered here, before the origin check, settings,
+  // rate limiter, cache logic or any handler runs, so it makes no database call at all.
+  const tenant = resolveTenant(context.request.headers.get('host') ?? context.url.host);
+  if (!tenant) {
+    return withSecurityHeaders(
+      new Response('Not found', {
+        status: 404,
+        headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+      }),
+    );
+  }
+  context.locals.tenant = tenant;
+  context.locals.tenantDb = tenantDatabase(tenant, env);
   return withSecurityHeaders(await route(context, next));
 });

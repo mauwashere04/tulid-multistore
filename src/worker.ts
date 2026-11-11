@@ -3,6 +3,7 @@ import { env } from 'cloudflare:workers';
 import { sweepStaleNotifications } from './features/email/outbox';
 import { releaseExpiredReservations } from './features/orders/reservations';
 import { getSetting } from './features/settings/db';
+import { TENANTS, cronRuns, tenantDatabase } from './features/tenant/registry';
 
 /**
  * Worker entrypoint.
@@ -24,15 +25,13 @@ import { getSetting } from './features/settings/db';
  * and reservation release is guarded per row. Nothing below is exclusive to the
  * cron — it is the same code the request paths call, just on a clock.
  */
-async function runScheduledSweeps(): Promise<void> {
-  const db = env.DB;
-
+async function runScheduledSweeps(db: D1Database, label = 'legacy'): Promise<void> {
   // Inventory first: it needs no configuration and it is the one that silently
   // costs sales, since held stock reads as sold out to every shopper.
   try {
     await releaseExpiredReservations(db, 50);
   } catch (err) {
-    console.error('Scheduled reservation sweep failed:', err);
+    console.error(`Scheduled reservation sweep failed (${label}):`, err);
   }
 
   // Notification retry needs an origin to build order links with, and a cron
@@ -46,8 +45,39 @@ async function runScheduledSweeps(): Promise<void> {
       await sweepStaleNotifications(db, origin);
     }
   } catch (err) {
-    console.error('Scheduled notification sweep failed:', err);
+    console.error(`Scheduled notification sweep failed (${label}):`, err);
   }
+}
+
+/**
+ * M0 spike: the cron loops over every tenant. Each tenant's sweep is isolated, so one failing database never
+ * strands the other. After a tenant's sweep a marker row (`cron_last_run`) is written into THAT tenant's own
+ * settings table and a log line is emitted, which is what tools/isolation-check.mjs reads to prove both
+ * databases were touched. The legacy env.DB sweep stays until M1 converts the remaining env.DB uses.
+ */
+async function runTenantSweeps(): Promise<void> {
+  for (const tenant of TENANTS) {
+    try {
+      const db = tenantDatabase(tenant, env);
+      await runScheduledSweeps(db, tenant.id);
+      await db
+        .prepare(
+          "INSERT INTO settings (key, value) VALUES ('cron_last_run', ?1) " +
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
+        )
+        .bind(new Date().toISOString())
+        .run();
+      cronRuns[tenant.id] = (cronRuns[tenant.id] ?? 0) + 1;
+      console.log(JSON.stringify({ event: 'cron_tenant_sweep', tenant: tenant.id, binding: tenant.binding }));
+    } catch (err) {
+      console.error(`Scheduled sweep failed for tenant ${tenant.id}:`, err);
+    }
+  }
+}
+
+async function runAllSweeps(): Promise<void> {
+  await runScheduledSweeps(env.DB);
+  await runTenantSweeps();
 }
 
 export default {
@@ -56,7 +86,7 @@ export default {
   // Each sweep catches its own errors, so one failing job never strands the
   // others. waitUntil keeps the invocation alive for the whole pass.
   scheduled(_controller, _env, ctx) {
-    ctx.waitUntil(runScheduledSweeps());
+    ctx.waitUntil(runAllSweeps());
   },
   // Bindings are reached through the `cloudflare:workers` env import (as every
   // other module here does), so the handler itself needs no Env generic.

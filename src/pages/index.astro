@@ -1,8 +1,8 @@
 ---
-import { env } from 'cloudflare:workers';
 import Layout from '../layouts/Layout.astro';
 import ProductList from '../features/products/ProductList.astro';
 import { resolveHomePath } from '../features/settings/home';
+import { requireTenantDb } from '../features/tenant/registry';
 
 // A store can point `/` at a page or a single product instead of the catalog.
 // Rewriting rather than duplicating those templates keeps one implementation of
@@ -10,7 +10,8 @@ import { resolveHomePath } from '../features/settings/home';
 // content served at `/` and at `/pages/<slug>` is not two indexable copies.
 // Anything unresolvable (never set, unpublished, deleted, deactivated) falls
 // through to the catalog: a 404 homepage would be edge-cached for everyone.
-const homePath = await resolveHomePath(env.DB, Astro.locals.settings?.homePage);
+// M0 spike: resolved against the tenant DB picked by Host.
+const homePath = await resolveHomePath(requireTenantDb(Astro.locals), Astro.locals.settings?.homePage);
 if (homePath) return Astro.rewrite(homePath);
 ---
 
