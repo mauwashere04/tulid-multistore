@@ -10,6 +10,7 @@ import { tenantDb } from '../../features/tenant/context';
 import { listCategories } from '../../features/categories/db';
 import { listInstalls } from '../../features/theme/db';
 import { displayValue, sectionFieldName, settingName } from '../../features/theme/editor';
+import { contrastRatio } from '../../features/theme/contrast';
 import { MAX_SECTIONS } from '../../features/theme/installs';
 import { THEMES } from '../../themes/registry';
 import { getTheme } from '../../themes/resolve';
@@ -32,6 +33,32 @@ const error = Astro.url.searchParams.get('error');
 // The timestamp makes every preview link unique, so a cached copy of the same URL can never stand in for it.
 const previewHref = (id: string) => `/?preview_install=${encodeURIComponent(id)}&t=${Date.now()}`;
 const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
+const CARD_FIELDS = new Set(['font_body', 'font_heading', 'radius']);
+const FONT_PAIRS = [
+  { id: 'fraunces|inter', label: 'Fraunces + Inter', heading: 'Fraunces', body: 'Inter' },
+  { id: 'libre-caslon|source-sans-3', label: 'Caslon + Source Sans', heading: 'Libre Caslon Text', body: 'Source Sans 3' },
+  { id: 'manrope|manrope', label: 'Manrope', heading: 'Manrope', body: 'Manrope' },
+  { id: 'space-grotesk|inter', label: 'Space Grotesk + Inter', heading: 'Space Grotesk', body: 'Inter' },
+];
+const RADIUS_CARDS = [
+  { value: 0, label: 'Sharp' },
+  { value: 6, label: 'Soft' },
+  { value: 12, label: 'Round' },
+];
+const contrastNote = (foreground: string, background: string, label: string) => {
+  const ratio = contrastRatio(foreground, background);
+  if (ratio == null) return null;
+  const pass = ratio >= 4.5;
+  return { pass, text: `${pass ? '✓ ' : ''}${label} ${ratio.toFixed(1)}:1 · ${pass ? 'passes' : 'fails'} AA` };
+};
+const fontHeadingNow = editing && manifest
+  ? String(displayValue(manifest.settings_schema.find((field) => field.id === 'font_heading') ?? manifest.settings_schema[0], editing.settings.font_heading, manifest) ?? '')
+  : '';
+const fontBodyNow = editing && manifest
+  ? String(displayValue(manifest.settings_schema.find((field) => field.id === 'font_body') ?? manifest.settings_schema[0], editing.settings.font_body, manifest) ?? '')
+  : '';
+const radiusField = manifest?.settings_schema.find((field) => field.id === 'radius');
+const radiusNow = editing && manifest && radiusField ? Number(displayValue(radiusField, editing.settings.radius, manifest)) : NaN;
 ---
 
 {!editing && (
@@ -141,7 +168,47 @@ const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
         <fieldset class="space-y-4 panel" data-editor-panel="brand">
           <legend class="mb-3 font-semibold text-[13px] font-medium text-ink">Brand</legend>
           <div class="grid gap-4 sm:grid-cols-2">
-            {manifest.settings_schema.map((field) => (
+            {manifest.settings_schema.filter((field) => field.type === 'color').map((field) => {
+              const value = String(displayValue(field, editing.settings[field.id], manifest) ?? '');
+              const paperField = manifest.settings_schema.find((item) => item.id === 'color_paper');
+              const paper = paperField ? String(displayValue(paperField, editing.settings.color_paper, manifest) ?? '#ffffff') : '#ffffff';
+              const note = field.id === 'color_brand' || field.id === 'color_brand_hover'
+                ? contrastNote('#ffffff', value, 'Button text')
+                : field.id === 'color_accent' || field.id === 'color_ink'
+                  ? contrastNote(value, /^#[0-9a-fA-F]{6}$/.test(paper) ? paper : '#ffffff', 'On page')
+                  : null;
+              return (
+                <div>
+                  <ThemeField field={field} name={settingName(field.id)} value={displayValue(field, editing.settings[field.id], manifest)} manifest={manifest} categories={categories} imageBase={imageBase} />
+                  {note && <p class:list={['contrast', note.pass ? 'ok' : 'bad']}>{note.text}</p>}
+                </div>
+              );
+            })}
+          </div>
+          <div class="pair-grid" role="radiogroup" aria-label="Font pair">
+            {FONT_PAIRS.map((pair) => {
+              const [headingId, bodyId] = pair.id.split('|');
+              const selected = fontHeadingNow === headingId && fontBodyNow === bodyId;
+              return (
+                <label class="pair">
+                  <input type="radio" name="font_pair" value={pair.id} checked={selected} />
+                  <span class="aa"><span style={`font-family: '${pair.heading}', serif`}>Aa</span> <span style={`font-family: '${pair.body}', sans-serif`}>Aa</span></span>
+                  <small>{pair.label}</small>
+                </label>
+              );
+            })}
+          </div>
+          <div class="radius-grid" role="radiogroup" aria-label="Corner radius">
+            {RADIUS_CARDS.map((card) => (
+              <label class="radius-card">
+                <input type="radio" name={settingName('radius')} value={card.value} checked={radiusNow === card.value} />
+                <i style={`border-top-left-radius: ${card.value}px`}></i>
+                {card.label}
+              </label>
+            ))}
+          </div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            {manifest.settings_schema.filter((field) => field.type !== 'color' && !CARD_FIELDS.has(field.id)).map((field) => (
               <ThemeField
                 field={field}
                 name={settingName(field.id)}
@@ -292,3 +359,30 @@ const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
       });
     }
   </script>
+<style>
+  .contrast { margin-top: 4px; font-size: 12px; font-weight: 500; }
+  .contrast.ok { color: #0F766E; }
+  .contrast.bad { color: #B42318; }
+  .pair-grid, .radius-grid { display: grid; gap: 8px; margin-top: 16px; }
+  .pair-grid { grid-template-columns: 1fr 1fr; }
+  .radius-grid { grid-template-columns: repeat(3, 1fr); }
+  .pair, .radius-card {
+    position: relative;
+    border: 1px solid #8E918A;
+    border-radius: 8px;
+    background: #fff;
+    cursor: pointer;
+    min-height: 72px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+  }
+  .radius-card { min-height: 56px; align-items: center; font-size: 12px; color: #52525B; }
+  .pair input, .radius-card input { position: absolute; opacity: 0; inset: 0; }
+  .pair:has(input:checked), .radius-card:has(input:checked) { border: 2px solid #0F766E; background: #E7F2F0; padding: 9px 11px; }
+  .pair .aa { font-size: 22px; line-height: 28px; }
+  .pair small { color: #66666E; font-size: 12px; }
+  .radius-card i { width: 28px; height: 16px; border: 2px solid #52525B; border-bottom: 0; border-right: 0; display: block; }
+</style>

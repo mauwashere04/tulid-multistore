@@ -215,6 +215,17 @@ export function readEditorForm(
   const name = rawName || existing.name;
 
   const settings = readFields(ctx, manifest.settings_schema, existing.settings, settingName, '');
+  const pair = String(form.get('font_pair') ?? '');
+  const [headingId, bodyId] = pair.split('|');
+  if (
+    headingId &&
+    bodyId &&
+    manifest.fonts.some((font) => font.id === headingId) &&
+    manifest.fonts.some((font) => font.id === bodyId)
+  ) {
+    settings.font_heading = headingId;
+    settings.font_body = bodyId;
+  }
 
   // Sections: in the posted order, only types this theme declares, ids unique and well-formed.
   const previousById = new Map(existing.sections.map((section) => [section.id, section]));
