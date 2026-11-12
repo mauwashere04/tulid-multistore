@@ -529,6 +529,7 @@
   .t tbody tr:hover td { background: #FAFAF8; }
   .t tr.selected td { background: #F3F8F7; }
   .t td.chk, .t th.chk { width: 44px; padding-right: 0; }
+  .table-scroll { overflow-x: auto; max-width: 100%; min-width: 0; }
   .field { display: flex; flex-direction: column; gap: 6px; }
   .field label { font-size: 13px; font-weight: 500; color: #18181B; }
   .field .help { font-size: 12px; line-height: 16px; color: #66666E; }
@@ -575,7 +576,7 @@
     line-height: 20px;
     color: #52525B;
   }
-  .filters { display: flex; gap: 8px; padding: 12px; border-bottom: 1px solid #DDDDD8; align-items: center; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border-bottom: 1px solid #DDDDD8; align-items: center; max-width: 100%; min-width: 0; }
   .search {
     display: flex;
     align-items: center;
@@ -601,7 +602,11 @@
     background: #fff;
     font-weight: 500;
     font-size: 13px;
+    flex: 1 1 140px;
+    min-width: 0;
+    max-width: 100%;
   }
+  .sel select { min-width: 0; max-width: 100%; }
   .bulk {
     display: flex;
     align-items: center;
@@ -787,7 +792,7 @@
   #supplier-preview table.t { display: table; width: 100%; }
   .cards { display: block; }
   .cards .mcard { display: flex; }
-  .table-scroll { overflow-x: auto; }
+  .table-scroll { overflow-x: auto; max-width: 100%; min-width: 0; }
   .filters { flex-wrap: wrap; }
   .search { flex: 1 1 200px; max-width: none; min-width: 0; }
   .sel { flex: 1 1 150px; min-width: 0; }
@@ -850,29 +855,43 @@
   .banner .btn { width: 100%; }
   .search, .sel, .search input, .sel select { min-height: 44px; }
   .ranges a, .head-links a { min-height: 44px; }
-  .settings-page a,
-  .settings-page button,
-  .settings-page select,
-  .settings-page textarea,
-  .settings-page input:not([type="hidden"]) {
+  .page a,
+  .page button:not(.sr-only):not([aria-hidden="true"]),
+  .page select,
+  .page textarea,
+  .page input:not([type="hidden"]),
+  .editor-panel a,
+  .editor-panel button:not(.sr-only):not([aria-hidden="true"]),
+  .editor-panel select,
+  .editor-panel textarea,
+  .editor-panel input:not([type="hidden"]) {
     min-height: 44px;
   }
-  .settings-page a {
+  .page a,
+  .editor-panel a {
     display: inline-flex;
     align-items: center;
   }
-  .settings-page input[type="checkbox"],
-  .settings-page input[type="radio"],
-  .settings-page button[role="switch"] {
+  .page input[type="checkbox"],
+  .page input[type="radio"],
+  .page input[type="color"],
+  .page button[role="switch"],
+  .editor-panel input[type="checkbox"],
+  .editor-panel input[type="radio"],
+  .editor-panel input[type="color"],
+  .editor-panel button[role="switch"] {
     width: 44px;
     height: 44px;
     min-width: 44px;
     min-height: 44px;
     flex: none;
   }
-  .settings-page label:has(input[type="checkbox"]),
-  .settings-page label:has(input[type="radio"]),
-  .settings-page label:has([role="switch"]) {
+  .page label:has(input[type="checkbox"]),
+  .page label:has(input[type="radio"]),
+  .page label:has([role="switch"]),
+  .editor-panel label:has(input[type="checkbox"]),
+  .editor-panel label:has(input[type="radio"]),
+  .editor-panel label:has([role="switch"]) {
     min-height: 44px;
   }
 }

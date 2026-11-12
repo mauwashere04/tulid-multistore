@@ -366,6 +366,7 @@ const exportHref = queryHref('/admin/orders/export.csv', filterQuery);
         />
       ) : (
         <>
+          <div class="table-scroll">
           <table class="t">
             <thead>
               <tr>
@@ -411,6 +412,7 @@ const exportHref = queryHref('/admin/orders/export.csv', filterQuery);
               })}
             </tbody>
           </table>
+          </div>
           <div class="cards">
             {orders.map((order) => {
               const pay = payChip(order.status, order.refunded_cents, order.amount_total_cents);
