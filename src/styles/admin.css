@@ -850,6 +850,31 @@
   .banner .btn { width: 100%; }
   .search, .sel, .search input, .sel select { min-height: 44px; }
   .ranges a, .head-links a { min-height: 44px; }
+  .settings-page a,
+  .settings-page button,
+  .settings-page select,
+  .settings-page textarea,
+  .settings-page input:not([type="hidden"]) {
+    min-height: 44px;
+  }
+  .settings-page a {
+    display: inline-flex;
+    align-items: center;
+  }
+  .settings-page input[type="checkbox"],
+  .settings-page input[type="radio"],
+  .settings-page button[role="switch"] {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    flex: none;
+  }
+  .settings-page label:has(input[type="checkbox"]),
+  .settings-page label:has(input[type="radio"]),
+  .settings-page label:has([role="switch"]) {
+    min-height: 44px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
