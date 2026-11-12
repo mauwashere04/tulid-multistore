@@ -32,18 +32,18 @@ export function serializeHomeTarget(target: HomeTarget): string {
 }
 
 /**
- * Where "back to shop" / "continue shopping" links should point.
+ * Where "Shop" / "back to shop" / "continue shopping" links should point.
  *
- * The catalog lives at `/` until the home page is pointed at something else,
- * and then it lives at `/products`. Hardcoding `/` sends shoppers to a page or
- * a single product instead of the products they were looking for.
+ * The full catalog, with sorting and pagination, always lives at `/products`.
+ * `/` is the storefront home: a theme's sections, a chosen page or product, or
+ * (only when none of those exist) the same catalog. Pointing shop links at `/`
+ * sends people to that home instead of the product list.
  *
- * Uses the raw setting rather than resolving it: this runs on every storefront
- * page, and a link to `/` when the target is unresolvable is harmless — that is
- * where the catalog falls back to anyway.
+ * `homePage` stays in the signature so callers do not change. It no longer
+ * picks the path: a theme install can take over `/` without setting home_page.
  */
-export function catalogPath(homePage: string | null | undefined): string {
-  return homePage ? '/products' : '/';
+export function catalogPath(_homePage: string | null | undefined): string {
+  return '/products';
 }
 
 /**

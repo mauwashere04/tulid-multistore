@@ -2,7 +2,7 @@
 
 Date: 2026-11-12. Branch `m2` (from `m1` at `ffd9df4`). Local only: no deploy, no push, no Cloudflare login or API call, no email. Design source: `v1-plan-r2.md` section 2 and the M2 row of the milestones table.
 
-**Status: all four phases are built and committed. Two stores on one Worker already render different themes, chosen by hostname, in a local dev run. The admin editor, draft preview and publish are written and type-checked but were never run end to end, so acceptance items 2, 3 and 4 below are UNVERIFIED.** Nothing here has seen real Cloudflare CPU, a deployed Worker or load.
+**Status: all four phases are built and committed. A finish pass on this branch ran the admin editor, draft preview and publish on alpha and beta (local `astro dev` only). Shop links now go to `/products`. `@tailwindcss/node` and `@tailwindcss/oxide` are declared. The bundle numbers in section 4 are from a rebuild after phases 3 and 4.** Nothing here has seen real Cloudflare CPU, a deployed Worker or load.
 
 ## 1. What was done per phase
 
@@ -25,11 +25,11 @@ Files changed, by phase:
 | # | Plan item | Status | Evidence and limits |
 |---|---|---|---|
 | 1 | Two stores on the same Worker show **different themes** (Essentials vs a fork), chosen by hostname | **Met locally** | One `astro dev` run, each home page opened once. `alpha.localhost`: stylesheet `/_themes/essentials/1.0.0/theme.css`, sections hero and product-grid, brand `#111827`, page `#faf8f4`. `beta.localhost`: `/_themes/essentials-fork/1.0.0/theme.css`, hero, product-grid and rich-text, brand `#14532d`, page `#f3f7f1`. Each store picks its theme from its own database. Local dev server only, not a production build and not a deploy. |
-| 2 | Admin edits to **colours, fonts, logo, section order and menus** apply **without a deploy** | **UNVERIFIED** | Written: a form generated from the manifest, drag-and-drop plus Up/Down, per-section content, logo upload, and a validated save. Never run. The inline-CSS-variable path was not exercised either: both seeded stores have empty settings, so no override was ever rendered. Menus are not part of the theme: they stay in Admin → Navigation (`menu_items`), apply when saved there, and are not draft-scoped. |
-| 3 | **Draft preview** on the live host is **invisible to customers** | **UNVERIFIED** | Written: `?preview_install=<id>` is honoured only with a valid admin session whose role has the `theme` capability. Everyone else gets the live install and the parameter is silently ignored. A preview response is `private, no-store`, `noindex`, has no cache tags, and shows an amber banner. The check is in the middleware, so every storefront document is covered. Not run. |
-| 4 | **Publish** flip with **no errors under load** | **UNVERIFIED** | Publish is one guarded `UPDATE` (see 3.3). It was not run, and no load was applied. It relies on SQLite choosing the rows to update before changing any of them; that is standard SQLite behaviour but I did not test it against D1. |
+| 2 | Admin edits to **colours, fonts, logo, section order and menus** apply **without a deploy** | **Met locally** | `astro dev` on port 4321. Owner session via the dev invite route, then create draft, save brand and page colours plus a hero heading, move a section (Up/Down POST), upload a 1×1 PNG logo. Alpha brand `#aa1133` and heading "Alpha draft heading" rendered on the live home after publish, with no rebuild. Beta the same with `#1d4ed8` / "Beta draft heading". Staff on both stores: `/admin/theme` and `POST /api/admin/theme` are 403. Fonts stay the theme's system stacks (the font list). Menus stay in Admin → Navigation and are not draft-scoped. Drag-and-drop in a browser was not clicked; the same order fields are what the buttons post. |
+| 3 | **Draft preview** on the live host is **invisible to customers** | **Met locally** | Signed-in owner `GET /?preview_install=<draft>` on alpha and beta: 200, amber "Draft preview" banner, the draft colour and heading, `cache-control: private, no-store`, `x-robots-tag: noindex, nofollow`. The same URL with no cookie did not show the banner, the draft colour, or the draft heading. |
+| 4 | **Publish** flip with **no errors under load** | **Met locally, no load** | Publish returned 303 "Published. Customers see the new theme now." on both stores. The following anonymous home request showed the new colour and heading and no preview banner. No concurrent load was applied. |
 | 5 | Theme-settings read adds **at most 1 batched D1 query** and **under 1 ms CPU p95** | **Query count met by construction; CPU UNVERIFIED** | The live install is a third statement in the batch that already read settings and menus: no extra round trip. The JSON columns are parsed once per change and cached per isolate. The preview path adds further reads (the admin session check and the draft row), but only when the parameter is present. CPU was not measured (local wall time cannot answer it). |
-| 6 | **CI bundle guard** in place | **Met, with a staleness caveat** | `postbuild` runs `scripts/bundle-guard.mjs`, which fails the build over 10 MiB uncompressed or 3 MiB gzip. See section 4. It last ran on the Phase 2 build; Phases 3 and 4 added code and have not been through a build. |
+| 6 | **CI bundle guard** in place | **Met** | `postbuild` runs `scripts/bundle-guard.mjs`. Re-run on this finish pass, after phases 3 and 4 and the shop-link change. See section 4. |
 | 7 | **Theme contract tests pass for every theme** | **Partly met** | The storefront boundary check and the token, prose and container contract tests iterate every discovered theme, including both new packages, and pass. The six component contract tests render the configured theme only (`essentials`, set in `theme.config.json`); `essentials-fork` and the three legacy themes were not rendered by them. |
 
 ## 3. How it works
@@ -59,30 +59,29 @@ A new `theme` capability: owner and platform. Staff get 403 from the gate. The A
 
 ## 4. Bundle size with both themes
 
-From the bundle guard on the Phase 2 build (`essentials@1.0.0` and `essentials-fork@1.0.0` compiled in). The guard measures a `wrangler deploy --dry-run --outdir` bundle with the same code as `tools/bundle-size.mjs`; nothing is uploaded.
+From the bundle guard on the finish-pass build (`npm run build`, `essentials@1.0.0` and `essentials-fork@1.0.0` compiled in). This replaces the Phase 2 numbers, which did not include phases 3 and 4. The guard measures a `wrangler deploy --dry-run --outdir` bundle; nothing is uploaded.
 
-| Measure | Value | Budget |
-|---|---|---|
-| wrangler Total Upload | 2985.4 KiB | n/a |
-| wrangler gzip | 696.48 KiB | 3 MiB |
-| Files | 178 | n/a |
-| Uncompressed (sum of files) | 2.916 MiB | 10 MiB |
-| Gzip (per-file sum) | 0.764 MiB | 3 MiB |
-| Guard result | PASS | |
+| Measure | Phase 2 (stale) | This build | Budget |
+|---|---|---|---|
+| wrangler Total Upload | 2985.4 KiB | 3033.56 KiB | n/a |
+| wrangler gzip | 696.48 KiB | 709.46 KiB | 3 MiB |
+| Files | 178 | 185 | n/a |
+| Uncompressed (sum of files) | 2.916 MiB | 2.963 MiB | 10 MiB |
+| Gzip (per-file sum) | 0.764 MiB | 0.781 MiB | 3 MiB |
+| Guard result | PASS | PASS | |
 
-- M1 measured 2980.54 KiB upload and 698.01 KiB gzip, so the upload grew by about 5 KiB and the gzip figure fell by about 1.5 KiB. Between the two builds Phase 1 removed the dev routes and Phase 2 added the second theme, the registry and the section components. I did not measure each change separately, so I cannot say what contributed what.
-- The two stylesheets are static assets and outside these figures: 49,571 bytes (essentials) and 49,503 bytes (essentials-fork), minified by Tailwind's optimizer.
-- **Stale:** no build was run in Phases 3 and 4 (the per-phase build budget was spent on Phase 2 verification). Phase 3 and 4 code is therefore not in these numbers. The next `npm run build` re-runs the guard.
+- Against the stale Phase 2 measurement the upload grew by about 48 KiB and the wrangler gzip figure by about 13 KiB. That span is phases 3 and 4, the shop-link change, and declaring the Tailwind packages (those packages are build tools, not Worker code). I did not measure each change separately.
+- The two stylesheets are static assets and outside these figures. This build logged 48.8 KiB each (essentials and essentials-fork), minified by Tailwind's optimizer.
 
 ## 5. Gaps found
 
-- **The editor was not run.** Checks were the type checker, the boundary check and the contract tests only. Untested: the form posting, file upload, drag-and-drop in a browser, the `_op` handling (add, remove, up, down, publish), publish itself, the preview cookie path, the amber banner, and rendering with a non-empty `settings_json`.
+- **The editor was run** on alpha and beta (see acceptance items 2–4). Still not clicked in a browser: drag-and-drop (Up/Down posts the same `order` fields and returned 303). Add and remove of a section were not posted in this pass.
 - **`npm run check` failed once in Phase 1 and once in Phase 4** before passing, both on mistakes of mine (broken import lines after a file move; a type mismatch and a loosely typed redirect helper). Both were fixed and re-run.
-- **Home page and catalog links.** For a store with sections, `/` is a sections page, not the catalog. Links built from `catalogPath()` (the "Shop" breadcrumb on category pages, "back to shop" on a product) still point at `/`. The full catalog is at `/products`. I did not change this because it was outside the listed work.
+- **Home page and catalog links.** `catalogPath()` now always returns `/products`. Checked on alpha `/products/alpha-anvil` and beta `/products/beta-bell`: the "Back to shop" href is `/products`. `/` stays the storefront home (sections, or the catalog when a store has no sections).
 - **Fonts.** The plan calls for self-hosted woff2 with licence files. None are bundled (no network use and no font licences chosen), so the "font list limited to bundled fonts" is a list of system font stacks.
 - **Section types.** Three exist (hero, product-grid, rich-text). The plan also names collection-list, benefits, newsletter and faq. A new section type needs a model builder in `src/features/theme/sections.ts`; a theme cannot add one by itself.
 - **Images.** Old theme images are not deleted when replaced or removed, because a draft copied from the live install shares its keys. Uploads are checked by declared type and size only (the same as the media library), with no optimisation. The favicon is not editable.
-- **Tailwind packages.** `scripts/theme-assets.mjs` imports `@tailwindcss/node` and `@tailwindcss/oxide`, which are dependencies of `@tailwindcss/vite` that happen to be hoisted, not declared in `package.json`.
+- **Tailwind packages.** `@tailwindcss/node` and `@tailwindcss/oxide` are devDependencies at `^4.3.3` (lockfile 4.3.3), the same versions `scripts/theme-assets.mjs` imports. `npm install` on npm 10.9.9 succeeded.
 - **npm.** `npm audit fix` and `npm update vitest` crash inside npm 11.1.0 (`Cannot read properties of null (reading 'edgesOut')` in `#loadPeerSet`). Remaining findings: `sharp` and `miniflare` (need `--force`, a downgrade), `vitest` and `@vitest/mocker` (moderate, blocked by the npm bug).
 - **Old tooling not adapted.** `scripts/check-built-css.mjs`, the deploy scripts and `tools/swap-themes.mjs` assume the old single-theme CSS pipeline. The M1 check tools that call the dev routes (isolation, auth, platform, cpu-bench) can no longer run against a production build; they need `astro dev`. None of these were run.
 - **Leftovers kept on purpose.** `src/styles/global.css` is no longer imported by the app; it is the template each theme's stylesheet is built from, and tests read it. The vitest `#theme` alias stays and now points at `essentials`. `default`, `market` and `studio` remain on disk, unused by the app.
@@ -92,23 +91,25 @@ From the bundle guard on the Phase 2 build (`essentials@1.0.0` and `essentials-f
 ## 6. UNVERIFIED
 
 - Real CPU per request, including the theme read and the preview path. No measurement was taken in M2.
-- The whole admin editor flow, draft preview and publish, as listed in section 5.
-- Publish under load, and SQLite's evaluation order for the guarded `UPDATE` on D1.
-- Behaviour on a deployed Worker: the static assets under `/_themes/` served by the asset layer, `_headers` merging (checked in the build output only), and the bundle size after Phases 3 and 4.
+- Publish under load, and SQLite's evaluation order for the guarded `UPDATE` on D1. One publish per store succeeded; no concurrent writers.
+- Behaviour on a deployed Worker: the static assets under `/_themes/` served by the asset layer, and `_headers` merging (checked in the build output only). The bundle size after phases 3 and 4 is in section 4.
+- Drag-and-drop in a browser, and the add/remove section buttons. Up/Down was posted and saved.
 - Cache behaviour: Workers caching is off in this build, so the purge on publish and the "preview is never cached" guarantee were reasoned about, not observed.
 - Any theme other than `essentials` under the component contract tests.
 
 ## 7. Decisions for Mau
 
-- **Fonts:** bundle licensed woff2 files (and which), or stay on system stacks for v1?
-- **Section library:** build collection-list, benefits, newsletter and faq now, or later? "Bold" (from `market`) is also deferred.
-- **`/` for stores with sections:** point the "Shop" and "back to shop" links at `/products`? A small change in `catalogPath()`, left alone here.
-- **Menus and drafts:** keep menus outside draft and publish (current), or version them with the theme?
-- **Who may preview:** owner and platform only (current), or staff too?
-- **Tailwind packages:** add `@tailwindcss/node` and `@tailwindcss/oxide` as explicit devDependencies (needs a working `npm install`, so first a newer npm or a workaround).
-- **Legacy themes:** delete `default`, `market` and `studio` now that the app does not use them, or keep them as contract-test subjects?
-- **Verification with real traffic:** a throwaway deploy for CPU and publish-under-load needs a Cloudflare login and account; not done.
-- **Draft policy:** the cap of 5 drafts and "old live becomes a draft" as the rollback mechanism.
+Each item stays at the behaviour that is in the tree. None of these was expanded in the finish pass. The shop-link change and the Tailwind declarations were required by that pass; the questions under them are otherwise unchanged.
+
+1. **Fonts.** System stacks only. default kept, awaiting Mau.
+2. **Section library.** hero, product-grid, rich-text only. default kept, awaiting Mau.
+3. **`/` and shop links.** Shop / catalog / "back to shop" links go to `/products` (`catalogPath`). `/` is still the home. Further questions (sitemap duplicates when `/` is also the catalog, menu versioning) were not taken further. default kept, awaiting Mau.
+4. **Menus and drafts.** Menus stay outside draft and publish. default kept, awaiting Mau.
+5. **Who may preview.** Owner and platform only. Staff get 403 (checked). default kept, awaiting Mau.
+6. **Tailwind packages.** `@tailwindcss/node` and `@tailwindcss/oxide` are declared devDependencies. No other Tailwind change. default kept, awaiting Mau.
+7. **Legacy themes.** `default`, `market` and `studio` stay on disk. default kept, awaiting Mau.
+8. **Verification with real traffic.** No deploy, no Cloudflare login. default kept, awaiting Mau.
+9. **Draft policy.** Cap of 5 drafts, and the previous live install becomes a draft (rollback). default kept, awaiting Mau.
 
 ## 8. Process notes
 

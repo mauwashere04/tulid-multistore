@@ -9,16 +9,16 @@ const data = {
 };
 
 describe('sitemapLocs', () => {
-  it('lists the catalog at / when the home page is the catalog', () => {
+  it('lists the home page and the catalog at /products', () => {
     const locs = sitemapLocs(origin, null, data);
     expect(locs[0]).toBe(`${origin}/`);
-    expect(locs).not.toContain(`${origin}/products`);
+    expect(locs[1]).toBe(`${origin}/products`);
   });
 
   // With `/` taken over, it renders the chosen target and canonicals to it — so
   // listing `/` would be a non-canonical duplicate of a URL already in the
-  // sitemap, and the real catalog would be absent altogether.
-  it('lists the catalog at /products once the home page is overridden', () => {
+  // sitemap. The catalog stays at /products.
+  it('omits / once the home page is overridden and still lists /products', () => {
     const locs = sitemapLocs(origin, 'page:3', data);
     expect(locs[0]).toBe(`${origin}/products`);
     expect(locs).not.toContain(`${origin}/`);
@@ -29,7 +29,7 @@ describe('sitemapLocs', () => {
     expect(locs).toContain(`${origin}/categories/hats`);
     expect(locs).toContain(`${origin}/products/beanie`);
     expect(locs).toContain(`${origin}/pages/about`);
-    expect(locs).toHaveLength(4);
+    expect(locs).toHaveLength(5);
   });
 
   it('never emits a duplicate URL', () => {

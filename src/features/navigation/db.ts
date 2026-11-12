@@ -149,9 +149,8 @@ LEFT JOIN categories c  ON mi.target_type = 'category' AND c.id  = mi.target_id
 ORDER BY mi.location, mi.position, mi.id`;
 
 /**
- * Where an item points. Resolved in code, not SQL, because 'catalog' depends on
- * a store setting: the catalog lives at `/` normally and at `/products` once the
- * home page has been pointed elsewhere.
+ * Where an item points. Resolved in code, not SQL. 'catalog' is always the
+ * product list at `/products` (see catalogPath); 'home' stays `/`.
  */
 export function resolveMenuHref(
   targetType: MenuTargetType,
