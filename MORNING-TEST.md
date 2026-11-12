@@ -221,3 +221,6 @@ git --no-pager log -8 --oneline
 7. The Payments, Orders, and Products section links use the current page, not a selected tab on a link.
 8. At 390, header and admin controls are at least 44px. Admin → Supplier export has Show preview.
 9. With cash on delivery off, a crafted cart post of `method=cod` must come back to the cart with an error. It must not continue as PayPal.
+10. At 390, `/admin/orders` does not scroll sideways. Each payment filter is on its own row. `/admin/orders/supplier` Show preview reveals the table. The column header inputs are full width and at least 44px. Dashboard View all is at least 44px.
+11. The announcement and the three promise lines are theme settings (Theme → Brand). Defaults are neutral: "Shop the full list", and Shop / Yours / Secure. The mock's copy is only a suggestion if you want it: announcement "Free shipping on orders over ₱3,750"; promises "30-day / returns on unused items", "2–4 days / delivery within the country", "Secure / card checkout". Do not ship that copy unless you choose it. The footer legal row links Privacy and Terms only when the store has those published pages.
+12. Theme → Brand shows a contrast line under each colour, four font-pair cards, and Sharp / Soft / Round.
