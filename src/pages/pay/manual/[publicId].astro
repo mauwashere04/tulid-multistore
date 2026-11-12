@@ -1,0 +1,70 @@
+---
+export const prerender = false;
+import Layout from '../../../layouts/Layout.astro';
+import { tenantDb } from '../../../features/tenant/context';
+import { getPendingByPublicId } from '../../../features/payments/lightning/pending';
+import { formatPrice } from '../../../config';
+import { getStorage } from '../../../features/storage';
+import { mediaKeyFor, validateUpload } from '../../../features/media/upload';
+
+const publicId = Astro.params.publicId ?? '';
+const pending = await getPendingByPublicId(tenantDb(), publicId);
+if (!pending || (pending.backend !== 'gcash' && pending.backend !== 'bank')) {
+  return new Response('Not found', { status: 404 });
+}
+
+let error = '';
+let notice = '';
+if (Astro.request.method === 'POST' && pending.status !== 'settled') {
+  const form = await Astro.request.formData();
+  const file = form.get('receipt');
+  if (!(file instanceof File) || file.size === 0) {
+    error = 'Choose a receipt image.';
+  } else {
+    const problem = validateUpload(file);
+    if (problem) error = problem;
+    else {
+      const key = mediaKeyFor(file, 'receipts');
+      await getStorage().put(key, await file.arrayBuffer(), file.type);
+      await tenantDb()
+        .prepare(
+          `UPDATE pending_payments SET receipt_key = ?1
+           WHERE public_id = ?2 AND status = 'pending' AND backend IN ('gcash', 'bank')`,
+        )
+        .bind(key, publicId)
+        .run();
+      notice = 'Receipt received. The store will review it before the order is marked paid.';
+    }
+  }
+}
+const instructions =
+  pending.backend === 'gcash'
+    ? 'Test GCash wallet 0900 000 0000. Use the reference below. This is not a real wallet.'
+    : 'FAKE BANK, account 0000000000, name Test Store. This is not a real account.';
+---
+
+<Layout title="Manual transfer">
+  <div class="mx-auto max-w-md py-10">
+    <p class="mb-2 text-xs uppercase tracking-widest text-gray-500">Test mode · no money moves</p>
+    <h1 class="mb-4 font-serif text-3xl tracking-tight">{pending.backend === 'gcash' ? 'GCash' : 'Bank transfer'}</h1>
+    <p class="mb-2 text-sm">{instructions}</p>
+    <p class="mb-6 text-sm text-gray-600">
+      Amount {formatPrice(pending.amount_total_cents, pending.currency)}. Reference <code>{publicId}</code>.
+    </p>
+    {error && <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+    {notice && <p class="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p>}
+    {
+      pending.status === 'settled' ? (
+        <a href={`/order/${publicId}`} class="text-accent underline">View the order</a>
+      ) : (
+        <form method="POST" enctype="multipart/form-data" class="space-y-3">
+          <label class="block text-sm">
+            <span class="mb-1 block font-medium">Receipt image</span>
+            <input type="file" name="receipt" accept="image/png,image/jpeg,image/webp,image/gif" required />
+          </label>
+          <button type="submit" class="rounded-md bg-brand px-4 py-2.5 font-medium text-white">Upload receipt</button>
+        </form>
+      )
+    }
+  </div>
+</Layout>

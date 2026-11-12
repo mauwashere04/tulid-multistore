@@ -52,6 +52,9 @@ export type SettingKey =
   | 'turnstile_enabled' // '1' = bot challenge on (admin login + customer sign-in); absent = off
   | 'turnstile_site_key' // Turnstile public sitekey
   | 'payment_provider' // 'stripe' | 'lightning' | 'opennode' | 'demo'; absent = stripe
+  | 'enabled_payment_rails' // CSV of test-mode rails this store has switched on
+  | 'payment_test_mode' // '1' = PayPal / manual / PayMongo / Xendit run in test mode
+  | 'test_payment_secret' // HMAC key for mocked webhooks. Not copied into StoreSettings.
   | 'lightning_backend' // 'phoenixd' | 'lnbits'; absent = phoenixd
   | 'lnbits_url' // LNbits node URL (the invoice/read key is in the vault)
   | 'phoenixd_url' // phoenixd node URL (the password is in the vault)
@@ -136,6 +139,10 @@ export interface StoreSettings {
   phoenixdUrl: string | null;
   /** OpenNode API base override (testnet), or null for the live default. */
   opennodeApiUrl: string | null;
+  /** Test-mode rails this store has enabled (paypal, gcash, bank, paymongo, xendit). */
+  enabledPaymentRails: string[];
+  /** Test-mode payments are allowed. Off unless the store turns it on. */
+  paymentTestMode: boolean;
 }
 
 /** One setting value, or null if unset. */
@@ -235,6 +242,11 @@ export function parseStoreSettings(
     lnbitsUrl: map.get('lnbits_url') ?? null,
     phoenixdUrl: map.get('phoenixd_url') ?? null,
     opennodeApiUrl: map.get('opennode_api_url') ?? null,
+    enabledPaymentRails: (map.get('enabled_payment_rails') ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+    paymentTestMode: map.get('payment_test_mode') === '1',
   };
 }
 

@@ -1,0 +1,70 @@
+---
+export const prerender = false;
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { tenantDb } from '../../features/tenant/context';
+import { formatPrice } from '../../config';
+
+const error = Astro.url.searchParams.get('error');
+const notice = Astro.url.searchParams.get('notice');
+const { results } = await tenantDb()
+  .prepare(
+    `SELECT public_id, backend, amount_total_cents, currency, email, status, receipt_key, created_at
+     FROM pending_payments
+     WHERE backend IN ('gcash', 'bank')
+     ORDER BY created_at DESC
+     LIMIT 50`,
+  )
+  .all<{
+    public_id: string;
+    backend: string;
+    amount_total_cents: number;
+    currency: string;
+    email: string | null;
+    status: string;
+    receipt_key: string | null;
+    created_at: string;
+  }>();
+const rows = results ?? [];
+---
+
+<AdminLayout title="Payments" active="payments">
+  <h1 class="mb-6 font-serif text-3xl tracking-tight">Manual payments</h1>
+  <p class="mb-6 max-w-2xl text-sm text-gray-600">
+    GCash and bank transfers stay unpaid until you approve a receipt. Approving twice does not create a second order.
+  </p>
+  {error === 'receipt' && <p class="mb-4 text-sm text-red-700">That transfer has no receipt yet.</p>}
+  {error === 'missing' && <p class="mb-4 text-sm text-red-700">That transfer was not found.</p>}
+  {notice === 'already' && <p class="mb-4 text-sm text-green-800">That transfer was already paid.</p>}
+  <table class="w-full text-left text-sm">
+    <thead>
+      <tr class="border-b text-xs uppercase tracking-widest text-gray-400">
+        <th class="py-2 pr-3">Rail</th>
+        <th class="py-2 pr-3">Amount</th>
+        <th class="py-2 pr-3">Receipt</th>
+        <th class="py-2 pr-3">Status</th>
+        <th class="py-2"></th>
+      </tr>
+    </thead>
+    <tbody>
+      {rows.map((row) => (
+        <tr class="border-b">
+          <td class="py-2 pr-3">{row.backend}</td>
+          <td class="py-2 pr-3">{formatPrice(row.amount_total_cents, row.currency)}</td>
+          <td class="py-2 pr-3">{row.receipt_key ? 'Uploaded' : 'Waiting'}</td>
+          <td class="py-2 pr-3">{row.status}</td>
+          <td class="py-2 text-right">
+            {row.status !== 'settled' && row.receipt_key && (
+              <form method="POST" action="/api/admin/payments">
+                <input type="hidden" name="public_id" value={row.public_id} />
+                <button type="submit" class="text-xs uppercase tracking-widest text-accent">Approve</button>
+              </form>
+            )}
+          </td>
+        </tr>
+      ))}
+      {rows.length === 0 && (
+        <tr><td colspan="5" class="py-6 text-gray-400">No manual transfers.</td></tr>
+      )}
+    </tbody>
+  </table>
+</AdminLayout>

@@ -9,6 +9,9 @@ import { getLightningBackend } from './lightning';
 import { createOpenNodeProvider } from './opennode';
 import { createDemoProvider } from './demo';
 import { getSecret, vaultReady } from '../secrets/store';
+import { getSetting } from '../settings/db';
+import { createTestRailProvider } from './testRailProvider';
+import { isTestPaymentRail, TEST_PAYMENT_RAILS } from './testRails';
 
 export type { PaymentProvider } from './provider';
 export {
@@ -20,14 +23,14 @@ export { DEMO_CHECKOUT_TTL_SECONDS } from './demo';
 
 // 'demo' is a first-class method — a simulated checkout (records a real, demo-tagged order). Upstream always offers
 // it; here it needs ENABLE_DEMO_RAIL=1 (see demoRailEnabled). The real rails work only when configured.
-export type PaymentMethod = 'stripe' | 'lightning' | 'opennode' | 'demo';
+export type PaymentMethod = 'stripe' | 'lightning' | 'opennode' | 'demo' | 'paypal' | 'gcash' | 'bank' | 'paymongo' | 'xendit';
 const ALL_METHODS: PaymentMethod[] = ['stripe', 'lightning', 'opennode'];
 // The buttons always presented at checkout. Each real rail works if configured,
 // else its button leads to setup instructions; demo always works.
 const OFFERED: PaymentMethod[] = ['stripe', 'lightning', 'demo'];
 
 export function isPaymentMethod(value: string): value is PaymentMethod {
-  return value === 'stripe' || value === 'lightning' || value === 'opennode' || value === 'demo';
+  return value === 'stripe' || value === 'lightning' || value === 'opennode' || value === 'demo' || isTestPaymentRail(value);
 }
 
 /**
@@ -54,6 +57,8 @@ export function isMethodAvailable(
         : !!settings.phoenixdUrl && has('phoenixd_password');
     case 'demo':
       return demoRailEnabled();
+    default:
+      return isTestPaymentRail(method) && settings.paymentTestMode && settings.enabledPaymentRails.includes(method);
   }
 }
 
@@ -100,8 +105,12 @@ export function enabledMethods(
     .filter((m): m is Exclude<PaymentMethod, 'demo'> => m !== 'demo')
     .filter((m) => isMethodAvailable(m, settings, vault))
     .filter((m) => !off.has(m));
-  if (off.has('demo') || !demoRailEnabled()) return real;
-  return def === 'demo' ? ['demo', ...real] : [...real, 'demo'];
+  const testRails = TEST_PAYMENT_RAILS.filter(
+    (m) => isMethodAvailable(m, settings, vault) && !off.has(m),
+  );
+  const withTest = [...real, ...testRails];
+  if (off.has('demo') || !demoRailEnabled()) return withTest;
+  return def === 'demo' ? ['demo', ...withTest] : [...withTest, 'demo'];
 }
 
 /**
@@ -119,7 +128,8 @@ export function offeredMethods(
   const extra = ALL_METHODS.filter(
     (m) => !OFFERED.includes(m) && isMethodAvailable(m, settings, vault),
   );
-  return (['stripe', 'lightning', ...extra, 'demo'] as PaymentMethod[])
+  const testRails = TEST_PAYMENT_RAILS.filter((m) => isMethodAvailable(m, settings, vault) && !off.has(m));
+  return (['stripe', 'lightning', ...extra, ...testRails, 'demo'] as PaymentMethod[])
     .filter((m) => !off.has(m))
     .filter((m) => m !== 'demo' || demoRailEnabled());
 }
@@ -139,6 +149,18 @@ export async function getPaymentProvider(method?: PaymentMethod): Promise<Paymen
     return createDemoProvider(tenantDb());
   }
   switch (m) {
+    case 'paypal':
+    case 'gcash':
+    case 'bank':
+    case 'paymongo':
+    case 'xendit': {
+      if (!settings.paymentTestMode || !settings.enabledPaymentRails.includes(m)) {
+        throw new Error(`${m} is not enabled for this store.`);
+      }
+      const secret = await getSetting(tenantDb(), 'test_payment_secret');
+      if (!secret) throw new Error('Test payment secret is not set.');
+      return createTestRailProvider(tenantDb(), m, secret);
+    }
     case 'lightning':
       // Self-hosted Lightning (phoenixd / LNbits) behind a self-rendered pay page.
       return createLightningProvider(tenantDb(), await getLightningBackend());

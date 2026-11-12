@@ -38,6 +38,12 @@ INSERT INTO settings (key, value) VALUES ('setup_complete', '1')
   ON CONFLICT(key) DO UPDATE SET value = excluded.value;
 INSERT INTO settings (key, value) VALUES ('email_notify_to', 'owner@delta.test')
   ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+INSERT INTO settings (key, value) VALUES ('payment_test_mode', '1')
+  ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+INSERT INTO settings (key, value) VALUES ('enabled_payment_rails', 'paypal,gcash,bank,paymongo,xendit')
+  ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+INSERT INTO settings (key, value) VALUES ('test_payment_secret', 'delta-test-secret')
+  ON CONFLICT(key) DO UPDATE SET value = excluded.value;
 
 UPDATE products SET public_id = 'prod_' || lower(substr(hex(randomblob(10)),1,10)) WHERE public_id IS NULL;
 UPDATE categories SET public_id = 'cat_' || lower(substr(hex(randomblob(10)),1,10)) WHERE public_id IS NULL;
