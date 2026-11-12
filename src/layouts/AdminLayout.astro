@@ -22,6 +22,7 @@ type Section =
   | 'shipping'
   | 'stock'
   | 'users'
+  | 'theme'
   | 'settings';
 
 interface Props {
@@ -56,6 +57,7 @@ const allNav: { key: Section; label: string; href: string }[] = [
   { key: 'categories', label: 'Categories', href: '/admin/categories' },
   { key: 'pages', label: 'Pages', href: '/admin/pages' },
   { key: 'navigation', label: 'Navigation', href: '/admin/navigation' },
+  { key: 'theme', label: 'Theme', href: '/admin/theme' },
   { key: 'shipping', label: 'Shipping', href: '/admin/shipping' },
   { key: 'media', label: 'Media', href: '/admin/media' },
   { key: 'users', label: 'Users', href: '/admin/users' },

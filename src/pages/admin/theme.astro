@@ -1,0 +1,285 @@
+---
+export const prerender = false;
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import ThemeField from '../../components/ThemeField.astro';
+import { formatDate, getConfig } from '../../config';
+import { tenantDb } from '../../features/tenant/context';
+import { listCategories } from '../../features/categories/db';
+import { listInstalls } from '../../features/theme/db';
+import { displayValue, sectionFieldName, settingName } from '../../features/theme/editor';
+import { MAX_SECTIONS } from '../../features/theme/installs';
+import { THEMES } from '../../themes/registry';
+import { getTheme } from '../../themes/resolve';
+
+// Admin → Theme (tulid M2). Owner and platform only (the gate enforces the `theme` capability). The form is generated
+// from the selected theme's manifest: the theme-wide settings (colours, fonts, corner radius, logo) and, per section,
+// that section's own fields. Only a DRAFT is edited; customers keep seeing the live install until it is published.
+const db = tenantDb();
+const installs = await listInstalls(db);
+const live = installs.find((install) => install.role === 'live');
+const drafts = installs.filter((install) => install.role === 'draft');
+const wanted = Astro.url.searchParams.get('install');
+const selected = installs.find((install) => install.id === wanted) ?? drafts[0] ?? live ?? null;
+const editing = selected?.role === 'draft' ? selected : null;
+const entry = editing ? getTheme(editing.themeId) : null;
+const manifest = entry?.manifest ?? null;
+const categories = (await listCategories(db)).map((category) => ({ slug: category.slug, name: category.name }));
+const imageBase = getConfig().images.baseUrl;
+const themeChoices = Object.values(THEMES).map((theme) => ({ id: theme.id, name: theme.manifest.name }));
+const notice = Astro.url.searchParams.get('notice');
+const error = Astro.url.searchParams.get('error');
+const saved = Astro.url.searchParams.has('saved');
+// The timestamp makes every preview link unique, so a cached copy of the same URL can never stand in for it.
+const previewHref = (id: string) => `/?preview_install=${encodeURIComponent(id)}&t=${Date.now()}`;
+const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
+---
+
+<AdminLayout title="Theme" active="theme">
+  <div class="mb-8 flex flex-wrap items-center justify-between gap-3">
+    <h1 class="font-serif text-3xl tracking-tight">Theme</h1>
+    <form method="POST" action="/api/admin/theme">
+      <input type="hidden" name="_action" value="create_draft" />
+      <button type="submit" class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">
+        New draft from {live ? 'live theme' : 'defaults'}
+      </button>
+    </form>
+  </div>
+
+  {notice && <p class="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p>}
+  {saved && !notice && <p class="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">Draft saved.</p>}
+  {error && <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+
+  <p class="mb-6 max-w-2xl text-sm text-gray-600">
+    Customers see the <strong>live</strong> theme. Changes are made on a <strong>draft</strong>: preview it on your own
+    store address, then publish it. Publishing switches over in one step, and the previous live theme stays as a draft
+    so you can publish it again to go back.
+  </p>
+
+  <div class="mb-10 sm:overflow-x-auto">
+    <table class="admin-table w-full text-left text-sm sm:min-w-[40rem]">
+      <thead>
+        <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
+          <th class="py-3 pr-4 font-normal">Name</th>
+          <th class="py-3 pr-4 font-normal">Theme</th>
+          <th class="py-3 pr-4 font-normal">Status</th>
+          <th class="py-3 pr-4 font-normal">Updated</th>
+          <th class="py-3 text-right font-normal">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          installs.map((install) => (
+            <tr class="border-b border-line">
+              <td class="py-3 pr-4 font-medium">{install.name}</td>
+              <td data-label="Theme" class="py-3 pr-4">{themeName(install.themeId)} {install.themeVersion}</td>
+              <td data-label="Status" class="py-3 pr-4">{install.role === 'live' ? 'Live' : 'Draft'}</td>
+              <td data-label="Updated" class="py-3 pr-4">{formatDate(install.updatedAt)}</td>
+              <td data-label="" class="py-3 text-right">
+                <div class="flex flex-wrap justify-end gap-4 text-xs uppercase tracking-widest">
+                  {install.role === 'draft' && (
+                    <>
+                      <a href={`/admin/theme?install=${install.id}`} class="text-accent hover:underline">Edit</a>
+                      <a href={previewHref(install.id)} target="_blank" rel="noopener" class="text-accent hover:underline">Preview</a>
+                      <form method="POST" action="/api/admin/theme">
+                        <input type="hidden" name="_action" value="delete_draft" />
+                        <input type="hidden" name="install" value={install.id} />
+                        <button type="submit" data-confirm="Delete this draft?" class="text-red-600 hover:underline">Delete</button>
+                      </form>
+                    </>
+                  )}
+                  {install.role === 'live' && <a href="/" target="_blank" rel="noopener" class="text-accent hover:underline">View store</a>}
+                </div>
+              </td>
+            </tr>
+          ))
+        }
+        {installs.length === 0 && (
+          <tr><td colspan="5" class="py-8 text-center text-gray-400">No theme install yet. This store shows its default theme. Create a draft to customise it.</td></tr>
+        )}
+      </tbody>
+    </table>
+  </div>
+
+  {
+    selected && !editing && (
+      <p class="mb-6 rounded-md border border-line bg-white/60 px-4 py-3 text-sm text-gray-600">
+        <strong>{selected.name}</strong> is live and cannot be edited directly. Use “New draft from live theme” to
+        change it.
+      </p>
+    )
+  }
+
+  {
+    editing && entry && manifest && (
+      <form method="POST" action="/api/admin/theme" enctype="multipart/form-data" class="space-y-10" data-theme-form>
+        <input type="hidden" name="_action" value="save" />
+        <input type="hidden" name="install" value={editing.id} />
+        {/* Pressing Enter in a text field submits with the FIRST submit button. Make that a plain save, not the
+            Up/Down/Remove of the first section. */}
+        <button type="submit" name="_op" value="save" tabindex="-1" aria-hidden="true" class="sr-only">Save</button>
+
+        <fieldset class="space-y-4">
+          <legend class="mb-3 text-sm font-semibold uppercase tracking-widest text-gray-500">Draft</legend>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">
+              <span>Name</span>
+              <input type="text" name="name" value={editing.name} maxlength="60" class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal" />
+            </label>
+            <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">
+              <span>Theme</span>
+              <select name="theme_id" class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal">
+                {themeChoices.map((choice) => (
+                  <option value={choice.id} selected={choice.id === entry.id}>{choice.name}</option>
+                ))}
+              </select>
+              <span class="normal-case tracking-normal text-gray-500">Changing the theme takes effect after you save; settings with the same name carry over.</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="space-y-4">
+          <legend class="mb-3 text-sm font-semibold uppercase tracking-widest text-gray-500">Look</legend>
+          <div class="grid gap-4 sm:grid-cols-2">
+            {manifest.settings_schema.map((field) => (
+              <ThemeField
+                field={field}
+                name={settingName(field.id)}
+                value={displayValue(field, editing.settings[field.id], manifest)}
+                manifest={manifest}
+                categories={categories}
+                imageBase={imageBase}
+              />
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset class="space-y-4">
+          <legend class="mb-3 text-sm font-semibold uppercase tracking-widest text-gray-500">Home page sections</legend>
+          <p class="text-sm text-gray-600">
+            Drag a section by its handle, or use Up and Down. With no sections, the home page shows the product catalog.
+          </p>
+          <ol class="space-y-3" data-sections>
+            {
+              editing.sections.map((section, index) => {
+                const def = manifest.sections[section.type];
+                if (!def) return null;
+                return (
+                  <li class="rounded-md border border-line bg-white p-4" data-section-item>
+                    <input type="hidden" name="order" value={section.id} />
+                    <input type="hidden" name={`type_${section.id}`} value={section.type} />
+                    <div class="mb-3 flex items-center justify-between gap-3">
+                      <span class="flex items-center gap-3">
+                        <button type="button" data-drag-handle aria-label={`Drag ${def.label}`} class="cursor-grab select-none px-1 text-lg leading-none text-gray-400">&#8942;&#8942;</button>
+                        <strong class="text-sm">{def.label}</strong>
+                      </span>
+                      <span class="flex gap-4 text-xs uppercase tracking-widest">
+                        <button type="submit" name="_op" value={`up:${section.id}`} disabled={index === 0} class="text-accent hover:underline disabled:text-gray-300 disabled:no-underline">Up</button>
+                        <button type="submit" name="_op" value={`down:${section.id}`} disabled={index === editing.sections.length - 1} class="text-accent hover:underline disabled:text-gray-300 disabled:no-underline">Down</button>
+                        <button type="submit" name="_op" value={`remove:${section.id}`} class="text-red-600 hover:underline">Remove</button>
+                      </span>
+                    </div>
+                    <div class="grid gap-4 sm:grid-cols-2">
+                      {def.schema.map((field) => (
+                        <ThemeField
+                          field={field}
+                          name={sectionFieldName(section.id, field.id)}
+                          value={displayValue(field, section.settings[field.id], manifest)}
+                          manifest={manifest}
+                          categories={categories}
+                          imageBase={imageBase}
+                        />
+                      ))}
+                    </div>
+                  </li>
+                );
+              })
+            }
+          </ol>
+          {editing.sections.length === 0 && <p class="text-sm text-gray-400">No sections yet.</p>}
+          {
+            editing.sections.length < MAX_SECTIONS && (
+              <div class="flex flex-wrap items-end gap-3">
+                <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">
+                  <span>Add a section</span>
+                  <select name="add_type" class="rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal">
+                    {Object.entries(manifest.sections).map(([type, def]) => (
+                      <option value={type}>{def.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <button type="submit" name="_op" value="add" class="rounded-md border border-gray-300 px-4 py-2 text-xs font-medium uppercase tracking-wider hover:border-brand">
+                  Add
+                </button>
+              </div>
+            )
+          }
+        </fieldset>
+
+        <fieldset class="space-y-2">
+          <legend class="mb-3 text-sm font-semibold uppercase tracking-widest text-gray-500">Menus</legend>
+          <p class="text-sm text-gray-600">
+            The header and footer menus are edited in <a href="/admin/navigation" class="text-accent hover:underline">Navigation</a>.
+            They are shared by every theme and apply as soon as you save them there, not when you publish.
+          </p>
+        </fieldset>
+
+        <div class="flex flex-wrap items-center gap-3 border-t border-line pt-6">
+          <button type="submit" name="_op" value="save" class="rounded-md border border-gray-300 px-5 py-2 text-xs font-medium uppercase tracking-wider hover:border-brand">
+            Save draft
+          </button>
+          <a href={previewHref(editing.id)} target="_blank" rel="noopener" class="rounded-md border border-gray-300 px-5 py-2 text-xs font-medium uppercase tracking-wider hover:border-brand">
+            Preview
+          </a>
+          <button type="submit" name="_op" value="publish" data-confirm="Publish this draft? Customers will see it immediately." class="rounded-md bg-brand px-5 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">
+            Save and publish
+          </button>
+        </div>
+      </form>
+    )
+  }
+
+  <script>
+    // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
+    // Drag-and-drop ordering. The order that is saved is the DOM order of the hidden `order` inputs inside each
+    // section, so moving the element is all that is needed. Up/Down buttons work without JavaScript.
+    const list = document.querySelector('[data-sections]');
+    if (list) {
+      let dragged = null;
+      for (const handle of list.querySelectorAll('[data-drag-handle]')) {
+        const item = handle.closest('li');
+        // Only draggable while the handle is held, so text inside the fields can still be selected.
+        handle.addEventListener('mousedown', () => {
+          item.draggable = true;
+        });
+      }
+      list.addEventListener('dragstart', (event) => {
+        const item = event.target.closest?.('li[data-section-item]');
+        if (!item) return;
+        dragged = item;
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', '');
+        item.classList.add('opacity-50');
+      });
+      list.addEventListener('dragover', (event) => {
+        if (!dragged) return;
+        event.preventDefault();
+        const over = event.target.closest?.('li[data-section-item]');
+        if (!over || over === dragged) return;
+        const box = over.getBoundingClientRect();
+        const after = event.clientY > box.top + box.height / 2;
+        over.parentNode.insertBefore(dragged, after ? over.nextSibling : over);
+      });
+      list.addEventListener('dragend', () => {
+        if (!dragged) return;
+        dragged.classList.remove('opacity-50');
+        dragged.draggable = false;
+        dragged = null;
+      });
+    }
+    for (const el of document.querySelectorAll('[data-confirm]')) {
+      el.addEventListener('click', (event) => {
+        if (!confirm(el.getAttribute('data-confirm'))) event.preventDefault();
+      });
+    }
+  </script>
+</AdminLayout>

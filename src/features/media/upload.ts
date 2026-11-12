@@ -50,10 +50,10 @@ export function validateUpload(file: File): string | null {
  * redaction rule again, and objects already written keep their old keys, so the
  * fix is never retroactive.
  */
-export function mediaKeyFor(file: File): string {
+export function mediaKeyFor(file: File, prefix = 'media'): string {
   const ext = ALLOWED.get(file.type) ?? 'bin';
   const id = crypto.getRandomValues(new Uint8Array(10));
-  return `media/${[...id].map((b) => b.toString(16).padStart(2, '0')).join('')}.${ext}`;
+  return `${prefix}/${[...id].map((b) => b.toString(16).padStart(2, '0')).join('')}.${ext}`;
 }
 
 /**

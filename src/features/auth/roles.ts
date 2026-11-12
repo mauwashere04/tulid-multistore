@@ -20,6 +20,7 @@ export type Capability =
   | 'settings'
   | 'users'
   | 'setup'
+  | 'theme'
   | 'owner-admin';
 
 const ALL: readonly Role[] = ['platform', 'owner', 'staff'];
@@ -37,6 +38,8 @@ const GRANTS: Record<Capability, readonly Role[]> = {
   settings: OWNER_UP,
   users: OWNER_UP,
   setup: OWNER_UP,
+  // Editing the storefront's look and publishing it (Admin → Theme) and previewing an unpublished draft.
+  theme: OWNER_UP,
   // Anything not listed above defaults here, so a new admin route is never open to staff by accident.
   'owner-admin': OWNER_UP,
 };
@@ -70,6 +73,7 @@ export function capabilityFor(pathname: string): Capability {
   }
   if (under(p, '/admin/settings') || under(p, '/admin/shipping') || under(p, '/api/admin/email')) return 'settings';
   if (under(p, '/admin/setup')) return 'setup';
+  if (under(p, '/admin/theme') || under(p, '/api/admin/theme')) return 'theme';
   if (under(p, '/admin/users') || under(p, '/api/admin/users')) return 'users';
   return 'owner-admin';
 }

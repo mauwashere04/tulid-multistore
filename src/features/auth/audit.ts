@@ -34,7 +34,11 @@ export type AuditAction =
   | 'product_updated'
   | 'product_deleted'
   | 'stock_changed'
-  | 'settings_changed';
+  | 'settings_changed'
+  | 'theme_draft_created'
+  | 'theme_draft_saved'
+  | 'theme_draft_deleted'
+  | 'theme_published';
 
 export async function audit(
   actor: Actor | null | undefined,

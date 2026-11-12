@@ -30,6 +30,7 @@ import { runWithTenant, tenantDb } from './features/tenant/context';
 import { PLATFORM_COOKIE, resolveOperator } from './features/platform/platformAuth';
 import { PLATFORM_HOST_DEV_PATHS } from './dev-routes/paths';
 import { THEME_LIVE_SQL, toThemeInstall, type ThemeInstallRow } from './features/theme/installs';
+import { getInstall } from './features/theme/db';
 
 /**
  * Admin auth gate. Protects BOTH the admin UI (`/admin/*`) and the admin API
@@ -122,6 +123,24 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
     }
   }
 
+  // tulid M2: draft preview. ?preview_install=<id> renders that install instead of the live one, but ONLY for a
+  // signed-in admin whose role may edit themes (the same signed, host-only session cookie as the rest of the admin).
+  // For everyone else (customers, staff, an expired session) the parameter is ignored, not rejected, so they get the
+  // live install and the response gives nothing away. A preview response is private and uncacheable (see route()).
+  if (isDocument && !path.startsWith('/admin')) {
+    const previewId = context.url.searchParams.get('preview_install');
+    if (previewId && /^[A-Za-z0-9_-]{1,40}$/.test(previewId)) {
+      const previewer = await resolveAdmin(context.cookies.get(SESSION_COOKIE)?.value);
+      if (previewer && can(previewer.role, 'theme')) {
+        const draft = await getInstall(tenantDb(), previewId).catch(() => null);
+        if (draft) {
+          context.locals.theme = draft;
+          context.locals.themePreview = true;
+        }
+      }
+    }
+  }
+
   // First-run funnel: until the setup wizard is finished, send the STOREFRONT to it
   // too — the admin already redirects /admin → /admin/setup the same way. Skips
   // /admin (its own gate), /api, and assets to avoid loops; only fires once settings
@@ -202,6 +221,9 @@ async function route(context: APIContext, next: MiddlewareNext): Promise<Respons
       })
     : await gate(context, next);
 
+  // A draft preview is for one signed-in admin: never shared-cacheable, never tagged for purge, never indexed.
+  if (context.locals.themePreview) return withPreviewHeaders(response);
+
   // Workers Caching heuristically stores headerless responses, so make every
   // response explicit: only allowlisted public successes/301s are shared.
   const cacheControl = responseCacheControl(
@@ -241,6 +263,15 @@ async function route(context: APIContext, next: MiddlewareNext): Promise<Respons
   }
 
   return response;
+}
+
+/** Make a draft-preview response private. Rebuilt rather than mutated, since a response's headers can be immutable. */
+function withPreviewHeaders(res: Response): Response {
+  const headers = new Headers(res.headers);
+  headers.set('cache-control', 'private, no-store');
+  headers.set('x-robots-tag', 'noindex, nofollow');
+  headers.delete('cache-tag');
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
 // Response hardening for a store on a real domain. Applied to EVERY response.
