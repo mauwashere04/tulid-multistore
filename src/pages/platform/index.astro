@@ -173,7 +173,8 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
     )
   }
 
-  {actorRole === 'platform' && <div class="sm:overflow-x-auto">}
+  {actorRole === 'platform' && (
+  <div class="sm:overflow-x-auto">
     <table class="admin-table w-full text-left text-sm sm:min-w-[56rem]" id="stores-table">
       <thead>
         <tr class="border-b border-line text-[12px] font-medium text-faint">
@@ -246,7 +247,8 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
         }
       </tbody>
     </table>
-  </div>}
+  </div>
+  )}
 
   <h2 class="mb-3 mt-10 font-semibold text-[13px] font-medium text-ink">Create a store</h2>
   <form method="POST" action="/platform" class="mb-3 grid max-w-3xl gap-3 sm:grid-cols-2" id="create-form">

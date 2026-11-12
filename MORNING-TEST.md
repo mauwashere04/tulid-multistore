@@ -129,3 +129,73 @@ Then http://delta.localhost:8787/products/old-tote should redirect to the fake t
 ```powershell
 Invoke-RestMethod http://delta.localhost:8787/api/dev-mail
 ```
+
+## 6. UI click-through (storepier)
+
+Do this after section 5, on the same dev server. The admin wordmark is storepier. PayMongo stays in test mode. Do not set live keys.
+
+```powershell
+cd C:\path\to\tulid-multistore
+```
+
+```powershell
+git --no-pager log -5 --oneline
+```
+
+Sign in as each store owner. One command per store, then open the printed URL and click Accept invitation.
+
+```powershell
+$r = Invoke-RestMethod -Method Post -Uri http://alpha.localhost:8787/api/dev-auth -ContentType 'application/x-www-form-urlencoded' -Body 'action=invite&email=owner@alpha.test&role=owner'
+```
+
+```powershell
+Start-Process $r.url
+```
+
+```powershell
+$r = Invoke-RestMethod -Method Post -Uri http://beta.localhost:8787/api/dev-auth -ContentType 'application/x-www-form-urlencoded' -Body 'action=invite&email=owner@beta.test&role=owner'
+```
+
+```powershell
+Start-Process $r.url
+```
+
+```powershell
+$r = Invoke-RestMethod -Method Post -Uri http://delta.localhost:8787/api/dev-auth -ContentType 'application/x-www-form-urlencoded' -Body 'action=invite&email=owner@delta.test&role=owner'
+```
+
+```powershell
+Start-Process $r.url
+```
+
+Alpha (http://alpha.localhost:8787):
+
+1. Open `/`. Check the home hero, header, and footer.
+2. Open a product, then the cart.
+3. Admin → Home (`/admin`). Read Needs attention and the setup card.
+4. Admin → Orders. Open one order if the list has one.
+5. Admin → Products. Open Edit on one product.
+6. Admin → Theme. Open a draft with Customize if a draft exists.
+7. Admin → Payments. Stay on Payment methods. Alpha should not offer PayPal, GCash, bank, PayMongo, or Xendit until those switches are on.
+
+Beta (http://beta.localhost:8787):
+
+1. Open `/` and confirm the home is not a copy of alpha.
+2. Repeat Admin → Home, Orders, Products, Theme, and Payments. The sidebar brand is storepier on this host too.
+
+Delta (http://delta.localhost:8787):
+
+1. Open `/` and confirm you see Delta Canvas Tote and not Alpha Anvil.
+2. Open the tote, add it to the cart, and open `/cart`.
+3. On the cart, the payment list is grouped (e-wallets, card, other online payments, transfer, crypto, development). A line at the top says test mode.
+4. Choose PayPal and place the order. On the sandbox page click Complete test payment once. A second click must not create a second order.
+5. Choose GCash transfer, place the order, and on the transfer page upload a small PNG. Then Admin → Payments → Transfers to review → Approve and create order. Approve the same transfer again and read "That transfer was already paid."
+6. Admin → Orders. Open the paid order. Mark as fulfilled, then mark it unfulfilled.
+7. Admin → Orders → Export → Supplier file (CSV). Then open Admin → Supplier export, save a 3-column map, download CSV, and confirm the header row matches. Reset to default.
+8. Admin → Home. The recent orders table should include the order you just paid.
+
+Platform (http://platform.localhost:8787/platform):
+
+1. Sign in with an email that is not in PLATFORM_ADMINS. You get a member session.
+2. The page title is Your stores. You do not see the D1 counter or another store's row.
+3. Create a store. The owner email is your own. The hostname is the slug plus `.storepier.app`.
