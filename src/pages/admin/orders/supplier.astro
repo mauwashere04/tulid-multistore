@@ -54,7 +54,7 @@ const labels: Record<SupplierField, string> = {
       <>
         <section class="card" style="margin-bottom:16px">
           <div class="card-h"><h2>Preview</h2></div>
-          <button type="button" class="btn sm" id="show-preview" style="margin:12px 16px">Show preview</button>
+          <button type="button" class="btn sm" id="show-preview" style="margin:12px 16px" aria-expanded="false">Show preview</button>
           <div class="preview" id="supplier-preview">
             <table class="t">
               <thead>
@@ -124,8 +124,14 @@ const labels: Record<SupplierField, string> = {
     const add = document.getElementById('add-col');
     const rows = document.getElementById('col-rows');
     const tpl = document.getElementById('col-template');
-    document.getElementById('show-preview')?.addEventListener('click', () => {
-      document.getElementById('supplier-preview')?.classList.toggle('is-open');
+    const previewButton = document.getElementById('show-preview');
+    previewButton?.addEventListener('click', () => {
+      const preview = document.getElementById('supplier-preview');
+      const open = preview?.classList.toggle('is-open') ?? false;
+      if (previewButton instanceof HTMLButtonElement) {
+        previewButton.textContent = open ? 'Hide preview' : 'Show preview';
+        previewButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
     });
     add?.addEventListener('click', () => {
       if (!(tpl instanceof HTMLTemplateElement) || !(rows instanceof HTMLElement)) return;
@@ -157,7 +163,8 @@ const labels: Record<SupplierField, string> = {
     .preview.is-open { display:block; }
     .icon-btn { width:44px; height:44px; }
     .col { flex-wrap: wrap; }
-    .col .field { flex: 1 1 100%; width: 100%; }
-    .col .input { min-height: 44px; }
+    .col .field.head, .col .field.data { flex: 1 1 100%; width: 100%; max-width: none; }
+    .col .input { min-height: 44px; width: 100%; }
+    .seg a { min-height: 44px; }
   }
 </style>
