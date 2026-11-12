@@ -320,7 +320,23 @@ const storeUrl = Astro.url.origin + '/';
   .ph h1 { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
   .ph .sub { color: #52525B; margin-top: 2px; }
   .ph .actions { margin-left: auto; display: flex; gap: 8px; }
-  .dash { display: grid; grid-template-columns: 1fr 360px; gap: 24px; align-items: start; }
+  .dash { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; align-items: start; }
+  .dash > .stack,
+  .dash > .stack > *,
+  .dash .card,
+  .dash .card-h,
+  .dash .kpis,
+  .dash .kpis > *,
+  .dash .att,
+  .dash .att li,
+  .dash .att li > div,
+  .dash .ranges,
+  .dash table,
+  .dash .ph {
+    min-width: 0;
+  }
+  .dash .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dash .card { overflow-x: auto; }
   .att { list-style: none; }
   .att li { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 16px; border-bottom: 1px solid #DDDDD8; }
   .att li:last-child { border-bottom: 0; }
