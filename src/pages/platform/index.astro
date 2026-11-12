@@ -15,7 +15,7 @@ import {
   startJump,
 } from '../../features/platform/actions';
 import { D1_FREE_LIMIT } from '../../features/platform/cap';
-import { storeFieldsForActor } from '../../features/platform/memberCreate';
+import { jobsForActor, storeFieldsForActor } from '../../features/platform/memberCreate';
 import { STEPS, type Job } from '../../features/platform/provision';
 
 // The platform dashboard. The middleware has already required an operator session (role platform) on the platform
@@ -36,7 +36,9 @@ if (Astro.request.method === 'POST') {
   const action = String(form.get('action') ?? '');
   const str = (k: string) => String(form.get(k) ?? '').trim();
 
-  if (action === 'create') {
+  if (actorRole === 'member' && action !== 'create') {
+    error = 'That action is not available.';
+  } else if (action === 'create') {
     const sim = Number(str('simulate_d1'));
     const fields = storeFieldsForActor(
       { email: operator, role: actorRole },
@@ -97,7 +99,7 @@ if (Astro.request.method === 'POST') {
 const member = actorRole === 'member';
 const stores = member ? [] : await listStores();
 const d1 = member ? { used: 0, limit: D1_FREE_LIMIT } : await d1Used();
-const jobs = member ? [] : await listJobs();
+const jobs = jobsForActor({ email: operator, role: actorRole }, await listJobs());
 const invites = Object.fromEntries(await Promise.all(stores.map(async (s) => [s.slug, await listStoreInvites(s)] as const)));
 const audit = member ? [] : await recentPlatformAudit(wantsJson ? 100 : 12);
 
@@ -106,8 +108,16 @@ if (wantsJson) {
     operator,
     notice,
     error,
-    d1: { used: d1.used, limit: d1.limit },
-    stores,
+    d1: member ? null : { used: d1.used, limit: d1.limit },
+    stores: member
+      ? jobs.map((item) => ({
+          slug: item.input.slug,
+          name: item.input.storeName,
+          status: item.status,
+          currency: item.input.currency,
+          themeId: item.input.themeId,
+        }))
+      : stores,
     jobs,
     invites,
     audit,
@@ -250,6 +260,21 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
   </div>
   )}
 
+  {member && (
+    <ul class="mb-8 space-y-2 text-sm" id="your-stores">
+      {jobs.length === 0 ? (
+        <li class="text-muted">No stores yet. Create one below and it stays on this account.</li>
+      ) : (
+        jobs.map((item) => (
+          <li class="rounded-md border border-line bg-surface px-3 py-3" data-slug={item.input.slug}>
+            <strong>{item.input.storeName}</strong>
+            <span class="text-muted"> · {item.input.slug} · {item.status}</span>
+          </li>
+        ))
+      )}
+    </ul>
+  )}
+
   <h2 class="mb-3 mt-10 font-semibold text-[13px] font-medium text-ink">Create a store</h2>
   <form method="POST" action="/platform" class="mb-3 grid max-w-3xl gap-3 sm:grid-cols-2" id="create-form">
     <input type="hidden" name="action" value="create" />
@@ -259,15 +284,19 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
     <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">Store name
       <input name="store_name" required maxlength="80" class="rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal" placeholder="Gamma Store" />
     </label>
-    <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">Owner email
-      <input type="email" name="owner_email" required class="rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal" placeholder="owner@example.com" />
-    </label>
+    {!member && (
+      <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">Owner email
+        <input type="email" name="owner_email" required class="rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal" placeholder="owner@example.com" />
+      </label>
+    )}
     <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">Currency
       <input name="currency" required maxlength="3" value="usd" class="rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal" />
     </label>
-    <label class="flex flex-col gap-1 sm:col-span-2 text-[13px] font-medium text-ink">Hostname
-      <input name="hostname" required class="rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal" placeholder="gamma.localhost" />
-    </label>
+    {!member && (
+      <label class="flex flex-col gap-1 sm:col-span-2 text-[13px] font-medium text-ink">Hostname
+        <input name="hostname" required class="rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal" placeholder="gamma.localhost" />
+      </label>
+    )}
     <label class="flex flex-col gap-1 sm:col-span-2 text-[13px] font-medium text-ink">Default theme
       <select name="theme_id" class="rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal">
         <option value="essentials" selected>Essentials</option>
@@ -275,7 +304,7 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
       </select>
     </label>
     {
-      devMode && (
+      devMode && actorRole === 'platform' && (
         <label class="flex flex-col gap-1 sm:col-span-2 text-[13px] font-medium text-ink">
           Dev only: pretend the account already has this many D1 databases (0 = real count)
           <input name="simulate_d1" type="number" min="0" max="25" value="0" class="w-24 rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal" />

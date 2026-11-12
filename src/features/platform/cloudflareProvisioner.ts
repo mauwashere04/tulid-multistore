@@ -181,5 +181,14 @@ export class RealCloudflareProvisioner implements Provisioner {
       }),
       { 'content-type': 'application/json' },
     );
+    await this.call(
+      'POST',
+      this.account(`/d1/database/${db.id}/query`),
+      JSON.stringify({
+        sql: 'INSERT INTO store_owner (email) VALUES (?1) ON CONFLICT(email) DO NOTHING',
+        params: [row.email],
+      }),
+      { 'content-type': 'application/json' },
+    );
   }
 }

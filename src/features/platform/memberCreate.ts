@@ -29,6 +29,13 @@ export function storeFieldsForActor(actor: CreateActor, input: CreateStoreFields
   };
 }
 
+/** Jobs a member is allowed to see: only the ones whose owner email is theirs. */
+export function jobsForActor<T extends { input: { ownerEmail: string } }>(actor: CreateActor, jobs: T[]): T[] {
+  if (actor.role === 'platform') return jobs;
+  const email = actor.email.trim().toLowerCase();
+  return jobs.filter((job) => job.input.ownerEmail.trim().toLowerCase() === email);
+}
+
 /** Members only see stores they own. The registry has no owner column, so a member list starts empty until a job records them. */
 export function memberMaySeeStore(actor: CreateActor, ownerEmail: string | null): boolean {
   if (actor.role === 'platform') return true;
