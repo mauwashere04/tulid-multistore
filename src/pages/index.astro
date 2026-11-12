@@ -4,7 +4,7 @@ import ProductList from '../features/products/ProductList.astro';
 import { resolveHomePath } from '../features/settings/home';
 import { tenantDb } from '../features/tenant/context';
 import { themeFor } from '../themes/resolve';
-import { loadSections } from '../features/theme/sections';
+import { loadSections, safeHref } from '../features/theme/sections';
 import { getConfig } from '../config';
 import { listCategories } from '../features/categories/db';
 import { themeText } from '../features/theme/text';
@@ -47,7 +47,7 @@ const promise = [1, 2, 3].flatMap((n) => {
   return [{
     title,
     detail: themeText(install?.settings, theme.manifest, `promise_${n}_detail`),
-    href: themeText(install?.settings, theme.manifest, `promise_${n}_link`, 200),
+    href: safeHref(themeText(install?.settings, theme.manifest, `promise_${n}_link`, 200)),
   }];
 });
 ---

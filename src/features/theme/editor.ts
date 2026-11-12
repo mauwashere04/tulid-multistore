@@ -1,4 +1,5 @@
 import type { SettingField, ThemeEntry, ThemeManifest } from '../../themes/types';
+import { safeHref } from './sections';
 import {
   MAX_SECTIONS,
   themeImageKey,
@@ -81,8 +82,12 @@ export function coerceField(
       if (raw.trim() === '' || !Number.isFinite(n)) return undefined;
       return Math.min(field.max ?? n, Math.max(field.min ?? n, Math.round(n)));
     }
-    case 'text':
-      return raw.slice(0, MAX_TEXT);
+    case 'text': {
+      const text = raw.slice(0, MAX_TEXT);
+      // Link fields are optional. A filled-in value must be a site path or https URL.
+      if (field.id.endsWith('_link') && text.trim() && !safeHref(text)) return undefined;
+      return text;
+    }
     case 'richtext':
       return raw.slice(0, MAX_RICHTEXT);
     case 'select': {

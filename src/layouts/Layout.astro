@@ -9,6 +9,7 @@ import { getEmailProvider } from '../features/email';
 import { buildShellModel } from '../features/storefront/shell';
 import { listPolicyPages } from '../features/pages/db';
 import { themeText } from '../features/theme/text';
+import { safeHref } from '../features/theme/sections';
 import { themeFor } from '../themes/resolve';
 import { themeImageKey } from '../features/theme/installs';
 import { buildThemeVars } from '../features/theme/vars';
@@ -75,7 +76,7 @@ const announcement = announcementOn
     : (Astro.locals.settings?.announcement ?? '').trim().slice(0, 80) || themeText(undefined, theme.manifest, 'announcement'))
   : '';
 const themeLink = themeText(install?.settings, theme.manifest, 'announcement_link', 200);
-const announcementHref = themeLink || Astro.locals.settings?.announcementHref || '';
+const announcementHref = safeHref(themeLink || Astro.locals.settings?.announcementHref || '');
 const legalPages = await listPolicyPages(tenantDb()).catch(() => []);
 const pageTitle = title ? `${title} — ${storeName}` : storeName;
 const query =

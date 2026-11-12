@@ -11,7 +11,7 @@
     { "id": "color_paper", "type": "color", "label": "Page background", "default": "#ffffff", "cssVar": "--color-paper" },
     { "id": "color_surface", "type": "color", "label": "Panel background", "default": "#f4f3f0", "cssVar": "--color-surface" },
     { "id": "announcement_enabled", "type": "toggle", "label": "Show announcement", "default": true },
-    { "id": "announcement", "type": "text", "label": "Announcement", "default": "Free shipping on orders over ₱3,750" },
+    { "id": "announcement", "type": "text", "label": "Announcement", "default": "Free shipping on larger orders" },
     { "id": "announcement_link", "type": "text", "label": "Announcement link", "default": "" },
     { "id": "promise_1_enabled", "type": "toggle", "label": "Show promise 1", "default": true },
     { "id": "promise_1_title", "type": "text", "label": "Promise 1", "default": "30-day" },

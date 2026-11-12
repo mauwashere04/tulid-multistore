@@ -15,6 +15,7 @@ import {
 import { parsePublicId } from '../../features/ids/publicId';
 import { mediaUrl } from '../../features/media/url';
 import { getConfig, formatPrice } from '../../config';
+import { safeHref } from '../../features/theme/sections';
 import {
   isMethodAvailable,
   isPaymentMethod,
@@ -201,17 +202,12 @@ if (Astro.request.method === 'POST') {
     // treats '' as a delete), so there's no enabled flag to drift out of sync.
     const message = String(form.get('announcement') ?? '').trim().slice(0, 200);
     const href = String(form.get('announcement_href') ?? '').trim();
-    // The href is rendered into an <a>, so only allow a same-site path or an
-    // http(s) URL — never a javascript:/data: scheme, even from an admin.
-    const safeHref =
-      !href ||
-      (href.startsWith('/') && !href.startsWith('//')) ||
-      /^https?:\/\//i.test(href);
-    if (!safeHref) {
-      validationError = 'The announcement link must be a path like /sale or an http(s) URL.';
+    // The href is rendered into an <a>. Only a same-site path or an https URL is kept.
+    if (href && !safeHref(href)) {
+      validationError = 'The announcement link must be a path like /sale or an https URL.';
     } else {
       await setSetting(tenantDb(), 'announcement', message);
-      await setSetting(tenantDb(), 'announcement_href', message ? href : '');
+      await setSetting(tenantDb(), 'announcement_href', message ? safeHref(href) : '');
     }
   } else if (action === 'set_image_delivery') {
     const delivery = String(form.get('image_delivery') ?? '');
