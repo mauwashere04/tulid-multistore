@@ -28,12 +28,18 @@ export interface StepRecord {
   error?: string;
 }
 
+/** Package theme installed on a new store until the owner publishes another. */
+export const DEFAULT_THEME_ID = 'essentials';
+const THEME_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 export interface StoreInput {
   slug: string;
   storeName: string;
   ownerEmail: string;
   currency: string;
   hostname: string;
+  /** Package theme id. Absent means essentials. */
+  themeId?: string;
   /** Normally derived from the hostname. */
   canonicalOrigin?: string;
   /** Reuse an existing tulid-<slug> database instead of failing (recovery from a crash between create and record). */
@@ -96,7 +102,13 @@ export function validateStoreInput(input: StoreInput, taken?: EngineDeps['taken'
   }
   if (input.hostname !== input.hostname.toLowerCase() || !HOSTNAME.test(input.hostname)) return 'Hostname: lowercase, no port, e.g. shop.example.com.';
   if (taken?.hostnames.has(input.hostname)) return `The hostname "${input.hostname}" is already used.`;
+  if (input.themeId && !THEME_ID.test(input.themeId)) return 'Theme id: lowercase letters, digits and dashes.';
   return null;
+}
+
+/** The theme a new store is registered with. */
+export function themeIdFor(input: StoreInput): string {
+  return input.themeId && THEME_ID.test(input.themeId) ? input.themeId : DEFAULT_THEME_ID;
 }
 
 export function newJob(id: string, input: StoreInput, now: Date): Job {
@@ -168,7 +180,7 @@ export async function runJob(job: Job, deps: EngineDeps, opts: { acknowledge?: b
         dbBinding: binding,
         canonicalOrigin: origin,
         currency: input.currency.toLowerCase(),
-        themeId: 'default',
+        themeId: themeIdFor(input),
         status: 'provisioning',
         createdAt: job.createdAt,
       });

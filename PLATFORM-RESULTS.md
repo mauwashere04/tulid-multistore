@@ -29,3 +29,33 @@ Local only. No deploy, no Cloudflare / Shopify / PayPal / PayMongo / Xendit acco
 - Declaring the Tailwind packages does not change the Worker bundle by itself. The size delta versus the stale Phase 2 numbers includes phases 3 and 4.
 
 **Decisions for Mau.** The nine M2 decisions: default kept, awaiting Mau. Listed in `M2-RESULTS.md` section 7. Shop links and the Tailwind declarations were applied because this phase required them; the rest of each question was not expanded.
+
+## Phase 2 — store onboarding
+
+**Built.** Creating a store registers theme `essentials` unless the operator passes another theme id (`--theme` on the CLI, "Default theme" on the platform form). The CLI installs a live `theme_installs` row after the six recorded steps. `--seed` writes a fake catalog (four products, one category, one page, setup skipped, owner notify address) and loads it. The platform dashboard still uses the mock provisioner: it records the job and the owner invite, and does not create a database the Worker can serve. Serving a new host is `scripts/add-store.mjs`.
+
+**Ran.**
+
+- `npx vitest run src/features/platform/provision.test.ts` (passed).
+- `node --experimental-strip-types scripts/add-store.mjs --slug delta --name "Delta Store" --owner owner@delta.test --currency usd --hostname delta.localhost --theme essentials --seed`. All six steps ok. Theme installed. Seed loaded. Owner invite accepted on `http://delta.localhost:4321/admin/verify` (303, `admin_session` for delta).
+- Restarted `astro dev` on port 4321. `delta.localhost` home shows "Delta Store" and `delta-canvas-tote`, and not Alpha Anvil, Beta Bell, or Gamma Gizmo. `alpha.localhost` does not show the delta tote. `/products/delta-canvas-tote` is 200 on delta and 404 on alpha. `/products/alpha-anvil` is 404 on delta. `/categories/delta-goods` and `/pages/about` are 200 on delta.
+- An invite issued for alpha, posted to delta, did not start a session (the page answered 200 with the invalid-link form, not 303).
+- `npm run check` (0 errors).
+
+**Unverified.**
+
+- The platform form was not submitted in a browser. The same `createStore` path is what the form posts; locally it still uses the mock provisioner, so a store created there is listed and not served.
+- `RealCloudflareProvisioner` was not constructed.
+- Gamma was not re-checked in this pass (it already existed). Isolation was alpha against delta.
+
+**Assumptions.**
+
+- Alpha, beta and gamma stay the earlier stores. Delta is the seeded demo store this phase added (a fourth host, the one created by the onboarding CLI). "A third store can be created" is met by delta being created and served on its own hostname.
+- Default theme is the package `essentials`, not the legacy `default` directory.
+- Canonical origins stay on port 8787. This pass browsed on `astro dev` port 4321. The invite link printed by the CLI uses 8787; the token itself is not bound to the port, and it was accepted on 4321.
+- Fake catalog copy is generic (tote, mug, notebook, keyring). No real store.
+
+**Decisions for Mau.**
+
+- Dashboard create stays on the mock provisioner. A store that should answer HTTP is created with `scripts/add-store.mjs`, then the dev server is restarted. default kept, awaiting Mau.
+- New stores get `essentials` and a hero plus a product grid. default kept, awaiting Mau.

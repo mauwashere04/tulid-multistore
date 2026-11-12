@@ -33,6 +33,16 @@
       "themeId": "essentials",
       "status": "active",
       "createdAt": "2026-11-12"
+    },
+    {
+      "slug": "delta",
+      "hostnames": ["delta.localhost"],
+      "dbBinding": "DB_DELTA",
+      "canonicalOrigin": "http://delta.localhost:8787",
+      "currency": "usd",
+      "themeId": "essentials",
+      "status": "active",
+      "createdAt": "2026-11-12"
     }
   ]
 }

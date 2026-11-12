@@ -43,6 +43,7 @@ if (Astro.request.method === 'POST') {
         ownerEmail: str('owner_email'),
         currency: str('currency').toLowerCase() || 'usd',
         hostname: str('hostname').toLowerCase(),
+        themeId: str('theme_id').toLowerCase() || 'essentials',
         ...(devMode && Number.isFinite(sim) && sim > 0 ? { simulateD1: sim } : {}),
       },
       operator,
@@ -253,6 +254,12 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
     </label>
     <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400 sm:col-span-2">Hostname
       <input name="hostname" required class="rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal" placeholder="gamma.localhost" />
+    </label>
+    <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400 sm:col-span-2">Default theme
+      <select name="theme_id" class="rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal">
+        <option value="essentials" selected>Essentials</option>
+        <option value="essentials-fork">Essentials fork</option>
+      </select>
     </label>
     {
       devMode && (

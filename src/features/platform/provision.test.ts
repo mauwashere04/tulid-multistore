@@ -3,7 +3,7 @@ import { checkD1Cap } from './cap.ts';
 import { RealCloudflareProvisioner, ENDPOINTS } from './cloudflareProvisioner.ts';
 import { memoryJobStore } from './jobs.ts';
 import { MockProvisioner, type MockOp } from './mockProvisioner.ts';
-import { bindingFor, dbNameFor, newJob, originFor, runJob, STEPS, validateStoreInput, type EngineDeps, type Job, type StoreInput } from './provision.ts';
+import { bindingFor, dbNameFor, DEFAULT_THEME_ID, newJob, originFor, runJob, STEPS, themeIdFor, validateStoreInput, type EngineDeps, type Job, type StoreInput } from './provision.ts';
 import type { D1Info } from './provisioner.ts';
 
 const input: StoreInput = {
@@ -34,6 +34,17 @@ function setup(existing: number, failOn: Partial<Record<MockOp, number>> = {}) {
 }
 
 const statuses = (job: Job) => Object.fromEntries(job.steps.map((s) => [s.name, s.status]));
+
+describe('default theme', () => {
+  it('registers essentials when the operator does not choose one', () => {
+    expect(themeIdFor(input)).toBe(DEFAULT_THEME_ID);
+    expect(themeIdFor({ ...input, themeId: 'essentials-fork' })).toBe('essentials-fork');
+  });
+
+  it('rejects a theme id that is not a slug', () => {
+    expect(validateStoreInput({ ...input, themeId: 'Not A Theme' })).toMatch(/Theme id/);
+  });
+});
 
 describe('checkD1Cap (pure rule)', () => {
   it.each([
@@ -123,7 +134,7 @@ describe('steps are recorded, resumable, and nothing is deleted', () => {
     expect(provisioner.calls.map((c) => c.op).filter((o) => o !== 'listD1')).toEqual(['createD1', 'runMigrations', 'registerStore', 'redeploy', 'insertInvite']);
     expect(provisioner.calls.find((c) => c.op === 'createD1')?.args).toEqual(['tulid-gamma', 'apac']);
     expect(provisioner.state.migrated[done.result.db!.id]).toEqual(['0001_a.sql', '0002_b.sql']);
-    expect(provisioner.state.stores[0]).toMatchObject({ slug: 'gamma', status: 'active', dbBinding: 'DB_GAMMA', hostnames: ['gamma.localhost'], canonicalOrigin: 'http://gamma.localhost:8787' });
+    expect(provisioner.state.stores[0]).toMatchObject({ slug: 'gamma', status: 'active', dbBinding: 'DB_GAMMA', hostnames: ['gamma.localhost'], canonicalOrigin: 'http://gamma.localhost:8787', themeId: 'essentials' });
     expect(provisioner.state.invites[0]).toMatchObject({ email: 'owner@gamma.test', role: 'owner', slug: 'gamma' });
     expect(done.result.inviteUrl).toContain('http://gamma.localhost:8787/admin/verify?token=');
     expect(saved.length).toBeGreaterThanOrEqual(6); // saved after every step

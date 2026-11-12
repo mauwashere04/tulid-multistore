@@ -160,7 +160,7 @@ let cookie = null;
     const s = d.stores.find((x) => x.slug === slug);
     check(
       `C2 ${slug} is listed with hostnames, status, currency, theme, D1 binding and created date`,
-      !!s && s.hostnames[0] === `${slug}.localhost` && s.status === 'active' && /^[a-z]{3}$/.test(s.currency) && s.themeId === 'default' && /^DB_/.test(s.dbBinding) && /^\d{4}-\d{2}-\d{2}$/.test(s.createdAt),
+      !!s && s.hostnames[0] === `${slug}.localhost` && s.status === 'active' && /^[a-z]{3}$/.test(s.currency) && s.themeId === 'essentials' && /^DB_/.test(s.dbBinding) && /^\d{4}-\d{2}-\d{2}$/.test(s.createdAt),
       s ? `${s.hostnames} ${s.status} ${s.currency} ${s.themeId} ${s.dbBinding} ${s.createdAt}` : 'missing',
     );
     check(`C3 ${slug} appears in the HTML table`, new RegExp(`data-slug="${slug}"`).test(html.body) && html.body.includes(`${slug}.localhost`) && html.body.includes(`tulid-${slug}`));

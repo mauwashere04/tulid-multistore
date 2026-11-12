@@ -91,6 +91,12 @@
 			"database_name": "tulid-gamma",
 			"database_id": "00000000-0000-4000-8000-cee4f31fe449",
 			"migrations_dir": "migrations"
+		},
+		{
+			"binding": "DB_DELTA",
+			"database_name": "tulid-delta",
+			"database_id": "00000000-0000-4000-8000-59ca97387df0",
+			"migrations_dir": "migrations"
 		}
 	],
 	// tulid: platform dashboard state (provisioning jobs, operator sign-in nonces, mock-provisioner state). A KV namespace
