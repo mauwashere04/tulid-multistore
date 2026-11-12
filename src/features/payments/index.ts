@@ -13,6 +13,7 @@ import { getSetting } from '../settings/db';
 import { createTestRailProvider } from './testRailProvider';
 import { isTestPaymentRail, TEST_PAYMENT_RAILS } from './testRails';
 import { readPaymongoKeys } from './paymongo';
+import { parseTransferAccounts } from './transfer';
 
 export type { PaymentProvider } from './provider';
 export {
@@ -24,7 +25,7 @@ export { DEMO_CHECKOUT_TTL_SECONDS } from './demo';
 
 // 'demo' is a first-class method — a simulated checkout (records a real, demo-tagged order). Upstream always offers
 // it; here it needs ENABLE_DEMO_RAIL=1 (see demoRailEnabled). The real rails work only when configured.
-export type PaymentMethod = 'stripe' | 'lightning' | 'opennode' | 'demo' | 'paypal' | 'gcash' | 'bank' | 'paymongo' | 'xendit' | 'cod';
+export type PaymentMethod = 'stripe' | 'lightning' | 'opennode' | 'demo' | 'paypal' | 'gcash' | 'bank' | 'paymongo' | 'xendit' | 'cod' | 'transfer';
 const ALL_METHODS: PaymentMethod[] = ['stripe', 'lightning', 'opennode'];
 // The buttons always presented at checkout. Each real rail works if configured,
 // else its button leads to setup instructions; demo always works.
@@ -60,6 +61,8 @@ export function isMethodAvailable(
       return demoRailEnabled();
     case 'cod':
       return settings.codEnabled === true;
+    case 'transfer':
+      return settings.transferEnabled === true && parseTransferAccounts(settings.transferAccounts).length > 0;
     default:
       return isTestPaymentRail(method) && settings.paymentTestMode && settings.enabledPaymentRails.includes(method);
   }
@@ -77,6 +80,7 @@ export function demoRailEnabled(): boolean {
 /** True when a real rail or an enabled test rail can take a payment (demo doesn't count). */
 export function hasRealMethod(settings: StoreSettings, vault = vaultReady()): boolean {
   if (settings.codEnabled === true) return true;
+  if (settings.transferEnabled === true && parseTransferAccounts(settings.transferAccounts).length > 0) return true;
   if (ALL_METHODS.some((m) => isMethodAvailable(m, settings, vault))) return true;
   return TEST_PAYMENT_RAILS.some((m) => isMethodAvailable(m, settings, vault));
 }
@@ -113,7 +117,11 @@ export function enabledMethods(
   const testRails = TEST_PAYMENT_RAILS.filter(
     (m) => isMethodAvailable(m, settings, vault) && !off.has(m),
   );
-  const withCod = settings.codEnabled === true && !off.has('cod') ? [...real, 'cod' as const] : real;
+  const manual = [
+    ...(settings.codEnabled === true && !off.has('cod') ? ['cod' as const] : []),
+    ...(settings.transferEnabled === true && !off.has('transfer') && parseTransferAccounts(settings.transferAccounts).length > 0 ? ['transfer' as const] : []),
+  ];
+  const withCod = [...real, ...manual];
   const withTest = [...withCod, ...testRails];
   if (off.has('demo') || !demoRailEnabled()) return withTest;
   return def === 'demo' ? ['demo', ...withTest] : [...withTest, 'demo'];
@@ -136,7 +144,8 @@ export function offeredMethods(
   );
   const testRails = TEST_PAYMENT_RAILS.filter((m) => isMethodAvailable(m, settings, vault) && !off.has(m));
   const cod = settings.codEnabled === true ? ['cod' as const] : [];
-  return (['stripe', 'lightning', ...extra, ...testRails, ...cod, 'demo'] as PaymentMethod[])
+  const transfer = settings.transferEnabled === true && parseTransferAccounts(settings.transferAccounts).length > 0 ? ['transfer' as const] : [];
+  return (['stripe', 'lightning', ...extra, ...testRails, ...cod, ...transfer, 'demo'] as PaymentMethod[])
     .filter((m) => !off.has(m))
     .filter((m) => m !== 'demo' || demoRailEnabled());
 }
@@ -181,6 +190,8 @@ export async function getPaymentProvider(method?: PaymentMethod): Promise<Paymen
     }
     case 'cod':
       throw new Error('Cash on delivery is recorded on the store. It does not use a payment provider.');
+    case 'transfer':
+      throw new Error('Bank transfer is recorded on the store. It does not use a payment provider.');
     case 'stripe':
     default: {
       const secretKey = await getSecret(tenantDb(), 'stripe_secret_key');

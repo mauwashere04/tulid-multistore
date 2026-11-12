@@ -5,6 +5,8 @@ const ERRORS: Record<string, string> = {
   missing: 'That transfer could not be found.',
   already: 'That transfer was already paid.',
   duplicate: 'That was already recorded.',
+  qr: 'The QR image must be a JPEG, PNG or WebP under 2 MB.',
+  proof: 'The proof must be a JPEG, PNG, WebP or PDF under 5 MB.',
 };
 
 const NOTICES: Record<string, string> = {

@@ -46,6 +46,7 @@ const PAYMENT_LABELS: Record<string, string> = {
   demo: 'Demo (no charge)',
   paymongo: 'PayMongo (GCash, Maya or card)',
   cod: 'Cash on delivery',
+  transfer: 'Bank transfer or e-wallet',
 };
 const paymentLabel = order.payment_method
   ? (PAYMENT_LABELS[order.payment_method] ?? order.payment_method)
@@ -288,14 +289,29 @@ const willEmailCustomer =
   <div class="order-main">
   <section class="card mb-8 p-5">
     <h2 class="mb-3 text-base font-semibold">Payment</h2>
-    <p>Status: {order.status}</p>
+    <p>Status: {order.payment_method === 'transfer' && order.status === 'pending' && order.transfer_review === 'awaiting' ? 'Awaiting payment verification' : order.payment_method === 'transfer' && order.transfer_review === 'rejected' ? 'Proof rejected — waiting for a new upload' : order.status}</p>
     <p>Shipping: {formatPrice(order.shipping_cents, order.currency)}{order.shipping_label ? ` · ${order.shipping_label}` : ''}</p>
     {order.discount_cents > 0 && <p>Discount: −{formatPrice(order.discount_cents, order.currency)}</p>}
     {order.tax_cents > 0 && <p>Tax: {formatPrice(order.tax_cents, order.currency)}</p>}
     {(order.cod_fee_cents ?? 0) > 0 && <p>Cash on delivery fee: {formatPrice(order.cod_fee_cents ?? 0, order.currency)}</p>}
     <p class="font-medium">Total: {formatPrice(order.amount_total_cents, order.currency)}</p>
     <p>{paymentLabel}</p>
-    {order.payment_method === 'cod' && order.status === 'pending' && (
+    {order.payment_method === 'transfer' && (
+      <div class="mt-3 text-sm">
+        <p>Reference: {order.transfer_reference || 'None yet'}</p>
+        {order.transfer_proof_key ? (
+          <p><a class="underline" href={`/api/admin/orders/${order.public_id}/proof`}>Open proof of payment</a></p>
+        ) : (
+          <p>No proof uploaded yet.</p>
+        )}
+        {order.status === 'pending' && (
+          <form method="POST" action={`/api/admin/orders/${order.public_id}`} class="mt-2">
+            <button class="btn" type="submit" name="_action" value="reject_proof">Reject proof</button>
+          </form>
+        )}
+      </div>
+    )}
+    {(order.payment_method === 'cod' || order.payment_method === 'transfer') && order.status === 'pending' && (
       <form method="POST" action={`/api/admin/orders/${order.public_id}`}>
         <button class="btn primary" type="submit" name="_action" value="mark_paid">Mark as paid</button>
       </form>

@@ -12,6 +12,7 @@ export const RAIL_GROUPS: RailGroup[] = [
   { id: 'online', label: 'Other online payments', rails: ['paypal', 'xendit'] },
   { id: 'transfer', label: 'Send a transfer', rails: ['gcash', 'bank'] },
   { id: 'cod', label: 'Pay on delivery', rails: ['cod'] },
+  { id: 'transfer', label: 'Bank transfer', rails: ['transfer'] },
   { id: 'crypto', label: 'Crypto', rails: ['lightning', 'opennode'] },
   { id: 'dev', label: 'Development', rails: ['demo'] },
 ];
@@ -27,6 +28,7 @@ export const RAIL_COPY: Record<string, { name: string; sub: string }> = {
   gcash: { name: 'GCash transfer', sub: 'Send to our GCash number, then upload your receipt' },
   bank: { name: 'Bank transfer', sub: 'Transfer to our bank account, then upload your receipt' },
   cod: { name: 'Cash on delivery', sub: 'Pay the rider in cash' },
+  transfer: { name: 'Bank transfer or e-wallet', sub: 'BDO, BPI, GCash or Maya. Upload your proof after you send it.' },
   lightning: { name: 'Bitcoin Lightning', sub: 'Scan a Lightning invoice' },
   opennode: { name: 'Bitcoin', sub: 'On-chain or Lightning via OpenNode' },
   demo: { name: 'Demo order', sub: 'No payment is taken' },

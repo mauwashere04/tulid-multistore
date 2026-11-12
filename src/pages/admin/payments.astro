@@ -10,6 +10,7 @@ import { adminErrorMessage, adminNoticeMessage } from '../../components/admin/no
 import { env } from 'cloudflare:workers';
 import { maskKey, readPaymongoKeys } from '../../features/payments/paymongo';
 import { mediaUrl } from '../../features/media/url';
+import { parseTransferAccounts } from '../../features/payments/transfer';
 
 let paymongoLine = 'Keys are read from the server environment. Test mode only.';
 try {
@@ -61,6 +62,8 @@ const noticeText = notice === 'already' ? 'That transfer was already paid.' : no
 const pickedId = Astro.url.searchParams.get('id');
 const picked = rows.find((row) => row.public_id === pickedId) ?? rows.find((row) => row.receipt_key && row.status !== 'settled') ?? rows[0] ?? null;
 const on = (rail: string) => settings.paymentTestMode && settings.enabledPaymentRails.includes(rail);
+const transferAccounts = parseTransferAccounts(settings.transferAccounts);
+const transferSlots = [0, 1, 2, 3].map((i) => transferAccounts[i] ?? { bank: '', name: '', number: '', qr: '' });
 ---
 
 <AdminLayout title="Payments" active="payments">
@@ -76,7 +79,7 @@ const on = (rail: string) => settings.paymentTestMode && settings.enabledPayment
   </nav>
   {
     tab === 'methods' ? (
-      <form method="POST" action="/api/admin/payment-rails" class="pay-hub">
+      <form method="POST" action="/api/admin/payment-rails" class="pay-hub" enctype="multipart/form-data">
         <p class="grp">Test payments</p>
         <section class="card">
           <label class="rail-row">
@@ -114,6 +117,35 @@ const on = (rail: string) => settings.paymentTestMode && settings.enabledPayment
               <span>Instructions shown at checkout and in the email</span>
               <input class="input" name="cod_instructions" maxlength="300" value={settings.codInstructions || 'Cash on delivery: pay the rider in cash.'} />
             </label>
+          </div>
+        </section>
+        <p class="grp">Bank transfer / e-wallet</p>
+        <section class="card">
+          <label class="rail-row">
+            <span class="mark">BT</span>
+            <span class="tx"><b>Bank transfer / e-wallet</b><span>BDO, BPI, GCash, Maya or any account you add. The customer sends the money, then uploads proof.</span></span>
+            <span class="st">
+              <span class:list={['chip', settings.transferEnabled ? 'ok' : 'neutral']}>{settings.transferEnabled ? 'On' : 'Off'}</span>
+              <input type="checkbox" name="transfer_enabled" role="switch" checked={settings.transferEnabled === true} aria-label="Bank transfer on" />
+            </span>
+          </label>
+          <div class="ex">
+            <label class="field">
+              <span>Instructions</span>
+              <input class="input" name="transfer_instructions" maxlength="300" value={settings.transferInstructions || 'Send the exact total, then upload a screenshot or enter the reference number.'} />
+            </label>
+            {transferSlots.map((account, index) => (
+              <div class="field">
+                <span>Account {index + 1}</span>
+                <input class="input" name="transfer_bank" placeholder="BDO, BPI, GCash or Maya" value={account.bank} />
+                <input class="input" name="transfer_name" placeholder="Account name" value={account.name} />
+                <input class="input" name="transfer_number" placeholder="Account number" value={account.number} />
+                <input type="hidden" name="transfer_qr_existing" value={account.qr} />
+                <input class="input" type="file" name="transfer_qr_file" accept="image/jpeg,image/png,image/webp" aria-label={`QR for account ${index + 1}`} />
+                {account.qr && <span class="help">A QR image is saved. Upload another to replace it.</span>}
+              </div>
+            ))}
+            <p class="help">Leave a row blank to skip it. QR images are optional, JPEG PNG or WebP, up to 2 MB.</p>
           </div>
         </section>
         <p class="grp">E-wallets and cards (Philippines)</p>

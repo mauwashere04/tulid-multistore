@@ -9,6 +9,7 @@ import { isAccessToken } from '../../features/ids/token.ts';
 import { resolveAccessToken } from '../../features/orders/guestAccess.ts';
 import { clearCart } from '../../features/cart/cart';
 import { catalogPath } from '../../features/settings/home';
+import { parseTransferAccounts } from '../../features/payments/transfer';
 
 // Guest access: new orders are addressed ONLY by their otk_ access token
 // (resolved through the registry); legacy orders keep their pre-cutover
@@ -49,21 +50,55 @@ const PAYMENT_LABELS: Record<string, string> = {
   opennode: 'Bitcoin',
   demo: 'Demo (no charge)',
   cod: 'Cash on delivery',
+  transfer: 'Bank transfer or e-wallet',
 };
 const paymentLabel = order?.payment_method ? PAYMENT_LABELS[order.payment_method] ?? null : null;
 const codPending = order?.payment_method === 'cod' && order.status === 'pending';
+const transferPending = order?.payment_method === 'transfer' && order.status === 'pending';
+const transferAccounts = parseTransferAccounts(Astro.locals.settings?.transferAccounts);
+const transferHeading = order?.transfer_review === 'awaiting'
+  ? 'Awaiting payment verification'
+  : order?.transfer_review === 'rejected'
+    ? 'Please upload the proof again'
+    : 'Send your bank transfer or e-wallet payment';
 const codInstructions = Astro.locals.settings?.codInstructions || 'Cash on delivery: pay the rider in cash.';
 // The catalog is at / until the home page is pointed elsewhere.
 const shopHref = catalogPath(Astro.locals.settings?.homePage);
 ---
 
-<Layout title={order ? (codPending ? 'Payment due' : 'Order confirmed') : 'Confirming your order'}>
+<Layout title={order ? (codPending || transferPending ? 'Payment due' : 'Order confirmed') : 'Confirming your order'}>
   {
     order ? (
       <Fragment>
         <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">
-          {codPending ? 'This order is not paid yet.' : 'Thank you! Your order is confirmed.'}
+          {transferPending ? transferHeading : codPending ? 'This order is not paid yet.' : 'Thank you! Your order is confirmed.'}
         </h1>
+        {transferPending && (
+          <div class="mb-4 rounded-md border border-line bg-surface px-4 py-3 text-sm">
+            <p>{Astro.locals.settings?.transferInstructions || 'Send the exact total, then upload a screenshot or enter the reference number.'}</p>
+            <ul class="mt-3 space-y-3">
+              {transferAccounts.map((account) => (
+                <li>
+                  <b>{account.bank}</b> {account.name}<br />
+                  <span data-copy={account.number}>{account.number}</span>
+                  <button type="button" class="ml-2 inline-flex min-h-11 items-center underline" data-copy-btn>Copy number</button>
+                  {account.qr.startsWith('https://') && <img src={account.qr} alt={`${account.bank} QR`} class="mt-2 h-32 w-32" />}
+                  {account.qr && !account.qr.startsWith('https://') && <img src={`/pay/transfer-qr?n=${encodeURIComponent(account.number)}`} alt={`${account.bank} QR`} class="mt-2 h-32 w-32" />}
+                </li>
+              ))}
+            </ul>
+            {order.transfer_reference && <p class="mt-3">Reference: {order.transfer_reference}</p>}
+            <form method="POST" action={`/api/order/${token}/transfer`} enctype="multipart/form-data" class="mt-3 space-y-2">
+              <label class="block">Reference number
+                <input name="transfer_reference" maxlength="80" value={order.transfer_reference ?? ''} class="mt-1 w-full rounded-md border border-line px-3 py-2" />
+              </label>
+              <label class="block">Proof of payment (JPEG, PNG, WebP or PDF, up to 5 MB)
+                <input type="file" name="proof" accept="image/jpeg,image/png,image/webp,application/pdf" class="mt-1 block" />
+              </label>
+              <button type="submit" class="inline-flex min-h-11 items-center rounded-md bg-brand px-4 text-on-brand">Send proof</button>
+            </form>
+          </div>
+        )}
         {codPending && (
           <p class="mb-4 rounded-md border border-line bg-surface px-4 py-3 text-sm">
             {codInstructions}
@@ -141,6 +176,15 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
                 )} still paid.`}
           </p>
         )}
+        <script>
+          document.querySelectorAll('[data-copy-btn]').forEach((button) => {
+            button.addEventListener('click', async () => {
+              const number = button.parentElement?.querySelector('[data-copy]')?.textContent ?? '';
+              if (number && navigator.clipboard) await navigator.clipboard.writeText(number);
+              button.textContent = 'Copied';
+            });
+          });
+        </script>
         <a href={shopHref} class="mt-6 inline-flex min-h-11 items-center text-accent hover:underline">
           &larr; Continue shopping
         </a>

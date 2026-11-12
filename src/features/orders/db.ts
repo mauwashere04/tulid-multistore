@@ -49,6 +49,10 @@ export interface Order {
   notes?: string | null;
   tags?: string | null;
   cod_fee_cents?: number;
+  transfer_reference?: string | null;
+  transfer_proof_key?: string | null;
+  /** '' | 'awaiting' | 'rejected' */
+  transfer_review?: string | null;
 }
 
 export interface OrderItemInput {

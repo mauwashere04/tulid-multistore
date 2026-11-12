@@ -49,6 +49,9 @@ export type SettingKey =
   | 'cod_enabled' // '1' = cash on delivery is offered
   | 'cod_fee_cents' // flat cash-on-delivery fee, in minor units
   | 'cod_instructions' // sentence shown at checkout and in the confirmation email
+  | 'transfer_enabled' // '1' = bank transfer / e-wallet is offered
+  | 'transfer_instructions' // sentence shown with the account list
+  | 'transfer_accounts' // JSON list of {bank,name,number,qr}
   | 'email_from' // sender address; absent = build-time default
   | 'store_url' // origin last seen serving a settlement, so the cron can build order links
   | 'email_from_name' // sender display name; absent = store name
@@ -115,6 +118,10 @@ export interface StoreSettings {
   codEnabled?: boolean;
   codFeeCents?: number;
   codInstructions?: string | null;
+  /** Bank transfer or e-wallet. Off until the store turns it on and adds an account. */
+  transferEnabled?: boolean;
+  transferInstructions?: string | null;
+  transferAccounts?: string | null;
   emailFrom: string | null;
   emailFromName: string | null;
   emailNotifyTo: string | null;
@@ -227,6 +234,9 @@ export function parseStoreSettings(
     codEnabled: map.get('cod_enabled') === '1',
     codFeeCents: Math.max(0, Math.round(Number(map.get('cod_fee_cents') ?? '0')) || 0),
     codInstructions: map.get('cod_instructions') ?? null,
+    transferEnabled: map.get('transfer_enabled') === '1',
+    transferInstructions: map.get('transfer_instructions') ?? null,
+    transferAccounts: map.get('transfer_accounts') ?? null,
     emailFrom: map.get('email_from') ?? null,
     emailFromName: map.get('email_from_name') ?? null,
     emailNotifyTo: map.get('email_notify_to') ?? null,

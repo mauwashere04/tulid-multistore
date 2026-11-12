@@ -98,9 +98,14 @@ export const POST: APIRoute = async ({ request, params, locals, redirect }) => {
     return back;
   }
   if (action === 'mark_paid') {
-    if (existing.payment_method !== 'cod' || existing.status !== 'pending') return back;
-    await tenantDb().prepare("UPDATE orders SET status = 'paid' WHERE id = ? AND status = 'pending'").bind(id).run();
+    if ((existing.payment_method !== 'cod' && existing.payment_method !== 'transfer') || existing.status !== 'pending') return back;
+    await tenantDb().prepare("UPDATE orders SET status = 'paid', transfer_review = '' WHERE id = ? AND status = 'pending'").bind(id).run();
     return redirect(`/admin/orders/${publicId}?notice=paid`, 303);
+  }
+  if (action === 'reject_proof') {
+    if (existing.payment_method !== 'transfer' || existing.status !== 'pending') return back;
+    await tenantDb().prepare("UPDATE orders SET transfer_review = 'rejected', transfer_proof_key = '' WHERE id = ?").bind(id).run();
+    return redirect(`/admin/orders/${publicId}?notice=rejected`, 303);
   }
 
   const fail = (msg: string) =>
