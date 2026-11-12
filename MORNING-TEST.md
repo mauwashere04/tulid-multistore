@@ -227,3 +227,19 @@ git --no-pager log -8 --oneline
 13. Orders: Today, Last 7 days, Last 30 days and a From/To range stay in the URL and combine with the payment filters. Open an order at 1440: items, fulfilment, payment and the timeline are on the left; customer, address, notes and tags are on the right. Below 1024 they stack, timeline still under the items. Export opens a dialog: current page, all, selected or filtered; CSV or Excel; one file, a zip per supplier, or one sheet per supplier. A product with no supplier lands in Unassigned.
 14. Payments: turn on Cash on delivery and set a PHP delivery fee. Checkout shows "Cash on delivery: pay the rider in cash" and the fee. Placing the order creates a pending order and emails the order number, the total including the fee, and pay-on-delivery. The order page has Mark as paid. With cash on delivery off, a crafted `method=cod` still returns to the cart and does not become PayPal.
 15. Settings → Policies (also in the footer nav as Policies). Privacy, terms, refund and shipping start from a template that names the store and the contact email. Save publishes one. The storefront footer links only the policies that have text and are published.
+
+## Bank transfer: remaining
+
+What landed in bbc8ac2: Admin → Payments has Bank transfer / e-wallet, four account rows (bank or wallet name, account name, number, optional QR file), and instructions. The method id is `transfer`, separate from the old test-mode `bank` rail. Checkout shows the accounts, a copy-number button, the QR, and an optional reference, then creates a pending order and emails the customer the accounts and the order link. Sending a reference or a proof file (JPEG, PNG, WebP, PDF, 5 MB) sets `transfer_review` to `awaiting` and the page says Awaiting payment verification. The store email goes to emailNotifyTo or emailFrom, and the local stub logs it. Proof is stored under `transfer-proof/` and opened only from the admin order page. Mark as paid and Reject proof are on that page. Reject clears the file and the customer page says to upload again.
+
+Before trying it, run `npm run db:migrate` so `0047_bank_transfer.sql` adds `transfer_reference`, `transfer_proof_key`, and `transfer_review`. That migration was not applied in the session that added it.
+
+Still to do:
+- Reject proof does not email the customer. They only see the request when they open the order link.
+- A second store email can go out if the reference is sent at checkout and the proof is uploaded later. The idempotency key changes with the reference and the proof URL.
+- Accounts are four fixed rows, not an add-or-remove list.
+- The customer email prints the QR as a storage key or URL. The pages show the image. Embed the QR in the email.
+- `/pay/transfer-qr?n=` serves a saved QR to anyone who knows the account number. Proof files are admin-only. Decide whether the QR route should be tighter.
+- Copy number has no fallback when the clipboard is blocked.
+- The database status stays `pending`. The awaiting and rejected words are display-only. Confirm that is what the orders list should show.
+- No browser pass yet: turn the method on, place the order, copy a number, upload a PDF and an oversize file, mark paid, and reject proof.
