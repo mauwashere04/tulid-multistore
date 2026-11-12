@@ -20,6 +20,7 @@ import { orderConfirmationEmail, orderNotificationEmail, orderShippedEmail } fro
 import { guestLinkReissueEmail } from './guestLinkReissue';
 import { guestOrderUrl, getGuestAccess, sweepAbandonedGuestAccess } from '../orders/guestAccess.ts';
 import { shouldSendCustomerOrderEmail } from './orderPolicy';
+import { captureOwnerMail, localMailCaptureOn } from './localMail';
 
 /**
  * Transactional-email outbox (see migration 0032). recordPaidOrder commits one
@@ -80,6 +81,20 @@ export async function deliverOrderNotifications(
     try {
       const emailer = await getEmailProvider(s);
       if (!emailer) {
+        if (kind === 'owner-notification' && localMailCaptureOn()) {
+          order ??= await getOrder(db, orderId);
+          if (order) {
+            items ??= await listOrderItemsWithImages(db, orderId);
+            const notifyTo = s.emailNotifyTo || getConfig().email.notifyTo;
+            const storeName = s.storeName || getConfig().storeName;
+            if (notifyTo) {
+              const msg = orderNotificationEmail(order, items, notifyTo, origin, storeName, s.imageDelivery);
+              captureOwnerMail({ to: msg.to, subject: msg.subject, text: msg.text });
+            }
+          }
+          await markSkipped(db, orderId, kind, attempts);
+          continue;
+        }
         if (isGuestLinkReissueKind(kind)) {
           // A reissue already killed the old links — its email is a CREDENTIAL
           // delivery, so a temporarily unconfigured provider is a retryable

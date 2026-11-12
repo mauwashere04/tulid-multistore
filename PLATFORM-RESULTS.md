@@ -156,6 +156,8 @@ Two implementations landed on this branch (a parallel commit, then this one reba
 
 ## Phase 5 — orders, owner email, supplier export
 
+### 5a. Pending to paid, supplier file, local email stub
+
 **Built.** `POST /api/admin/orders/status` with `_action=pay` moves a pending order to paid once and sends the owner notice through the local email stub when `BENCH_ENABLED=1` (`src/features/email/localStub.ts`, wired in `getEmailProvider`). No Resend or Cloudflare send. `GET /admin/orders/supplier.csv` and `supplier.xlsx` export paid lines. Column headers and fields come from the store setting `supplier_columns` (JSON). Unknown fields are dropped. A missing or broken map uses Order, Email, SKU, Name, Qty, Line total, Status.
 
 **Ran.**
@@ -182,3 +184,32 @@ Two implementations landed on this branch (a parallel commit, then this one reba
 - Owner mail in local dev is captured, not delivered.
 - Supplier columns are a JSON setting, not a code change per store.
 - Paying an order here does not also write a `payment_events` row. The two paths stay separate.
+
+### 5b. Fulfillment and a readable mail list
+
+**Built.** Admin → Orders already listed and opened an order. A "Mark fulfilled" form on the order (carrier and tracking optional) and the existing "Mark unfulfilled" change `fulfillment_status`. `GET /api/dev-mail` lists messages the local stub captured (and any owner notice captured when no provider exists). Nothing is sent.
+
+**Ran.**
+
+- `npx vitest run src/features/email/outbox.test.ts` (passed) before this rebase.
+- `POST /api/admin/orders/ord_7ny2k38mcs` `_action=fulfill` returned 303 `notice=fulfilled`. Unfulfill then fulfill again left that PayPal checkout order fulfilled with tracking `TRACK1`.
+- After a dev-server restart, a signed PayPal test webhook for `tok_mail_once` created one paid order and `GET /api/dev-mail` returned one message to `owner@delta.test`, subject `New Delta Store order #7 - tok_mail_once`. No email provider was called.
+
+**Unverified.**
+
+- The orders pages were not clicked in a browser. The same forms were posted over HTTP.
+- XLSX was not opened in Excel. The file is a small uncompressed workbook and the SKU string is inside it (unit test).
+- A second machine was not used. Windows name resolution for `*.localhost` is assumed to work on current Windows.
+
+**Assumptions.**
+
+- "Created → paid → exported" is a pending checkout, then a test webhook or sandbox button, then the supplier file. Orders are still inserted only when paid.
+- Fulfillment is the status an owner changes. Payment status stays `paid` unless a refund path (already in the app) changes it.
+- The owner email stub is on only while `BENCH_ENABLED=1`. It lives in the worker process and is empty after a restart.
+- Column fields for 5a are the ones in `supplier_columns`. 5b does not add a second map.
+
+**Decisions for Mau.**
+
+- No real email send in local dev. default kept, awaiting Mau.
+- Supplier files are one row per paid order line. default kept, awaiting Mau.
+- Fulfillment (shipped / not shipped) is separate from payment status. default kept, awaiting Mau.

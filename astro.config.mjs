@@ -41,7 +41,7 @@ const themeStamp = {
 // tulid M2: the dev-only test/bench routes live in src/dev-routes/ (outside src/pages, so they are never file-routed)
 // and are registered ONLY for `astro dev`. A production build never sees them, so their code and route names are not
 // in dist/. They keep their own BENCH_ENABLED + loopback guard for the dev server.
-const DEV_ROUTES = ['bench', 'auth', 'links', 'tenants', 'platform', 'legacy-probe'];
+const DEV_ROUTES = ['bench', 'auth', 'links', 'tenants', 'platform', 'legacy-probe', 'mail'];
 const devOnlyRoutes = {
   name: 'tulid:dev-only-routes',
   hooks: {

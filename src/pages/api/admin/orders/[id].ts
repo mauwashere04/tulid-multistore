@@ -83,6 +83,13 @@ export const POST: APIRoute = async ({ request, params, locals, redirect }) => {
     await audit(locals.admin, 'order_unfulfilled', publicId, undefined, request);
     return back;
   }
+  if (action === 'fulfill') {
+    const carrier = String(form.get('carrier') ?? '').trim() || null;
+    const tracking = String(form.get('tracking') ?? '').trim() || null;
+    const ok = await fulfillOrder(tenantDb(), id, carrier, tracking);
+    if (ok) await audit(locals.admin, 'order_fulfilled', publicId, { carrier, tracking }, request);
+    return ok ? redirect(`/admin/orders/${publicId}?notice=fulfilled`, 303) : redirect(`/admin/orders/${publicId}?error=not-fulfilled`, 303);
+  }
 
   const fail = (msg: string) =>
     redirect(`/admin/orders/${publicId}?error=${encodeURIComponent(msg)}`, 303);

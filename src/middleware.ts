@@ -32,6 +32,7 @@ import { PLATFORM_HOST_DEV_PATHS } from './dev-routes/paths';
 import { THEME_LIVE_SQL, toThemeInstall, type ThemeInstallRow } from './features/theme/installs';
 import { getInstall } from './features/theme/db';
 import { safeRedirectTarget } from './features/import/shopify';
+import { setLocalMailCapture } from './features/email/localMail';
 
 /**
  * Admin auth gate. Protects BOTH the admin UI (`/admin/*`) and the admin API
@@ -382,6 +383,7 @@ function noStore(res: Response): Response {
 
 export const onRequest = defineMiddleware(async (context, next) => {
   ensureDevInstrumentation(env as unknown as { BENCH_ENABLED?: string });
+  setLocalMailCapture((env as unknown as { BENCH_ENABLED?: string }).BENCH_ENABLED === '1');
 
   // ACME challenges, security.txt and the like are not store pages. They carry no tenant and no database access.
   if (context.url.pathname.startsWith('/.well-known/')) return next();

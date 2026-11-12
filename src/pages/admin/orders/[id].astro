@@ -366,6 +366,16 @@ const willEmailCustomer =
         </div>
       ) : (
         <div class="space-y-6">
+          <form method="POST" action={`/api/admin/orders/${order.public_id}`} class="flex flex-wrap items-end gap-3 text-sm">
+            <input type="hidden" name="_action" value="fulfill" />
+            <label class="text-xs uppercase tracking-widest text-gray-400">Carrier
+              <input name="carrier" class="mt-1 block rounded border px-2 py-1 text-sm normal-case tracking-normal" />
+            </label>
+            <label class="text-xs uppercase tracking-widest text-gray-400">Tracking
+              <input name="tracking" class="mt-1 block rounded border px-2 py-1 text-sm normal-case tracking-normal" />
+            </label>
+            <button type="submit" class="rounded border px-3 py-1.5 text-xs uppercase tracking-widest">Mark fulfilled</button>
+          </form>
           {canLabel && (
             <div class="rounded-md border border-line bg-white/60 p-4 text-sm">
               <p class="mb-3 text-xs uppercase tracking-widest text-gray-400">Buy shipping label</p>

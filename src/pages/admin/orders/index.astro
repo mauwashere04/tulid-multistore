@@ -204,6 +204,10 @@ const listError = Astro.url.searchParams.get('error');
   }
   <div class="mb-8 flex flex-wrap items-center justify-between gap-4">
     <h1 class="font-serif text-3xl tracking-tight">Orders</h1>
+    <div class="flex gap-3 text-xs uppercase tracking-widest">
+      <a href="/admin/orders/supplier.csv" class="text-accent hover:underline">Export CSV</a>
+      <a href="/admin/orders/supplier.xlsx" class="text-accent hover:underline">Export XLSX</a>
+    </div>
     <div class="flex flex-wrap items-center gap-3">
       {/* Lookup accepts the customer reference in any form it was communicated:
           the bare 10-char token, the full ord_ ID, or a legacy calculated
