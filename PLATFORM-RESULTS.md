@@ -90,3 +90,33 @@ Local only. No deploy, no Cloudflare / Shopify / PayPal / PayMongo / Xendit acco
 
 - Admin API stays unwired. A token only prints the URL. default kept, awaiting Mau.
 - Reviews live in `product_reviews` and are not shown on the storefront yet. default kept, awaiting Mau.
+
+## Phase 4 — payments, test mode
+
+**Built.** Five rails, off until a store turns them on (`payment_rails` in that store's settings, Admin → Payments): PayPal Orders-style sandbox redirect, PayMongo and Xendit test checkout URLs, manual GCash and bank transfer with a receipt image and an approve step. Webhooks are HMAC of the raw body (`paypal-transmission-sig`, `paymongo-signature`, `x-callback-token`) with `rail_webhook_secret`. `POST /api/webhook/rail` and `POST /api/admin/payments/receipt`. Migration `0043_payment_events` makes `(rail, event_id)` the primary key. No provider SDK and no outbound payment call.
+
+**Ran.**
+
+- `npx vitest run src/features/payments/rails.test.ts`. Each hosted rail: bad signature rejected, first claim `paid`, replay `duplicate`. GCash and bank: first approve pays, second is duplicate.
+- Local delta, rails enabled, secret `test-mode-secret`. PayPal, PayMongo and Xendit each posted twice: first `{"paid":true}`, second `{"paid":false,"duplicate":true}`. A forged PayPal signature was 401. The same PayPal webhook on alpha (rails off) was 404. One row each in `payment_events`.
+- Owner session on delta. GCash and bank: PNG receipt submit `pending`, approve `paid`, second approve `duplicate`. Rows `receipts/rcpt_gcash.png` and `receipts/rcpt_bank.png`, status paid.
+- `npm run check`: 0 errors.
+
+**Unverified.**
+
+- PayPal's real certificate verification, PayMongo's live signature, and Xendit's live callback token. The HMAC is the test-mode stand-in.
+- These rails are not buttons on the checkout page yet. Checkout still uses the existing Stripe / Lightning / OpenNode / demo methods.
+- A paid `payment_events` row is the mocked order. It is not also inserted into `orders`.
+- No sandbox HTTP call was made. The PayPal URL is only built as a string.
+
+**Assumptions.**
+
+- Test mode means local HMAC plus sandbox/test host strings. Secrets stay in the store's settings table.
+- A store with an empty `payment_rails` value has none of these five rails. Delta was turned on for the run.
+- Receipt review uses the existing `verify` capability (owner, platform, and staff).
+
+**Decisions for Mau.** default kept, awaiting Mau.
+
+- Test-mode signatures are HMAC, not the providers' production schemes.
+- A paid rail event is a `payment_events` row and not an `orders` row until that is chosen.
+- The five rails are separate from the existing checkout method list.

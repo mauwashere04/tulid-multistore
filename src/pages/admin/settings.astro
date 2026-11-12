@@ -24,8 +24,10 @@ import {
   getStoreSettings,
   setSetting,
   setPaymentMethodDisabled,
+  setEnabledRails,
   setFeatureEnabled,
 } from '../../features/settings/db';
+import { RAILS } from '../../features/payments/rails';
 import {
   getSecret,
   setSecret,
@@ -82,7 +84,12 @@ if (Astro.request.method === 'POST') {
       }
     }
   };
-  if (action === 'toggle_payment') {
+  if (action === 'save_rails') {
+    const selected = form.getAll('rail').map((value) => String(value));
+    await setEnabledRails(tenantDb(), selected);
+    const secret = String(form.get('rail_webhook_secret') ?? '').trim();
+    if (secret) await setSetting(tenantDb(), 'rail_webhook_secret', secret);
+  } else if (action === 'toggle_payment') {
     const method = String(form.get('method') ?? '');
     // `disabled` carries the NEW state the click applies (1 = turn off, 0 = turn on).
     const disabled = String(form.get('disabled')) === '1';
@@ -939,6 +946,27 @@ const sections = [
   {/* ── Payments (keys + config grouped per method) ──────────────────────── */}
   <section id="payments" class="mt-10 scroll-mt-16">
     <h2 class="mb-2 text-lg font-bold">Payments</h2>
+    <form method="POST" class="mb-6 space-y-3 rounded-md border border-line p-4">
+      <input type="hidden" name="_action" value="save_rails" />
+      <p class="text-sm font-medium">Test-mode rails for this store</p>
+      <p class="text-xs text-gray-500">
+        PayPal uses the sandbox URL. PayMongo and Xendit use test checkout hosts. GCash and bank transfer wait for a
+        receipt review. Nothing here calls a live provider.
+      </p>
+      <div class="flex flex-wrap gap-4 text-sm">
+        {RAILS.map((rail) => (
+          <label class="flex items-center gap-2">
+            <input type="checkbox" name="rail" value={rail} checked={settings.enabledRails.includes(rail)} />
+            {rail}
+          </label>
+        ))}
+      </div>
+      <label class="block text-xs uppercase tracking-widest text-gray-400">
+        Webhook secret (test mode)
+        <input type="password" name="rail_webhook_secret" autocomplete="new-password" placeholder={settings.railWebhookSecret ? 'Saved. Enter a new secret to replace it.' : 'Set a secret'} class="mt-1 w-full max-w-md rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal" />
+      </label>
+      <button type="submit" class="rounded-md border border-gray-300 px-4 py-2 text-xs font-medium uppercase tracking-wider">Save rails</button>
+    </form>
     <p class="mb-4 text-sm text-gray-500">
       Each method's config and keys are grouped together below. A method goes live once its key
       (and, for Lightning, its node URL) is set; Demo is always available. Keys are stored

@@ -5,6 +5,7 @@ import {
   type ParsedRuntimeShippingConfig,
 } from '../shipping/settings';
 import { defaultWeightUnit, isWeightUnit, type WeightUnit } from '../shipping/weight';
+import { parseEnabledRails, railsCsv, type Rail } from '../payments/rails';
 
 /**
  * Runtime settings — the small set of values the setup wizard persists to D1 so
@@ -19,6 +20,8 @@ export type SettingKey =
   | 'time_zone' // IANA zone for store/admin date display; absent = config/env default
   | 'stripe_webhook_secret' // captured by webhook auto-registration (env wins if set)
   | 'payment_methods_disabled' // CSV of payment methods the admin switched off
+  | 'payment_rails' // CSV of test-mode rails this store turned on (paypal, gcash, bank, paymongo, xendit)
+  | 'rail_webhook_secret' // HMAC secret for test-mode PayPal / PayMongo / Xendit webhooks. Not a live provider key.
   | 'cart_enabled' // '0' = cart/checkout off (browse-only catalog); absent = on
   | 'buy_now_enabled' // '0' = hide "Buy now" (cart-only purchase); absent = on
   | 'search_provider' // 'fts' | 'vector' — overrides config/SEARCH_PROVIDER; absent = default
@@ -67,6 +70,10 @@ export interface StoreSettings {
   /** Methods the admin disabled at runtime. A method is offered iff it's both
    *  configured (keys present) AND not in this list. Empty = nothing disabled. */
   disabledPaymentMethods: string[];
+  /** Test-mode rails this store enabled (PayPal, GCash, bank, PayMongo, Xendit). Empty = none. */
+  enabledRails: Rail[];
+  /** Shared HMAC secret for those rails' test-mode webhooks. Null until the store sets one. */
+  railWebhookSecret: string | null;
   /** Add-to-cart + checkout available (default true). Off → browse-only catalog. */
   cartEnabled: boolean;
   /** "Buy now" instant-checkout button shown (default true). Requires cartEnabled. */
@@ -186,6 +193,8 @@ export function parseStoreSettings(
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean),
+    enabledRails: parseEnabledRails(map.get('payment_rails')),
+    railWebhookSecret: map.get('rail_webhook_secret') ?? null,
     cartEnabled: map.get('cart_enabled') !== '0',
     buyNowEnabled: map.get('buy_now_enabled') !== '0',
     searchProvider: map.get('search_provider') === 'vector' ? 'vector'
@@ -245,6 +254,11 @@ export async function setFeatureEnabled(
  * Flip one payment method on/off at runtime. Stored as the set of DISABLED
  * methods (so the default — empty — means "offer everything that's configured").
  */
+/** Replace the store's enabled test-mode rails. Unknown names are dropped. */
+export async function setEnabledRails(db: D1Database, rails: readonly string[]): Promise<void> {
+  await setSetting(db, 'payment_rails', railsCsv(rails));
+}
+
 export async function setPaymentMethodDisabled(
   db: D1Database,
   method: string,
