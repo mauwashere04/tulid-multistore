@@ -59,6 +59,23 @@ export async function listPages(db: D1Database): Promise<Page[]> {
   return results ?? [];
 }
 
+/** Published privacy and terms pages, if this store has them. Nothing is invented. */
+export async function listPolicyPages(db: D1Database): Promise<PageLink[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT title, slug FROM pages
+       WHERE published = 1
+         AND (
+           lower(slug) IN ('privacy', 'privacy-policy', 'privacy-notice', 'terms', 'terms-of-service', 'terms-of-use', 'terms-and-conditions')
+           OR lower(title) LIKE 'privacy%'
+           OR lower(title) LIKE 'terms%'
+         )
+       ORDER BY title COLLATE NOCASE, id`,
+    )
+    .all<PageLink>();
+  return results ?? [];
+}
+
 export async function listPublishedPageLinks(db: D1Database): Promise<PageLink[]> {
   const { results } = await db.prepare(PUBLISHED_PAGE_LINKS_SQL).all<PageLink>();
   return results ?? [];

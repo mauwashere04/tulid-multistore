@@ -1,5 +1,5 @@
 ---
-import { canonicalOrigin } from '../features/tenant/context';
+import { canonicalOrigin, tenantDb } from '../features/tenant/context';
 import { env } from 'cloudflare:workers';
 import { getConfig } from '../config';
 import { publicOrigin } from '../features/http/origin';
@@ -7,6 +7,8 @@ import { normalizeSearchQuery } from '../features/search/query';
 import { EMPTY_MENUS, visibleItems } from '../features/navigation/db';
 import { getEmailProvider } from '../features/email';
 import { buildShellModel } from '../features/storefront/shell';
+import { listPolicyPages } from '../features/pages/db';
+import { themeText } from '../features/theme/text';
 import { themeFor } from '../themes/resolve';
 import { themeImageKey } from '../features/theme/installs';
 import { buildThemeVars } from '../features/theme/vars';
@@ -65,9 +67,12 @@ const accountsOn =
     : false;
 // Announcement bar: the message is its own on/off switch (empty = hidden). Astro
 // escapes both values on render, so admin-entered text can't inject markup.
-const themeAnnouncement = typeof install?.settings.announcement === 'string' ? install.settings.announcement.trim().slice(0, 80) : '';
-const announcement = themeAnnouncement || (Astro.locals.settings?.announcement ?? '');
+const themeHasAnnouncement = !!install?.settings && Object.hasOwn(install.settings, 'announcement');
+const announcement = themeHasAnnouncement
+  ? themeText(install?.settings, theme.manifest, 'announcement')
+  : (Astro.locals.settings?.announcement ?? '').trim().slice(0, 80) || themeText(undefined, theme.manifest, 'announcement');
 const announcementHref = Astro.locals.settings?.announcementHref ?? '';
+const legalPages = await listPolicyPages(tenantDb()).catch(() => []);
 const pageTitle = title ? `${title} — ${storeName}` : storeName;
 const query =
   Astro.url.pathname === '/search'
@@ -90,6 +95,7 @@ const shell = buildShellModel({
   announcementHref,
   headerItems,
   footerItems,
+  legalPages,
   searchQuery: query,
   cartEnabled,
   accountsEnabled: accountsOn,

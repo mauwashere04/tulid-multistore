@@ -24,6 +24,8 @@ export interface ShellInput {
   /** Menu items, already filtered to the publishable ones. */
   headerItems: MenuItem[];
   footerItems: MenuItem[];
+  /** Published pages that are actually a privacy or terms policy. */
+  legalPages?: { title: string; slug: string }[];
   /** Current search term, normalized, or '' when not on the search route. */
   searchQuery: string;
   cartEnabled: boolean;
@@ -31,6 +33,20 @@ export interface ShellInput {
 }
 
 const toLink = (item: MenuItem): StorefrontLink => ({ text: item.text, href: item.href });
+
+const PRIVACY = new Set(['privacy', 'privacy-policy', 'privacy-notice']);
+const TERMS = new Set(['terms', 'terms-of-service', 'terms-of-use', 'terms-and-conditions']);
+
+/** Link text is the page title. A store with no matching page gets no link. */
+export function legalLinksFor(pages: { title: string; slug: string }[]): StorefrontLink[] {
+  const published = pages.filter((page) => page.title.trim() && page.slug.trim());
+  const privacy = published.find((page) => PRIVACY.has(page.slug) || /^privacy(\s|$)/i.test(page.title.trim()));
+  const terms = published.find((page) => TERMS.has(page.slug) || /^terms(\s|$)/i.test(page.title.trim()));
+  const links: StorefrontLink[] = [];
+  if (privacy) links.push({ text: privacy.title.trim(), href: `/pages/${privacy.slug}` });
+  if (terms && terms.slug !== privacy?.slug) links.push({ text: terms.title.trim(), href: `/pages/${terms.slug}` });
+  return links;
+}
 
 export function buildShellModel(input: ShellInput): StorefrontShellModel {
   return {
@@ -50,6 +66,7 @@ export function buildShellModel(input: ShellInput): StorefrontShellModel {
       : null,
     headerLinks: input.headerItems.map(toLink),
     footerLinks: input.footerItems.map(toLink),
+    legalLinks: legalLinksFor(input.legalPages ?? []),
     search: { action: '/search', query: input.searchQuery },
     cart: { enabled: input.cartEnabled, href: '/cart' },
     account: { enabled: input.accountsEnabled, href: '/account' },

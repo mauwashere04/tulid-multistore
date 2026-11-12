@@ -7,6 +7,7 @@ import { themeFor } from '../themes/resolve';
 import { loadSections } from '../features/theme/sections';
 import { getConfig } from '../config';
 import { listCategories } from '../features/categories/db';
+import { themeText } from '../features/theme/text';
 
 // A store can point `/` at a page or a single product instead of the catalog.
 // Rewriting rather than duplicating those templates keeps one implementation of
@@ -38,6 +39,10 @@ const homeCategories =
     ? (await listCategories(tenantDb())).slice(0, 2)
     : [];
 const storeName = Astro.locals.settings?.storeName ?? 'This store';
+const promise = [1, 2, 3].map((n) => ({
+  title: themeText(install?.settings, theme.manifest, `promise_${n}_title`),
+  detail: themeText(install?.settings, theme.manifest, `promise_${n}_detail`),
+})).filter((item) => item.title);
 ---
 
 <Layout>
@@ -51,13 +56,18 @@ const storeName = Astro.locals.settings?.storeName ?? 'This store';
       </IndexTemplate>
       {theme.id === 'essentials' && (
         <div>
-          <section class="border-y border-line" aria-label="Store promises">
-            <div class="grid gap-0 sm:grid-cols-3">
-              <div class="flex items-baseline gap-3 border-line py-5 sm:border-r"><b class="font-serif text-[28px] font-medium">Shop</b><span class="text-sm text-muted">the full list</span></div>
-              <div class="flex items-baseline gap-3 border-line py-5 sm:border-r sm:px-6"><b class="font-serif text-[28px] font-medium">Yours</b><span class="text-sm text-muted">orders stay on this store</span></div>
-              <div class="flex items-baseline gap-3 py-5 sm:px-6"><b class="font-serif text-[28px] font-medium">Secure</b><span class="text-sm text-muted">checkout on this server</span></div>
-            </div>
-          </section>
+          {promise.length > 0 && (
+            <section class="border-y border-line" aria-label="Store promises">
+              <div class="grid gap-0 sm:grid-cols-3">
+                {promise.map((item, index) => (
+                  <div class:list={['flex items-baseline gap-3 py-5', index < promise.length - 1 && 'border-line sm:border-r sm:px-6', index === 0 && 'sm:px-0']}>
+                    <b class="font-serif text-[28px] font-medium">{item.title}</b>
+                    {item.detail && <span class="text-sm text-muted">{item.detail}</span>}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
           <section class="py-12 md:py-[72px]">
             <p class="text-xs font-semibold uppercase tracking-[0.12em] text-muted">Collections</p>
             <h2 class="mt-2 font-serif text-[30px] md:text-[40px]">Shop by category</h2>

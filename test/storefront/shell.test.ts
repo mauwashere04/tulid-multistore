@@ -4,7 +4,7 @@ import Header from '#theme/Header.astro';
 import Footer from '#theme/Footer.astro';
 import AltHeader from './fixtures/shell/AltHeader.astro';
 import StoreNav from '../../src/features/storefront/controls/StoreNav.astro';
-import { buildShellModel, type ShellInput } from '../../src/features/storefront/shell';
+import { buildShellModel, legalLinksFor, type ShellInput } from '../../src/features/storefront/shell';
 import type { MenuItem } from '../../src/features/navigation/db';
 
 const menuItem = (text: string, href: string): MenuItem =>
@@ -41,6 +41,18 @@ const render = async (component: unknown, model: unknown) => {
 };
 
 describe('buildShellModel', () => {
+  it('links privacy and terms only for pages the store has', () => {
+    expect(legalLinksFor([])).toEqual([]);
+    expect(legalLinksFor([{ title: 'About', slug: 'about' }])).toEqual([]);
+    expect(legalLinksFor([
+      { title: 'Privacy policy', slug: 'privacy' },
+      { title: 'Terms of service', slug: 'terms' },
+    ])).toEqual([
+      { text: 'Privacy policy', href: '/pages/privacy' },
+      { text: 'Terms of service', href: '/pages/terms' },
+    ]);
+  });
+
   it('falls back to the store name when there is no logo', () => {
     expect(buildShellModel(input()).logo).toBeNull();
   });

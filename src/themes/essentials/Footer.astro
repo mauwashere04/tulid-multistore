@@ -45,5 +45,8 @@ const { model } = Astro.props;
   </div>
   <div class="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-6 px-[clamp(16px,4vw,40px)] pb-8">
     <span>&copy; {model.storeName}</span>
+    {model.legalLinks.map((link) => (
+      <a class="inline-flex min-h-11 items-center underline-offset-[3px] hover:underline" href={link.href}>{link.text}</a>
+    ))}
   </div>
 </footer>

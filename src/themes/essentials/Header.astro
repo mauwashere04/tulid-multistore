@@ -19,18 +19,21 @@ interface Props {
 }
 
 const { model } = Astro.props;
-const bar = model.announcement ?? { text: 'Shop the full list', href: '/products' };
 ---
 
-<div class="bg-brand text-on-brand">
-  <div class="mx-auto max-w-[1280px] px-[clamp(16px,4vw,40px)] py-2 text-center text-[13px]">
-    {bar.href ? (
-      <a href={bar.href} class="underline-offset-2 hover:underline">{bar.text}</a>
-    ) : (
-      bar.text
-    )}
-  </div>
-</div>
+{
+  model.announcement && (
+    <div class="bg-brand text-on-brand">
+      <div class="mx-auto max-w-[1280px] px-[clamp(16px,4vw,40px)] py-2 text-center text-[13px]">
+        {model.announcement.href ? (
+          <a href={model.announcement.href} class="underline-offset-2 hover:underline">{model.announcement.text}</a>
+        ) : (
+          model.announcement.text
+        )}
+      </div>
+    </div>
+  )
+}
 
 <header class="sticky top-0 z-20 border-b border-line bg-paper">
   <div class="mx-auto flex h-[72px] max-w-[1280px] items-center gap-4 px-[clamp(16px,4vw,40px)] max-[767px]:h-[60px]">

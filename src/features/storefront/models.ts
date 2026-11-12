@@ -75,6 +75,8 @@ export interface StorefrontShellModel {
   announcement: { text: string; href: string | null } | null;
   headerLinks: StorefrontLink[];
   footerLinks: StorefrontLink[];
+  /** Published Privacy and Terms pages only. Empty when the store has neither. */
+  legalLinks: StorefrontLink[];
   /** Form action plus the current query, so the field repopulates on /search. */
   search: { action: string; query: string };
   cart: { enabled: boolean; href: string };
