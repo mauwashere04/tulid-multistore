@@ -1,7 +1,7 @@
 ---
 export const prerender = false;
 import PlatformLayout from '../../layouts/PlatformLayout.astro';
-import { consumePlatformLink, readPlatformLink, startOperatorSession } from '../../features/platform/platformAuth';
+import { consumePlatformLink, isPlatformAdmin, readPlatformLink, startMemberSession, startOperatorSession } from '../../features/platform/platformAuth';
 import { platformAudit } from '../../features/platform/actions';
 
 // GET shows a confirmation button only (mail scanners fetch GET URLs); POST spends the link and starts the session.
@@ -16,7 +16,8 @@ if (Astro.request.method === 'POST') {
   if (!email) {
     failure = 'This link is invalid, expired, or already used. Request a new one.';
   } else {
-    await startOperatorSession(Astro.cookies, email, secure);
+    if (isPlatformAdmin(email)) await startOperatorSession(Astro.cookies, email, secure);
+    else await startMemberSession(Astro.cookies, email, secure);
     await platformAudit(email, 'login', null);
     return Astro.redirect('/platform', 303);
   }

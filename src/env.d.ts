@@ -63,6 +63,7 @@ declare namespace App {
     platform?: boolean;
     /** The signed-in platform operator's email, set by the middleware on platform pages that passed the gate. */
     platformAdmin?: string;
+    platformRole?: 'platform' | 'member';
   }
 }
 

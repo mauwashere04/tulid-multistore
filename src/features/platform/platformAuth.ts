@@ -49,10 +49,12 @@ interface LinkPayload {
   x: number;
 }
 
+export type PlatformSessionRole = Role | 'member';
+
 export interface SessionPayload {
   s: typeof PLATFORM_SLUG;
   u: 0;
-  r: Role;
+  r: PlatformSessionRole;
   v: number;
   x: number;
   m: string;
@@ -97,7 +99,7 @@ export async function issuePlatformLink(email: string): Promise<{ token: string;
 export async function readPlatformLink(token: string | null | undefined): Promise<{ email: string; nonce: string } | null> {
   const p = await open<LinkPayload>('plink', token);
   if (!p || p.k !== 'plogin' || p.s !== PLATFORM_SLUG || typeof p.e !== 'string' || typeof p.n !== 'string' || typeof p.x !== 'number') return null;
-  if (p.x <= Math.floor(Date.now() / 1000) || !isPlatformAdmin(p.e)) return null;
+  if (p.x <= Math.floor(Date.now() / 1000)) return null;
   return { email: p.e, nonce: p.n };
 }
 
@@ -143,18 +145,32 @@ export function clearOperatorSession(cookies: AstroCookies): void {
   cookies.delete(PLATFORM_COOKIE, { path: '/' });
 }
 
+export async function startMemberSession(cookies: AstroCookies, email: string, secure: boolean): Promise<void> {
+  const token = await signPlatformSession({
+    s: PLATFORM_SLUG,
+    u: 0,
+    r: 'member',
+    v: await credentialVersion(),
+    x: Math.floor(Date.now() / 1000) + PLATFORM_SESSION_TTL,
+    m: normalizeOperatorEmail(email),
+  });
+  cookies.set(PLATFORM_COOKIE, token, { httpOnly: true, secure, sameSite: 'lax', path: '/', maxAge: PLATFORM_SESSION_TTL });
+}
+
 export type OperatorResult =
   | { status: 'none' }
   | { status: 'forbidden'; role: Role }
-  | { status: 'ok'; email: string };
+  | { status: 'ok'; email: string; role: 'platform' | 'member' };
 
-/** Who is asking on the platform host. */
+/** Who is asking on the platform host. Operators are the allowlist. Anyone else with a spent magic link is a member. */
 export async function resolveOperator(cookieValue: string | null | undefined): Promise<OperatorResult> {
   const p = await open<SessionPayload>('psession', cookieValue);
   if (!p || p.s !== PLATFORM_SLUG || typeof p.m !== 'string' || typeof p.v !== 'number' || typeof p.x !== 'number') return { status: 'none' };
   if (p.x <= Math.floor(Date.now() / 1000)) return { status: 'none' };
+  if (p.v !== (await credentialVersion())) return { status: 'none' };
+  if (p.r === 'member') return { status: 'ok', email: p.m, role: 'member' };
   if (!isRole(p.r)) return { status: 'none' };
   if (p.r !== 'platform') return { status: 'forbidden', role: p.r };
-  if (!isPlatformAdmin(p.m) || p.v !== (await credentialVersion())) return { status: 'none' };
-  return { status: 'ok', email: p.m };
+  if (!isPlatformAdmin(p.m)) return { status: 'none' };
+  return { status: 'ok', email: p.m, role: 'platform' };
 }

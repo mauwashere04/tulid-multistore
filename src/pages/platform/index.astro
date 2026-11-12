@@ -15,12 +15,14 @@ import {
   startJump,
 } from '../../features/platform/actions';
 import { D1_FREE_LIMIT } from '../../features/platform/cap';
+import { storeFieldsForActor } from '../../features/platform/memberCreate';
 import { STEPS, type Job } from '../../features/platform/provision';
 
 // The platform dashboard. The middleware has already required an operator session (role platform) on the platform
 // host; store hosts never reach this file. One page, POST actions (create, resume, resend, revoke, jump), and the
 // same data as JSON for scripts when the request says `Accept: application/json`.
 const operator = Astro.locals.platformAdmin!;
+const actorRole = Astro.locals.platformRole ?? 'platform';
 const wantsJson = (Astro.request.headers.get('accept') ?? '').includes('application/json');
 const devMode = (env as unknown as { BENCH_ENABLED?: string }).BENCH_ENABLED === '1';
 
@@ -36,7 +38,8 @@ if (Astro.request.method === 'POST') {
 
   if (action === 'create') {
     const sim = Number(str('simulate_d1'));
-    const res = await createStore(
+    const fields = storeFieldsForActor(
+      { email: operator, role: actorRole },
       {
         slug: str('slug').toLowerCase(),
         storeName: str('store_name'),
@@ -44,7 +47,12 @@ if (Astro.request.method === 'POST') {
         currency: str('currency').toLowerCase() || 'usd',
         hostname: str('hostname').toLowerCase(),
         themeId: str('theme_id').toLowerCase() || 'essentials',
-        ...(devMode && Number.isFinite(sim) && sim > 0 ? { simulateD1: sim } : {}),
+      },
+    );
+    const res = await createStore(
+      {
+        ...fields,
+        ...(devMode && actorRole === 'platform' && Number.isFinite(sim) && sim > 0 ? { simulateD1: sim } : {}),
       },
       operator,
     );
@@ -86,11 +94,12 @@ if (Astro.request.method === 'POST') {
   }
 }
 
-const stores = await listStores();
-const d1 = await d1Used();
-const jobs = await listJobs();
+const member = actorRole === 'member';
+const stores = member ? [] : await listStores();
+const d1 = member ? { used: 0, limit: D1_FREE_LIMIT } : await d1Used();
+const jobs = member ? [] : await listJobs();
 const invites = Object.fromEntries(await Promise.all(stores.map(async (s) => [s.slug, await listStoreInvites(s)] as const)));
-const audit = await recentPlatformAudit(wantsJson ? 100 : 12);
+const audit = member ? [] : await recentPlatformAudit(wantsJson ? 100 : 12);
 
 if (wantsJson) {
   return Response.json({
@@ -145,10 +154,12 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
   }
 
   <div class="mb-6 flex items-end justify-between">
-    <h1 class="font-serif text-3xl tracking-tight">Stores</h1>
-    <p id="d1-counter" class={`text-sm font-medium ${full ? 'text-red-700' : nearly ? 'text-amber-700' : 'text-muted'}`}>
-      D1 used: {d1.used}/{d1.limit}
-    </p>
+    <h1 class="font-serif text-3xl tracking-tight">{actorRole === 'member' ? 'Your stores' : 'Stores'}</h1>
+    {actorRole === 'platform' && (
+      <p id="d1-counter" class={`text-sm font-medium ${full ? 'text-red-700' : nearly ? 'text-amber-700' : 'text-muted'}`}>
+        D1 used: {d1.used}/{d1.limit}
+      </p>
+    )}
   </div>
   {
     nearly && (
@@ -162,7 +173,7 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
     )
   }
 
-  <div class="sm:overflow-x-auto">
+  {actorRole === 'platform' && <div class="sm:overflow-x-auto">}
     <table class="admin-table w-full text-left text-sm sm:min-w-[56rem]" id="stores-table">
       <thead>
         <tr class="border-b border-line text-[12px] font-medium text-faint">
@@ -235,7 +246,7 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
         }
       </tbody>
     </table>
-  </div>
+  </div>}
 
   <h2 class="mb-3 mt-10 font-semibold text-[13px] font-medium text-ink">Create a store</h2>
   <form method="POST" action="/platform" class="mb-3 grid max-w-3xl gap-3 sm:grid-cols-2" id="create-form">

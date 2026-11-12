@@ -366,6 +366,7 @@ async function platformRoute(context: APIContext, next: MiddlewareNext): Promise
   }
   if (operator.status === 'none') return context.redirect('/platform/login', 303);
   context.locals.platformAdmin = operator.email;
+  context.locals.platformRole = operator.role;
   return next();
 }
 
