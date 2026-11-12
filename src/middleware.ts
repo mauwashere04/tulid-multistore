@@ -31,6 +31,7 @@ import { PLATFORM_COOKIE, resolveOperator } from './features/platform/platformAu
 import { PLATFORM_HOST_DEV_PATHS } from './dev-routes/paths';
 import { THEME_LIVE_SQL, toThemeInstall, type ThemeInstallRow } from './features/theme/installs';
 import { getInstall } from './features/theme/db';
+import { safeRedirectTarget } from './features/import/shopify';
 
 /**
  * Admin auth gate. Protects BOTH the admin UI (`/admin/*`) and the admin API
@@ -211,8 +212,26 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
   return next();
 }
 
+async function importedRedirect(path: string): Promise<string | null> {
+  if (path.startsWith('/api') || path.startsWith('/admin') || path.startsWith('/_') || path.startsWith('/images')) return null;
+  try {
+    const row = await tenantDb()
+      .prepare('SELECT to_path FROM redirects WHERE from_path = ?1')
+      .bind(path)
+      .first<{ to_path: string }>();
+    return row ? safeRedirectTarget(path, row.to_path) : null;
+  } catch {
+    // The table is added in migration 0042. A store that has not migrated yet keeps working.
+    return null;
+  }
+}
+
 async function route(context: APIContext, next: MiddlewareNext): Promise<Response> {
   const path = context.url.pathname;
+  if (context.request.method === 'GET' || context.request.method === 'HEAD') {
+    const target = await importedRedirect(path);
+    if (target) return context.redirect(target, 301);
+  }
   const productError = path.startsWith('/products/') && context.url.searchParams.has('error');
 
   let response = isForbiddenFormOrigin(context.request, context.url)

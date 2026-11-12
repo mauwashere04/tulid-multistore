@@ -1,0 +1,11 @@
+{
+  "pages": [
+    {
+      "id": 800001,
+      "title": "FAKE About",
+      "handle": "fake-about",
+      "body_html": "<p>A fake page for the importer.</p>",
+      "published": true
+    }
+  ]
+}

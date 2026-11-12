@@ -1,0 +1,7 @@
+{
+  "redirects": [
+    { "id": 1, "path": "/products/old-tote", "target": "/products/fake-canvas-tote" },
+    { "id": 2, "path": "/collections/old", "target": "/categories/delta-goods" },
+    { "id": 3, "path": "/products/old-tote", "target": "https://evil.example/phish" }
+  ]
+}

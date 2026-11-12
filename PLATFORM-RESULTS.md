@@ -59,3 +59,34 @@ Local only. No deploy, no Cloudflare / Shopify / PayPal / PayMongo / Xendit acco
 
 - Dashboard create stays on the mock provisioner. A store that should answer HTTP is created with `scripts/add-store.mjs`, then the dev server is restarted. default kept, awaiting Mau.
 - New stores get `essentials` and a hero plus a product grid. default kept, awaiting Mau.
+
+## Phase 3 — Shopify importer
+
+**Built.** `scripts/import-shopify.mjs` reads `test/fixtures/FAKE-*` (products, pages, articles, redirects, reviews CSV, a 1×1 PNG). `src/features/import/shopify.ts` normalizes them: prices in cents, HTML stripped, remote image URLs counted and dropped, `fixture:` images kept, blog articles become pages, redirect targets must stay on-site. `adminRequestPlan` builds an Admin REST URL only when `SHOPIFY_ADMIN_TOKEN` is set and always returns `called: false`. Commit writes products, pages, redirects (migration `0042_import_redirects_reviews.sql`), and reviews into that store's local D1, and puts the fixture image in local R2. A GET to a stored `from_path` answers 301.
+
+**Ran.**
+
+- `npx vitest run src/features/import/shopify.test.ts` (passed). Dry-run report: products 2, active 1, images copied 1, remote images skipped 1, pages 1, articles 1, redirects 2, review rows 3, imported 2, skipped 1, `adminCalled` false.
+- With `SHOPIFY_ADMIN_TOKEN=not-a-real-token`, dry-run printed the Admin URL and `adminCalled` false. No fetch.
+- `--commit --store delta` after `0042` was applied locally. Rows: `fake-canvas-tote` 2400 cents, stock 12, image `import/FAKE-swatch.png`; `fake-mug` inactive, 1250 cents, stock 4. Two reviews. Image GET 200 on delta. `GET /products/old-tote` on delta is 301 to `/products/fake-canvas-tote`. `GET /collections/old` lands on `/categories/delta-goods`. Pages `fake-about` and `news-fake-note` are 200. The same product on alpha is 404.
+- `npm run check` (0 errors).
+
+**Unverified.**
+
+- A second commit was not re-checked for idempotency in the browser. The SQL uses `WHERE NOT EXISTS` plus `UPDATE` for products and pages, and `ON CONFLICT` for redirects.
+- Inactive products still have a public URL. The product route does not hide `active = 0`. That was already the case; the import sets the flag.
+- Reviews are stored and not rendered on the product page.
+- No real Shopify shop, token, or CDN fetch.
+
+**Assumptions.**
+
+- "Generic Shopify import" means a recorded Admin REST-shaped JSON subset plus a reviews CSV, not a live OAuth app.
+- One product row per Shopify product. The first variant's price is the price. Stock is the sum of variant inventory.
+- Blog articles become pages whose slug is `<blog_handle>-<handle>`.
+- Images that are not `fixture:<filename>` are skipped. Nothing is downloaded.
+- The importer commits into an existing local store (`--store delta` in this run). It does not create the store.
+
+**Decisions for Mau.**
+
+- Admin API stays unwired. A token only prints the URL. default kept, awaiting Mau.
+- Reviews live in `product_reviews` and are not shown on the storefront yet. default kept, awaiting Mau.
