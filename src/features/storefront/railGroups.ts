@@ -26,7 +26,7 @@ export const RAIL_COPY: Record<string, { name: string; sub: string }> = {
   xendit: { name: 'Xendit', sub: 'E-wallets, cards and online banking on a Xendit page' },
   gcash: { name: 'GCash transfer', sub: 'Send to our GCash number, then upload your receipt' },
   bank: { name: 'Bank transfer', sub: 'Transfer to our bank account, then upload your receipt' },
-  cod: { name: 'Cash on delivery', sub: 'Pay when your order arrives' },
+  cod: { name: 'Cash on delivery', sub: 'Pay the rider in cash' },
   lightning: { name: 'Bitcoin Lightning', sub: 'Scan a Lightning invoice' },
   opennode: { name: 'Bitcoin', sub: 'On-chain or Lightning via OpenNode' },
   demo: { name: 'Demo order', sub: 'No payment is taken' },

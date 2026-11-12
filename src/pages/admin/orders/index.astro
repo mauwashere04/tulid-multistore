@@ -91,6 +91,8 @@ const sortHref = (col: string) =>
     dir: sort === col && dir === 'desc' ? 'asc' : 'desc',
   });
 const arrow = (col: string) => (sort === col ? (dir === 'asc' ? ' ↑' : ' ↓') : '');
+const dateHref = (date: string | undefined) =>
+  queryHref('/admin/orders', { ...filterQuery, date, from: undefined, to: undefined, page: undefined });
 
 // Refunds a provider reported that no order claims — real money that moved, so
 // they surface here rather than sitting silently in a table.
@@ -110,11 +112,11 @@ const listErrorText = adminErrorMessage(listError);
 const db = tenantDb();
 const toFulfilCount = await countOrders(
   db,
-  orderFilterClause({ status: 'paid', fulfillment: 'unfulfilled', method: null, review: false }),
+  orderFilterClause({ status: 'paid', fulfillment: 'unfulfilled', method: null, review: false, date: null, from: null, to: null }),
 );
 const pendingCount = await countOrders(
   db,
-  orderFilterClause({ status: 'pending', fulfillment: null, method: null, review: false }),
+  orderFilterClause({ status: 'pending', fulfillment: null, method: null, review: false, date: null, from: null, to: null }),
 );
 const allCount = await countOrders(db);
 const itemCountRows = orders.length
@@ -285,14 +287,42 @@ const exportHref = queryHref('/admin/orders/export.csv', filterQuery);
       <p class="sub">{allCount === 1 ? '1 order' : `${allCount} orders`}</p>
     </div>
     <div class="actions">
-      <details class="menu">
-        <summary class="btn">Export</summary>
-        <div class="menu-pop">
-          <a href={exportHref} aria-label="Orders CSV">Orders CSV</a>
-          <a href="/admin/orders/supplier.csv" aria-label="Supplier file (CSV)">Supplier file (CSV)</a>
-          <a href="/admin/orders/supplier.xlsx" aria-label="Supplier file (XLSX)">Supplier file (XLSX)</a>
-        </div>
-      </details>
+      <button type="button" class="btn" id="open-export">Export</button>
+      <dialog id="export-dialog" class="admin-dialog" aria-labelledby="export-h">
+        <form method="get" action="/admin/orders/export-file" class="stack" style="gap:12px;padding:16px;min-width:280px">
+          <h2 id="export-h" style="font-size:18px;font-weight:600">Export orders</h2>
+          <fieldset>
+            <legend>Orders</legend>
+            <label><input type="radio" name="scope" value="page" checked /> Current page</label>
+            <label><input type="radio" name="scope" value="all" /> All orders</label>
+            <label><input type="radio" name="scope" value="selected" /> Selected</label>
+            <label><input type="radio" name="scope" value="filtered" /> Matching filters</label>
+          </fieldset>
+          <fieldset>
+            <legend>Format</legend>
+            <label><input type="radio" name="format" value="csv" checked /> CSV</label>
+            <label><input type="radio" name="format" value="xlsx" /> Excel</label>
+          </fieldset>
+          <fieldset>
+            <legend>Suppliers</legend>
+            <label><input type="radio" name="split" value="" checked /> One file</label>
+            <label><input type="radio" name="split" value="zip" /> One file per supplier, zipped</label>
+            <label><input type="radio" name="split" value="sheets" /> One sheet per supplier</label>
+          </fieldset>
+          <input type="hidden" name="ids" id="export-ids" value="" />
+          <input type="hidden" name="page_ids" value={orders.map((order) => order.public_id).filter(Boolean).join(',')} />
+          {filters.status && <input type="hidden" name="status" value={filters.status} />}
+          {filters.fulfillment && <input type="hidden" name="fulfillment" value={filters.fulfillment} />}
+          {filters.method && <input type="hidden" name="method" value={filters.method} />}
+          {filters.date && <input type="hidden" name="date" value={filters.date} />}
+          {filters.from && <input type="hidden" name="from" value={filters.from} />}
+          {filters.to && <input type="hidden" name="to" value={filters.to} />}
+          <div style="display:flex;gap:8px;justify-content:flex-end">
+            <button type="button" class="btn" id="close-export">Cancel</button>
+            <button type="submit" class="btn primary">Export</button>
+          </div>
+        </form>
+      </dialog>
       {toFulfilCount > 0 && (
         <a class="btn primary" href="/admin/orders?status=paid&fulfillment=unfulfilled">
           Fulfil {toFulfilCount} {toFulfilCount === 1 ? 'order' : 'orders'}
@@ -319,6 +349,12 @@ const exportHref = queryHref('/admin/orders/export.csv', filterQuery);
   <form class="card" method="get" action="/admin/orders" style="margin-bottom:16px">
     {sort && <input type="hidden" name="sort" value={sort} />}
     {dir && <input type="hidden" name="dir" value={dir} />}
+    <div class="head-links" aria-label="Order date" style="margin:0;border:0;padding:8px 12px 0">
+      <a href={dateHref(undefined)} aria-current={!filters.date ? 'page' : undefined}>All time</a>
+      <a href={dateHref('today')} aria-current={filters.date === 'today' ? 'page' : undefined}>Today</a>
+      <a href={dateHref('7')} aria-current={filters.date === '7' ? 'page' : undefined}>Last 7 days</a>
+      <a href={dateHref('30')} aria-current={filters.date === '30' ? 'page' : undefined}>Last 30 days</a>
+    </div>
     <div class="filters">
       <label class="search">
         <span class="sr-only">Search</span>
@@ -350,6 +386,18 @@ const exportHref = queryHref('/admin/orders/export.csv', filterQuery);
           <option value="fulfilled" selected={filters.fulfillment === 'fulfilled'}>Fulfilled</option>
         </select>
       </label>
+    </div>
+    <div class="filters">
+      <label class="sel">
+        <span>From</span>
+        <input type="date" name="from" value={filters.from ?? ''} />
+      </label>
+      <label class="sel">
+        <span>To</span>
+        <input type="date" name="to" value={filters.to ?? ''} />
+      </label>
+      <button class="btn sm" type="submit" name="date" value="custom">Apply dates</button>
+      {filters.date && <input type="hidden" name="date" value={filters.date} />}
     </div>
     <div class="bulk" id="order-bulk" role="status" hidden>
       <span id="order-bulk-count">0 selected</span>
@@ -501,6 +549,15 @@ const exportHref = queryHref('/admin/orders/export.csv', filterQuery);
       }
       window.location.reload();
     });
+    const exportDialog = document.getElementById('export-dialog');
+    document.getElementById('open-export')?.addEventListener('click', () => {
+      const field = document.getElementById('export-ids');
+      if (field instanceof HTMLInputElement) field.value = selected().map((box) => box.value).filter(Boolean).join(',');
+      if (exportDialog instanceof HTMLDialogElement) exportDialog.showModal();
+    });
+    document.getElementById('close-export')?.addEventListener('click', () => {
+      if (exportDialog instanceof HTMLDialogElement) exportDialog.close();
+    });
   </script>
 </AdminLayout>
 
@@ -512,6 +569,9 @@ const exportHref = queryHref('/admin/orders/export.csv', filterQuery);
   .search input { border: 0; background: transparent; flex: 1; min-width: 0; font: inherit; color: inherit; min-height: 44px; }
   .search input:focus { outline: none; }
   .sel select { border: 0; background: transparent; font: inherit; color: inherit; }
+  #export-dialog { margin: auto; max-width: calc(100vw - 24px); }
+  #export-dialog label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+  #export-dialog fieldset { border: 0; padding: 0; margin: 0; }
   @media (max-width: 767px) {
     .ph { flex-wrap: wrap; }
     .ph .actions { width: 100%; }

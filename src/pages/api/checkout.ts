@@ -252,8 +252,8 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
   // and Demo has none. Without this, OpenNode charged no shipping at all and Demo
   // billed whichever rate sorted first — both silently wrong once a merchant can
   // edit rates. Stripe collects the address itself and continues below.
-  const IN_APP_SHIPPING_RAILS = ['lightning', 'opennode', 'demo', 'paypal', 'gcash', 'bank', 'paymongo', 'xendit'];
-  if (IN_APP_SHIPPING_RAILS.includes(selected) && shippingApplies) {
+  const IN_APP_SHIPPING_RAILS = ['lightning', 'opennode', 'demo', 'paypal', 'gcash', 'bank', 'paymongo', 'xendit', 'cod'];
+  if (selected === 'cod' || (IN_APP_SHIPPING_RAILS.includes(selected) && shippingApplies)) {
     const params = new URLSearchParams({ method: selected });
     if (productPublicId) {
       params.set('product_id', productPublicId);

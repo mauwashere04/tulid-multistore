@@ -5,6 +5,8 @@ export interface Product {
   id: number;
   public_id: string | null;
   name: string;
+  /** Who fulfils this product. Blank exports as Unassigned. */
+  supplier?: string | null;
   slug: string;
   description: string | null;
   price_cents: number;

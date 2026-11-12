@@ -33,7 +33,8 @@ type Section =
   | 'payments'
   | 'rails'
   | 'supplier'
-  | 'settings';
+  | 'settings'
+  | 'policies';
 
 interface Props {
   title?: string;
@@ -84,6 +85,7 @@ const allNav: AdminNavItem[] = [
   { key: 'shipping', label: 'Shipping', href: '/admin/shipping', icon: 'ship', group: 'ops' },
   { key: 'payments', label: 'Payments', href: '/admin/payments', icon: 'pay', group: 'ops', count: reviewCount },
   { key: 'supplier', label: 'Supplier export', href: '/admin/orders/supplier', icon: 'export', group: 'ops' },
+  { key: 'policies', label: 'Policies', href: '/admin/policies', icon: 'pages', group: 'foot' },
   { key: 'settings', label: 'Settings', href: '/admin/settings', icon: 'settings', group: 'foot' },
   { key: 'users', label: 'Users & access', href: '/admin/users', icon: 'users', group: 'foot' },
 ];

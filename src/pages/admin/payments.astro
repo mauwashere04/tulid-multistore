@@ -95,6 +95,27 @@ const on = (rail: string) => settings.paymentTestMode && settings.enabledPayment
             </label>
           </div>
         </section>
+        <p class="grp">Pay on delivery</p>
+        <section class="card">
+          <label class="rail-row">
+            <span class="mark">COD</span>
+            <span class="tx"><b>Cash on delivery</b><span>The customer pays the rider in cash. No card is charged.</span></span>
+            <span class="st">
+              <span class:list={['chip', settings.codEnabled ? 'ok' : 'neutral']}>{settings.codEnabled ? 'On' : 'Off'}</span>
+              <input type="checkbox" name="cod_enabled" role="switch" checked={settings.codEnabled === true} aria-label="Cash on delivery on" />
+            </span>
+          </label>
+          <div class="ex">
+            <label class="field">
+              <span>Delivery fee ({formatPrice(settings.codFeeCents ?? 0)})</span>
+              <input class="input" name="cod_fee_php" inputmode="decimal" value={((settings.codFeeCents ?? 0) / 100).toFixed(2)} />
+            </label>
+            <label class="field">
+              <span>Instructions shown at checkout and in the email</span>
+              <input class="input" name="cod_instructions" maxlength="300" value={settings.codInstructions || 'Cash on delivery: pay the rider in cash.'} />
+            </label>
+          </div>
+        </section>
         <p class="grp">E-wallets and cards (Philippines)</p>
         <section class="card">
           <label class="rail-row">

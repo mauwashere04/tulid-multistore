@@ -72,6 +72,11 @@ const inputClass =
   </div>
 
   <div>
+    <label class="block text-sm font-medium" for="supplier">Supplier</label>
+    <input id="supplier" name="supplier" type="text" value={product?.supplier ?? ''} placeholder="Unassigned if blank" class={inputClass} />
+  </div>
+
+  <div>
     <label class="block text-sm font-medium" for="slug">
       Slug <span class="text-faint">(URL — blank to auto-generate from name)</span>
     </label>

@@ -46,6 +46,9 @@ export type SettingKey =
   | 'home_page' // what / renders: 'page:<id>' | 'product:<id>'; absent = the catalog list
   | 'announcement' // storefront announcement bar text; absent/empty = bar hidden
   | 'announcement_href' // optional link for the announcement bar
+  | 'cod_enabled' // '1' = cash on delivery is offered
+  | 'cod_fee_cents' // flat cash-on-delivery fee, in minor units
+  | 'cod_instructions' // sentence shown at checkout and in the confirmation email
   | 'email_from' // sender address; absent = build-time default
   | 'store_url' // origin last seen serving a settlement, so the cron can build order links
   | 'email_from_name' // sender display name; absent = store name
@@ -108,6 +111,10 @@ export interface StoreSettings {
   announcement: string | null;
   /** Optional destination making the whole announcement bar clickable. */
   announcementHref: string | null;
+  /** Cash on delivery, a manual method. Off until the store turns it on. */
+  codEnabled?: boolean;
+  codFeeCents?: number;
+  codInstructions?: string | null;
   emailFrom: string | null;
   emailFromName: string | null;
   emailNotifyTo: string | null;
@@ -217,6 +224,9 @@ export function parseStoreSettings(
     homePage: map.get('home_page') ?? null,
     announcement: map.get('announcement') ?? null,
     announcementHref: map.get('announcement_href') ?? null,
+    codEnabled: map.get('cod_enabled') === '1',
+    codFeeCents: Math.max(0, Math.round(Number(map.get('cod_fee_cents') ?? '0')) || 0),
+    codInstructions: map.get('cod_instructions') ?? null,
     emailFrom: map.get('email_from') ?? null,
     emailFromName: map.get('email_from_name') ?? null,
     emailNotifyTo: map.get('email_notify_to') ?? null,

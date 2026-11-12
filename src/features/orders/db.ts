@@ -46,6 +46,9 @@ export interface Order {
   delivery_method: string | null;
   ship_address: string | null; // JSON snapshot (ShippingAddress) or null
   created_at: string;
+  notes?: string | null;
+  tags?: string | null;
+  cod_fee_cents?: number;
 }
 
 export interface OrderItemInput {

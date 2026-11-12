@@ -7,12 +7,18 @@
 // purpose. Filtering one but not the other is the classic pagination bug — the
 // table shows 3 rows while the pager offers 12 pages of them.
 
+export type OrderDatePreset = 'today' | '7' | '30' | 'custom';
+
 export interface OrderFilters {
   status: OrderStatusFilter | null;
   fulfillment: 'fulfilled' | 'unfulfilled' | null;
   method: string | null;
   /** Only orders still needing refund reconciliation. */
   review: boolean;
+  /** Shopify-style date chip. Custom uses from/to (YYYY-MM-DD, UTC). */
+  date: OrderDatePreset | null;
+  from: string | null;
+  to: string | null;
 }
 
 export type OrderStatusFilter = 'paid' | 'partially_refunded' | 'refunded' | 'pending';
@@ -45,27 +51,42 @@ export const ORDER_METHOD_OPTIONS: { value: string; label: string }[] = [
   { value: 'lightning', label: 'Lightning' },
   { value: 'opennode', label: 'Bitcoin (OpenNode)' },
   { value: 'demo', label: 'Demo' },
+  { value: 'paymongo', label: 'PayMongo' },
+  { value: 'cod', label: 'Cash on delivery' },
 ];
 
 const isStatus = (v: string | null): v is OrderStatusFilter =>
   v !== null && Object.prototype.hasOwnProperty.call(STATUS, v);
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const dayOrNull = (value: string | null) => (value && DAY.test(value) ? value : null);
+
 export function parseOrderFilters(params: URLSearchParams): OrderFilters {
   const status = params.get('status');
   const fulfillment = params.get('fulfillment');
   const method = params.get('method');
+  const date = params.get('date');
   return {
     status: isStatus(status) ? status : null,
     fulfillment:
       fulfillment === 'fulfilled' || fulfillment === 'unfulfilled' ? fulfillment : null,
     method: ORDER_METHOD_OPTIONS.some((o) => o.value === method) ? method : null,
     review: params.get('review') === '1',
+    date: date === 'today' || date === '7' || date === '30' || date === 'custom' ? date : null,
+    from: dayOrNull(params.get('from')),
+    to: dayOrNull(params.get('to')),
   };
+}
+
+function utcDay(offsetDays: number): string {
+  const now = new Date();
+  now.setUTCDate(now.getUTCDate() + offsetDays);
+  return now.toISOString().slice(0, 10);
 }
 
 /** True when any filter is narrowing the list (drives the "clear" affordance). */
 export function hasOrderFilters(f: OrderFilters): boolean {
-  return f.status !== null || f.fulfillment !== null || f.method !== null || f.review;
+  return f.status !== null || f.fulfillment !== null || f.method !== null || f.review || f.date !== null;
 }
 
 /** The filters as query params, for building sort/pagination links that keep them. */
@@ -75,6 +96,9 @@ export function orderFilterParams(f: OrderFilters): Record<string, string | unde
     fulfillment: f.fulfillment ?? undefined,
     method: f.method ?? undefined,
     review: f.review ? '1' : undefined,
+    date: f.date ?? undefined,
+    from: f.date === 'custom' ? f.from ?? undefined : undefined,
+    to: f.date === 'custom' ? f.to ?? undefined : undefined,
   };
 }
 
@@ -98,6 +122,16 @@ export function orderFilterClause(f: OrderFilters): { where: string; params: str
     params.push(f.method);
   }
   if (f.review) parts.push('refund_review_reason IS NOT NULL AND refund_reviewed_at IS NULL');
+  if (f.date === 'today') {
+    parts.push('date(created_at) = ?');
+    params.push(utcDay(0));
+  } else if (f.date === '7' || f.date === '30') {
+    parts.push('date(created_at) >= ?');
+    params.push(utcDay(f.date === '7' ? -6 : -29));
+  } else if (f.date === 'custom' && f.from && f.to) {
+    parts.push('date(created_at) >= ? AND date(created_at) <= ?');
+    params.push(f.from <= f.to ? f.from : f.to, f.from <= f.to ? f.to : f.from);
+  }
 
   return {
     where: parts.length ? `WHERE ${parts.join(' AND ')}` : '',

@@ -68,10 +68,14 @@ const accountsOn =
 // Announcement bar: the message is its own on/off switch (empty = hidden). Astro
 // escapes both values on render, so admin-entered text can't inject markup.
 const themeHasAnnouncement = !!install?.settings && Object.hasOwn(install.settings, 'announcement');
-const announcement = themeHasAnnouncement
-  ? themeText(install?.settings, theme.manifest, 'announcement')
-  : (Astro.locals.settings?.announcement ?? '').trim().slice(0, 80) || themeText(undefined, theme.manifest, 'announcement');
-const announcementHref = Astro.locals.settings?.announcementHref ?? '';
+const announcementOn = !install?.settings || install.settings.announcement_enabled !== false;
+const announcement = announcementOn
+  ? (themeHasAnnouncement
+    ? themeText(install?.settings, theme.manifest, 'announcement')
+    : (Astro.locals.settings?.announcement ?? '').trim().slice(0, 80) || themeText(undefined, theme.manifest, 'announcement'))
+  : '';
+const themeLink = themeText(install?.settings, theme.manifest, 'announcement_link', 200);
+const announcementHref = themeLink || Astro.locals.settings?.announcementHref || '';
 const legalPages = await listPolicyPages(tenantDb()).catch(() => []);
 const pageTitle = title ? `${title} — ${storeName}` : storeName;
 const query =

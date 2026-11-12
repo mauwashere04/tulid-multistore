@@ -16,12 +16,15 @@ describe('parseOrderFilters', () => {
       fulfillment: 'fulfilled',
       method: 'lightning',
       review: true,
+      date: null,
+      from: null,
+      to: null,
     });
   });
 
   it('drops values that are not on the whitelist', () => {
     const f = parse('status=bogus&fulfillment=maybe&method=paypal&review=yes');
-    expect(f).toEqual({ status: null, fulfillment: null, method: null, review: false });
+    expect(f).toEqual({ status: null, fulfillment: null, method: null, review: false, date: null, from: null, to: null });
   });
 
   it('is empty with no params', () => {
@@ -84,6 +87,9 @@ describe('orderFilterClause', () => {
       fulfillment: undefined,
       method: 'demo',
       review: '1',
+      date: undefined,
+      from: undefined,
+      to: undefined,
     });
   });
 });

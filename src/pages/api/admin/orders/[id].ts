@@ -90,6 +90,18 @@ export const POST: APIRoute = async ({ request, params, locals, redirect }) => {
     if (ok) await audit(locals.admin, 'order_fulfilled', publicId, { carrier, tracking }, request);
     return ok ? redirect(`/admin/orders/${publicId}?notice=fulfilled`, 303) : redirect(`/admin/orders/${publicId}?error=not-fulfilled`, 303);
   }
+  if (action === 'notes') {
+    await tenantDb()
+      .prepare('UPDATE orders SET notes = ?, tags = ? WHERE id = ?')
+      .bind(String(form.get('notes') ?? '').slice(0, 2000), String(form.get('tags') ?? '').slice(0, 200), id)
+      .run();
+    return back;
+  }
+  if (action === 'mark_paid') {
+    if (existing.payment_method !== 'cod' || existing.status !== 'pending') return back;
+    await tenantDb().prepare("UPDATE orders SET status = 'paid' WHERE id = ? AND status = 'pending'").bind(id).run();
+    return redirect(`/admin/orders/${publicId}?notice=paid`, 303);
+  }
 
   const fail = (msg: string) =>
     redirect(`/admin/orders/${publicId}?error=${encodeURIComponent(msg)}`, 303);

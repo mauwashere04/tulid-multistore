@@ -39,10 +39,17 @@ const homeCategories =
     ? (await listCategories(tenantDb())).slice(0, 2)
     : [];
 const storeName = Astro.locals.settings?.storeName ?? 'This store';
-const promise = [1, 2, 3].map((n) => ({
-  title: themeText(install?.settings, theme.manifest, `promise_${n}_title`),
-  detail: themeText(install?.settings, theme.manifest, `promise_${n}_detail`),
-})).filter((item) => item.title);
+const promise = [1, 2, 3].flatMap((n) => {
+  const enabled = !install?.settings || install.settings[`promise_${n}_enabled`] !== false;
+  if (!enabled) return [];
+  const title = themeText(install?.settings, theme.manifest, `promise_${n}_title`);
+  if (!title) return [];
+  return [{
+    title,
+    detail: themeText(install?.settings, theme.manifest, `promise_${n}_detail`),
+    href: themeText(install?.settings, theme.manifest, `promise_${n}_link`, 200),
+  }];
+});
 ---
 
 <Layout>
@@ -61,8 +68,11 @@ const promise = [1, 2, 3].map((n) => ({
               <div class="grid gap-0 sm:grid-cols-3">
                 {promise.map((item, index) => (
                   <div class:list={['flex items-baseline gap-3 py-5', index < promise.length - 1 && 'border-line sm:border-r sm:px-6', index === 0 && 'sm:px-0']}>
-                    <b class="font-serif text-[28px] font-medium">{item.title}</b>
-                    {item.detail && <span class="text-sm text-muted">{item.detail}</span>}
+                    {item.href ? (
+                      <a href={item.href}><b class="font-serif text-[28px] font-medium">{item.title}</b>{item.detail && <span class="text-sm text-muted"> {item.detail}</span>}</a>
+                    ) : (
+                      <span><b class="font-serif text-[28px] font-medium">{item.title}</b>{item.detail && <span class="text-sm text-muted"> {item.detail}</span>}</span>
+                    )}
                   </div>
                 ))}
               </div>
@@ -101,7 +111,24 @@ const promise = [1, 2, 3].map((n) => ({
       )}
       </div>
     ) : (
-      <ProductList />
+      <div>
+        {theme.id === 'essentials' && promise.length > 0 && (
+          <section class="border-b border-line" aria-label="Store promises">
+            <div class="grid gap-0 sm:grid-cols-3">
+              {promise.map((item, index) => (
+                <div class:list={['flex items-baseline gap-3 py-5', index < promise.length - 1 && 'border-line sm:border-r sm:px-6', index === 0 && 'sm:px-0']}>
+                  {item.href ? (
+                    <a href={item.href}><b class="font-serif text-[28px] font-medium">{item.title}</b>{item.detail && <span class="text-sm text-muted"> {item.detail}</span>}</a>
+                  ) : (
+                    <span><b class="font-serif text-[28px] font-medium">{item.title}</b>{item.detail && <span class="text-sm text-muted"> {item.detail}</span>}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+        <ProductList />
+      </div>
     )
   }
 </Layout>

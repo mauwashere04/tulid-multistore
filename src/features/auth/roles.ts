@@ -71,7 +71,7 @@ export function capabilityFor(pathname: string): Capability {
   ) {
     return 'catalog';
   }
-  if (under(p, '/admin/settings') || under(p, '/admin/shipping') || under(p, '/api/admin/email')) return 'settings';
+  if (under(p, '/admin/settings') || under(p, '/admin/shipping') || under(p, '/admin/policies') || under(p, '/api/admin/policies') || under(p, '/api/admin/email')) return 'settings';
   if (under(p, '/admin/payment-rails') || under(p, '/api/admin/payment-rails')) return 'settings';
   if (under(p, '/admin/payments') || under(p, '/api/admin/payments')) return 'verify';
   if (under(p, '/admin/setup')) return 'setup';

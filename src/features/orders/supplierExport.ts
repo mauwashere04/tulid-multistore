@@ -19,6 +19,9 @@ export interface SupplierLine {
   quantity: number;
   lineTotal: string;
   status: string;
+  /** Product supplier, or Unassigned when the product has none. */
+  supplier?: string;
+  created?: string;
 }
 
 export const DEFAULT_SUPPLIER_COLUMNS: SupplierColumn[] = [
@@ -94,8 +97,19 @@ function xml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
-/** One worksheet, stored (uncompressed) xlsx. Enough for a supplier to open in a spreadsheet. */
-export function tableToXlsx(table: { headers: string[]; rows: string[][] }): Uint8Array {
+export function splitBySupplier(lines: SupplierLine[]): Map<string, SupplierLine[]> {
+  const groups = new Map<string, SupplierLine[]>();
+  for (const line of lines) {
+    const key = line.supplier?.trim() || 'Unassigned';
+    const list = groups.get(key) ?? [];
+    list.push(line);
+    groups.set(key, list);
+  }
+  if (groups.size === 0) groups.set('Unassigned', []);
+  return groups;
+}
+
+function sheetXml(table: { headers: string[]; rows: string[][] }): string {
   const rows = [table.headers, ...table.rows];
   const sheetRows = rows
     .map((row, r) => {
@@ -105,15 +119,33 @@ export function tableToXlsx(table: { headers: string[]; rows: string[][] }): Uin
       return `<row r="${r + 1}">${cells}</row>`;
     })
     .join('');
-  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>`;
+}
+
+/** One worksheet, stored (uncompressed) xlsx. Enough for a supplier to open in a spreadsheet. */
+export function tableToXlsx(table: { headers: string[]; rows: string[][] }): Uint8Array {
+  return tablesToXlsx([{ name: 'Orders', table }]);
+}
+
+export function tablesToXlsx(sheets: Array<{ name: string; table: { headers: string[]; rows: string[][] } }>): Uint8Array {
+  const list = sheets.length > 0 ? sheets : [{ name: 'Orders', table: { headers: [], rows: [] } }];
+  const overrides = list
+    .map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`)
+    .join('');
+  const sheetTags = list
+    .map((sheet, i) => `<sheet name="${xml((sheet.name.replace(/[\\/?*[\]:]/g, ' ').trim().slice(0, 28) || 'Sheet') + ' ' + (i + 1))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
+    .join('');
+  const rels = list
+    .map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`)
+    .join('');
   const files: Array<[string, string]> = [
     ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
 <Default Extension="xml" ContentType="application/xml"/>
 <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+${overrides}
 </Types>`],
     ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
@@ -121,14 +153,22 @@ export function tableToXlsx(table: { headers: string[]; rows: string[][] }): Uin
 </Relationships>`],
     ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-<sheets><sheet name="Orders" sheetId="1" r:id="rId1"/></sheets></workbook>`],
+<sheets>${sheetTags}</sheets></workbook>`],
     ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+${rels}
 </Relationships>`],
-    ['xl/worksheets/sheet1.xml', sheet],
+    ...list.map((sheet, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sheet.table)] as [string, string]),
   ];
   return zipStore(files.map(([name, text]) => [name, new TextEncoder().encode(text)] as [string, Uint8Array]));
+}
+
+export function zipTextFiles(files: Array<[string, string]>): Uint8Array {
+  return zipStore(files.map(([name, text]) => [name, new TextEncoder().encode(text)] as [string, Uint8Array]));
+}
+
+export function zipBinaryFiles(files: Array<[string, Uint8Array]>): Uint8Array {
+  return zipStore(files);
 }
 
 function colName(index: number): string {

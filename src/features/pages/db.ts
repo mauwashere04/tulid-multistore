@@ -66,9 +66,11 @@ export async function listPolicyPages(db: D1Database): Promise<PageLink[]> {
       `SELECT title, slug FROM pages
        WHERE published = 1
          AND (
-           lower(slug) IN ('privacy', 'privacy-policy', 'privacy-notice', 'terms', 'terms-of-service', 'terms-of-use', 'terms-and-conditions')
+           lower(slug) IN ('privacy', 'privacy-policy', 'privacy-notice', 'terms', 'terms-of-service', 'terms-of-use', 'terms-and-conditions', 'refund', 'refund-policy', 'refunds', 'shipping', 'shipping-policy')
            OR lower(title) LIKE 'privacy%'
            OR lower(title) LIKE 'terms%'
+           OR lower(title) LIKE 'refund%'
+           OR lower(title) LIKE 'shipping%'
          )
        ORDER BY title COLLATE NOCASE, id`,
     )

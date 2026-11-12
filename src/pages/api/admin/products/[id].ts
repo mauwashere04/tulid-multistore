@@ -191,6 +191,7 @@ export const POST: APIRoute = async ({ request, params, redirect, locals }) => {
   }
 
   await updateProduct(tenantDb(), id, { ...parsed.data, image_key, slug });
+  await tenantDb().prepare('UPDATE products SET supplier = ? WHERE id = ?').bind(String(form.get('supplier') ?? '').trim().slice(0, 120), id).run();
   // Price and stock edits are audited with before and after; other edits are logged without the numbers.
   const priceChanged = existing.price_cents !== parsed.data.price_cents;
   const stockChanged = existing.stock !== parsed.data.stock;

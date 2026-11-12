@@ -22,8 +22,8 @@ export const GET: APIRoute = async () => {
 export async function loadSupplierLines(): Promise<SupplierLine[]> {
   const { results } = await tenantDb()
     .prepare(
-      `SELECT o.public_id, o.id, o.email, o.status, o.currency,
-              i.name, i.quantity, i.price_cents, p.slug AS sku
+      `SELECT o.public_id, o.id, o.email, o.status, o.currency, o.created_at,
+              i.name, i.quantity, i.price_cents, p.slug AS sku, COALESCE(p.supplier, '') AS supplier
        FROM orders o
        JOIN order_items i ON i.order_id = o.id
        LEFT JOIN products p ON p.id = i.product_id
@@ -36,10 +36,12 @@ export async function loadSupplierLines(): Promise<SupplierLine[]> {
       email: string | null;
       status: string;
       currency: string;
+      created_at: string;
       name: string;
       quantity: number;
       price_cents: number;
       sku: string | null;
+      supplier: string;
     }>();
   return (results ?? []).map((row) => ({
     orderRef: row.public_id ?? String(row.id),
@@ -49,5 +51,7 @@ export async function loadSupplierLines(): Promise<SupplierLine[]> {
     quantity: row.quantity,
     lineTotal: toMajorUnits(row.price_cents * row.quantity, row.currency).toFixed(currencyDecimals(row.currency)),
     status: row.status,
+    supplier: row.supplier?.trim() || 'Unassigned',
+    created: row.created_at,
   }));
 }

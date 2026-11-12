@@ -44,6 +44,8 @@ const PAYMENT_LABELS: Record<string, string> = {
   lightning: 'Lightning',
   opennode: 'Bitcoin (OpenNode)',
   demo: 'Demo (no charge)',
+  paymongo: 'PayMongo (GCash, Maya or card)',
+  cod: 'Cash on delivery',
 };
 const paymentLabel = order.payment_method
   ? (PAYMENT_LABELS[order.payment_method] ?? order.payment_method)
@@ -194,8 +196,10 @@ const willEmailCustomer =
     )
   }
 
-  <dl class="mb-8 grid grid-cols-2 gap-x-8 gap-y-3 text-sm sm:max-w-lg">
-    <div>
+  <div class="order-layout">
+  <aside class="order-side">
+  <dl class="mb-8 grid grid-cols-2 gap-x-8 gap-y-3 text-sm">
+    <div class="money">
       <dt class="text-[13px] font-medium text-ink">Status</dt>
       <dd class="font-medium">{order.status}</dd>
     </div>
@@ -207,7 +211,7 @@ const willEmailCustomer =
       <dt class="text-[13px] font-medium text-ink">Email</dt>
       <dd>{order.email ?? '—'}</dd>
     </div>
-    <div>
+    <div class="money">
       <dt class="text-[13px] font-medium text-ink">Shipping</dt>
       <dd>
         {formatPrice(order.shipping_cents, order.currency)}
@@ -224,7 +228,7 @@ const willEmailCustomer =
     {
       order.discount_cents > 0 && (
         <div>
-          <dt class="text-[13px] font-medium text-ink">Discount</dt>
+          <dt class="text-[13px] font-medium text-ink money">Discount</dt>
           <dd>&minus;{formatPrice(order.discount_cents, order.currency)}</dd>
         </div>
       )
@@ -232,12 +236,12 @@ const willEmailCustomer =
     {
       order.tax_cents > 0 && (
         <div>
-          <dt class="text-[13px] font-medium text-ink">Tax</dt>
+          <dt class="text-[13px] font-medium text-ink money">Tax</dt>
           <dd>{formatPrice(order.tax_cents, order.currency)}</dd>
         </div>
       )
     }
-    <div>
+    <div class="money">
       <dt class="text-[13px] font-medium text-ink">Total</dt>
       <dd class="font-medium">{formatPrice(order.amount_total_cents, order.currency)}</dd>
     </div>
@@ -259,15 +263,47 @@ const willEmailCustomer =
         </div>
       )
     }
-    <div>
+    <div class="money">
       <dt class="text-[13px] font-medium text-ink">Payment method</dt>
       <dd>{paymentLabel}</dd>
     </div>
-    <div class="col-span-2">
+    <div class="col-span-2 money">
       <dt class="text-[13px] font-medium text-ink">Payment reference</dt>
       <dd class="font-mono text-xs break-all">{order.provider_session_id ?? '—'}</dd>
     </div>
   </dl>
+  <form method="POST" action={`/api/admin/orders/${order.public_id}`} class="card p-4">
+    <h2 class="mb-2 text-base font-semibold">Notes and tags</h2>
+    <label class="field">
+      <span>Notes</span>
+      <textarea class="input" name="notes" rows="3" placeholder="No notes yet">{order.notes ?? ''}</textarea>
+    </label>
+    <label class="field">
+      <span>Tags</span>
+      <input class="input" name="tags" value={order.tags ?? ''} placeholder="No tags" />
+    </label>
+    <button class="btn" type="submit" name="_action" value="notes">Save notes</button>
+  </form>
+  </aside>
+  <div class="order-main">
+  <section class="card mb-8 p-5">
+    <h2 class="mb-3 text-base font-semibold">Payment</h2>
+    <p>Status: {order.status}</p>
+    <p>Shipping: {formatPrice(order.shipping_cents, order.currency)}{order.shipping_label ? ` · ${order.shipping_label}` : ''}</p>
+    {order.discount_cents > 0 && <p>Discount: −{formatPrice(order.discount_cents, order.currency)}</p>}
+    {order.tax_cents > 0 && <p>Tax: {formatPrice(order.tax_cents, order.currency)}</p>}
+    {(order.cod_fee_cents ?? 0) > 0 && <p>Cash on delivery fee: {formatPrice(order.cod_fee_cents ?? 0, order.currency)}</p>}
+    <p class="font-medium">Total: {formatPrice(order.amount_total_cents, order.currency)}</p>
+    <p>{paymentLabel}</p>
+    {order.payment_method === 'cod' && order.status === 'pending' && (
+      <form method="POST" action={`/api/admin/orders/${order.public_id}`}>
+        <button class="btn primary" type="submit" name="_action" value="mark_paid">Mark as paid</button>
+      </form>
+    )}
+    {order.payment_method === 'cod' && (
+      <p class="mt-2 text-sm text-muted">{Astro.locals.settings?.codInstructions || 'Cash on delivery: pay the rider in cash.'}</p>
+    )}
+  </section>
 
   <RefundPanel order={order} timeZone={timeZone} />
 
@@ -700,4 +736,26 @@ const willEmailCustomer =
       </p>
     )
   }
+  <section class="card mt-8 p-5">
+    <h2 class="mb-3 text-base font-semibold">Timeline</h2>
+    <ol class="text-sm">
+      <li>Placed {formatDate(order.created_at, undefined, timeZone)}</li>
+      {order.status === 'paid' && <li>Marked paid</li>}
+      {order.fulfilled_at && <li>Fulfilled {formatDate(order.fulfilled_at, undefined, timeZone)}</li>}
+      {order.status === 'pending' && order.payment_method === 'cod' && <li>Waiting for cash on delivery</li>}
+    </ol>
+  </section>
+  </div>
+  </div>
 </AdminLayout>
+
+<style>
+  .order-layout { display: flex; flex-direction: column; gap: 16px; }
+  .order-main, .order-side { min-width: 0; }
+  .order-main { order: 1; }
+  .order-side { order: 2; }
+  .order-side .money { display: none; }
+  @media (min-width: 1024px) {
+    .order-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+  }
+</style>
