@@ -1,13 +1,14 @@
 ---
 import { tenantDb } from '../../features/tenant/context';
 import Layout from '../../layouts/Layout.astro';
-import ContentPage from '#theme/ContentPage.astro';
+import { themeFor } from '../../themes/resolve';
 import { getConfig } from '../../config';
 import { getPublishedPageBySlug } from '../../features/pages/db';
 import { pageImageDimensions } from '../../features/media/db';
 import { renderMarkdown, markdownExcerpt } from '../../features/pages/markdown';
 import { normalizePageLayout, pageLayoutStyle } from '../../features/pages/layouts';
 
+const ContentPage = themeFor(Astro.locals).components.ContentPage;
 const { slug } = Astro.params;
 const page = slug ? await getPublishedPageBySlug(tenantDb(), slug) : null;
 

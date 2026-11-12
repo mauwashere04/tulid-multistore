@@ -1,0 +1,10 @@
+/*
+ * Essentials Fork: the stylesheet entry for this package.
+ *
+ * scripts/theme-assets.mjs compiles it (Tailwind, with the shared base and override layers) into the immutable static
+ * asset /_themes/essentials-fork/<version>/theme.css. Per-store colour and font choices are layered on top at
+ * runtime as inline CSS custom properties; the tokens below are the defaults those choices override.
+ *
+ * Bump `version` in theme.json whenever this package's CSS changes: the URL carries the version and is cached forever.
+ */
+@import "../tokens.css";

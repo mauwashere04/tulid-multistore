@@ -23,7 +23,9 @@ export interface TenantEntry {
   canonicalOrigin: string;
   /** ISO 4217 code, lowercase. One currency per store. */
   currency: string;
-  /** Theme id from src/themes. Carried per store; the theme itself is still chosen at build time. */
+  /** The store's default theme id (a package under src/themes). Every theme is compiled into the Worker and chosen
+   *  per request; a store's live theme install (database) overrides this once it has one. Unknown ids fall back to
+   *  the default theme. */
   themeId: string;
   status: TenantStatus;
   /** ISO date the store was created (shown on the platform dashboard). */

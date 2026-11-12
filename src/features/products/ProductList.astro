@@ -1,5 +1,5 @@
 ---
-import Catalog from '#theme/Catalog.astro';
+import { themeFor } from '../../themes/resolve';
 import { loadCatalogPage } from '../storefront/catalog';
 import { getConfig } from '../../config';
 import { tenantDb } from '../tenant/context';
@@ -21,6 +21,7 @@ interface Props {
 }
 
 const { eyebrow = 'Shop', heading = 'All products' } = Astro.props;
+const Catalog = themeFor(Astro.locals).components.Catalog;
 
 const model = await loadCatalogPage(tenantDb(), {
   base: Astro.url.pathname,

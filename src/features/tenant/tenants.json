@@ -10,7 +10,7 @@
       "dbBinding": "DB_ALPHA",
       "canonicalOrigin": "http://alpha.localhost:8787",
       "currency": "usd",
-      "themeId": "default",
+      "themeId": "essentials",
       "status": "active",
       "createdAt": "2026-11-12"
     },
@@ -20,7 +20,7 @@
       "dbBinding": "DB_BETA",
       "canonicalOrigin": "http://beta.localhost:8787",
       "currency": "eur",
-      "themeId": "default",
+      "themeId": "essentials-fork",
       "status": "active",
       "createdAt": "2026-11-12"
     },
@@ -30,7 +30,7 @@
       "dbBinding": "DB_GAMMA",
       "canonicalOrigin": "http://gamma.localhost:8787",
       "currency": "usd",
-      "themeId": "default",
+      "themeId": "essentials",
       "status": "active",
       "createdAt": "2026-11-12"
     }

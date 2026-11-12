@@ -245,3 +245,30 @@ export interface ContentPageModel {
   /** Inline custom properties for the preset's measure and title alignment. */
   layoutStyle: string;
 }
+
+/**
+ * Home-page sections (tulid M2). The store's ordered section list is data (D1, `sections_json`), but a section is
+ * rendered ONLY by its theme's compiled component, from one of these models. Settings are resolved into the model
+ * upstream: a section never sees raw JSON, an image key, or a query.
+ */
+export interface HeroSectionModel {
+  heading: string;
+  subheading: string;
+  /** Optional background image, already resolved. */
+  image: StorefrontImage | null;
+  buttonLabel: string;
+  /** Root-relative or https link, validated upstream; '' hides the button. */
+  buttonHref: string;
+}
+
+export interface ProductGridSectionModel {
+  eyebrow: string;
+  heading: string;
+  products: ProductCardModel[];
+}
+
+export interface RichTextSectionModel {
+  heading: string;
+  /** Rendered, sanitized HTML (renderMarkdown), like ContentPageModel.html. */
+  html: string;
+}

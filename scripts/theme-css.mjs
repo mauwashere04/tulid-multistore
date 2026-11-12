@@ -28,6 +28,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { CONFIG_FILE, THEMES_DIR, discoverThemeIds, resolveConfiguredTheme } from './themes.mjs';
+import { writeThemeRegistry } from './theme-registry.mjs';
 
 /** One stylesheet per theme, so selecting a theme is an alias, not a rewrite. */
 export const GENERATED_CSS_DIR = 'src/styles/themes';
@@ -158,6 +159,9 @@ ${adminExclusions || '/* no themes */'}
   // above. Env-selected processes pass their per-theme tsconfig explicitly.
   const configured = resolveConfiguredTheme(root);
   writeIfChanged(resolve(root, SHARED_TSCONFIG), sharedTsconfig(configured.id));
+
+  // tulid M2: package themes (those with a theme.json) are validated and compiled into the generated registry.
+  writeThemeRegistry(root);
 
   return { ids, configured };
 }

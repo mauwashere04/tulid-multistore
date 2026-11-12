@@ -1,0 +1,72 @@
+{
+  "id": "essentials",
+  "name": "Essentials",
+  "version": "1.0.0",
+  "contract": "storefront-1",
+  "settings_schema": [
+    { "id": "color_brand", "type": "color", "label": "Brand colour", "default": "#111827", "cssVar": "--color-brand" },
+    { "id": "color_brand_hover", "type": "color", "label": "Brand hover colour", "default": "#374151", "cssVar": "--color-brand-hover" },
+    { "id": "color_accent", "type": "color", "label": "Link colour", "default": "#2563eb", "cssVar": "--color-accent" },
+    { "id": "color_ink", "type": "color", "label": "Text colour", "default": "#111827", "cssVar": "--color-ink" },
+    { "id": "color_paper", "type": "color", "label": "Page background", "default": "#faf8f4", "cssVar": "--color-paper" },
+    { "id": "color_surface", "type": "color", "label": "Panel background", "default": "#ffffff", "cssVar": "--color-surface" },
+    { "id": "font_body", "type": "font", "label": "Body font", "default": "system-sans", "cssVar": "--font-sans" },
+    { "id": "font_heading", "type": "font", "label": "Heading font", "default": "system-serif", "cssVar": "--font-serif" },
+    { "id": "radius", "type": "range", "label": "Corner radius", "default": 6, "min": 0, "max": 16, "step": 1, "unit": "px", "cssVar": "--radius-md" },
+    { "id": "logo", "type": "image", "label": "Logo", "default": null }
+  ],
+  "sections": {
+    "hero": {
+      "label": "Hero banner",
+      "schema": [
+        { "id": "heading", "type": "text", "label": "Heading", "default": "Welcome" },
+        { "id": "subheading", "type": "text", "label": "Subheading", "default": "" },
+        { "id": "image", "type": "image", "label": "Background image", "default": null },
+        { "id": "button_label", "type": "text", "label": "Button label", "default": "Shop now" },
+        { "id": "button_href", "type": "text", "label": "Button link", "default": "/products" }
+      ]
+    },
+    "product-grid": {
+      "label": "Product grid",
+      "schema": [
+        { "id": "eyebrow", "type": "text", "label": "Small label", "default": "Shop" },
+        { "id": "heading", "type": "text", "label": "Heading", "default": "Featured products" },
+        { "id": "collection", "type": "select", "label": "Collection", "default": "", "source": "collections" },
+        { "id": "limit", "type": "range", "label": "How many products", "default": 6, "min": 2, "max": 12, "step": 1 }
+      ]
+    },
+    "rich-text": {
+      "label": "Text block",
+      "schema": [
+        { "id": "heading", "type": "text", "label": "Heading", "default": "About us" },
+        { "id": "body", "type": "richtext", "label": "Text (Markdown)", "default": "Tell your story here." }
+      ]
+    }
+  },
+  "templates": {
+    "index": ["hero", "product-grid"]
+  },
+  "fonts": [
+    {
+      "id": "system-sans",
+      "family": "System sans",
+      "stack": "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+      "files": [],
+      "license": "System fonts; nothing is bundled"
+    },
+    {
+      "id": "system-serif",
+      "family": "System serif",
+      "stack": "'Hoefler Text', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif",
+      "files": [],
+      "license": "System fonts; nothing is bundled"
+    },
+    {
+      "id": "system-mono",
+      "family": "System mono",
+      "stack": "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace",
+      "files": [],
+      "license": "System fonts; nothing is bundled"
+    }
+  ]
+}

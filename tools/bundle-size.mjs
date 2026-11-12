@@ -7,11 +7,10 @@
 // wrangler (CI=1 so it does not stop at interactive prompts). A dry run never uploads or logs in.
 // It reads wrangler's own "Total Upload: X KiB / gzip: Y KiB" line, then sums raw and gzip -9 bytes of every
 // file in the outdir. Results are also written to .spike/bundle-<label>.json.
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gzipSync } from 'node:zlib';
+import { dryRunBundle, measureDir } from './lib/bundle.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -25,43 +24,15 @@ const LIMIT_GZIP = 3 * 1024 * 1024;
 
 let wrangler = null;
 if (flag('--run')) {
-  rmSync(outdir, { recursive: true, force: true });
-  const bin = join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
-  const res = spawnSync(
-    process.execPath,
-    [bin, 'deploy', '-c', 'dist/server/wrangler.json', '--dry-run', '--outdir', outdir],
-    {
-      cwd: root,
-      encoding: 'utf8',
-      maxBuffer: 64 * 1024 * 1024,
-      env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false', NO_COLOR: '1' },
-    },
-  );
-  const text = `${res.stdout ?? ''}\n${res.stderr ?? ''}`;
-  const m = /Total Upload:\s*([\d.]+)\s*KiB\s*\/\s*gzip:\s*([\d.]+)\s*KiB/.exec(text);
-  if (res.status !== 0 || !m) {
-    console.error(`wrangler dry run failed (exit ${res.status}). Last output:\n${text.slice(-1500)}`);
+  try {
+    wrangler = dryRunBundle(root, outdir);
+  } catch (error) {
+    console.error(error.message);
     process.exit(1);
   }
-  wrangler = { totalUploadKiB: Number(m[1]), gzipKiB: Number(m[2]) };
 }
 
-function walk(dir) {
-  const files = [];
-  for (const name of readdirSync(dir)) {
-    const p = join(dir, name);
-    if (statSync(p).isDirectory()) files.push(...walk(p));
-    else files.push(p);
-  }
-  return files;
-}
-
-const files = walk(outdir).map((p) => {
-  const buf = readFileSync(p);
-  return { file: relative(outdir, p).replaceAll('\\', '/'), raw: buf.length, gzip9: gzipSync(buf, { level: 9 }).length };
-});
-const sumRaw = files.reduce((n, f) => n + f.raw, 0);
-const sumGzip = files.reduce((n, f) => n + f.gzip9, 0);
+const { files, sumRaw, sumGzip } = measureDir(outdir);
 const mib = (n) => (n / 1024 / 1024).toFixed(3);
 
 const result = {

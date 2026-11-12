@@ -50,3 +50,6 @@ Thumbs.db
 src/styles/themes/
 tsconfig.theme.json
 tsconfig.theme.*.json
+# tulid M2: generated theme registry (scripts/theme-registry.mjs) and per-theme static CSS (scripts/theme-assets.mjs)
+src/themes/registry.ts
+public/_themes/

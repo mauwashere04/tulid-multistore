@@ -9,7 +9,7 @@ import {
   productsInCategory,
   countProductsInCategory,
 } from '../../features/categories/db';
-import ProductCard from '#theme/ProductCard.astro';
+import { themeFor } from '../../themes/resolve';
 import { buildProductCard } from '../../features/storefront/productCard';
 import { getConfig } from '../../config';
 import { orderByClause, parseStoreSortQuery } from '../../features/products/sort';
@@ -24,6 +24,7 @@ import { buildSortModel } from '../../features/storefront/catalog';
 import { catalogPath } from '../../features/settings/home';
 import { addCacheTags, productCacheTags } from '../../features/cache/tags';
 
+const ProductCard = themeFor(Astro.locals).components.ProductCard;
 const { slug } = Astro.params;
 const category = slug ? await getCategoryBySlug(tenantDb(), slug) : null;
 

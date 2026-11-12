@@ -1,0 +1,11 @@
+/*
+ * Essentials: the stylesheet entry for this package.
+ *
+ * scripts/theme-assets.mjs compiles it (Tailwind, with the shared base and override layers) into the immutable static
+ * asset /_themes/essentials/<version>/theme.css. The file is built at deploy time and served by the asset layer, so
+ * it is not part of the Worker bundle. Per-store colour and font choices are layered on top at runtime as inline CSS
+ * custom properties; the tokens below are the defaults those choices override.
+ *
+ * Bump `version` in theme.json whenever this package's CSS changes: the URL carries the version and is cached forever.
+ */
+@import "../tokens.css";

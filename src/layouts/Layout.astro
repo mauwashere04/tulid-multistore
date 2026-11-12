@@ -7,9 +7,7 @@ import { normalizeSearchQuery } from '../features/search/query';
 import { EMPTY_MENUS, visibleItems } from '../features/navigation/db';
 import { getEmailProvider } from '../features/email';
 import { buildShellModel } from '../features/storefront/shell';
-import StoreHeader from '#theme/Header.astro';
-import StoreFooter from '#theme/Footer.astro';
-import '../styles/global.css';
+import { themeFor } from '../themes/resolve';
 
 interface Props {
   title?: string;
@@ -22,6 +20,12 @@ interface Props {
 }
 
 const { title, description, image, canonical: canonicalOverride } = Astro.props;
+// The store's theme is a compiled package chosen per request (all of them are in this Worker). Its header and footer
+// are store-owned components; its head partial links the theme's static stylesheet.
+const theme = themeFor(Astro.locals);
+const ThemeHead = theme.Layout;
+const StoreHeader = theme.components.Header;
+const StoreFooter = theme.components.Footer;
 const config = getConfig();
 const { features } = config;
 // Runtime override (set by the setup wizard) wins over the build-time default.
@@ -113,6 +117,8 @@ const shell = buildShellModel({
     <meta name="twitter:title" content={pageTitle} />
     <meta name="twitter:description" content={desc} />
     {ogImage && <meta name="twitter:image" content={ogImage} />}
+
+    <ThemeHead cssHref={theme.cssHref} />
 
     {/* Progressive image reveal, site-wide. The marker class is added in <head>,
         before any image markup is parsed, so incomplete images start on their

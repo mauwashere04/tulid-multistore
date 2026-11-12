@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
-    "postbuild": "node tools/copy-dev-vars.mjs",
+    "postbuild": "node tools/copy-dev-vars.mjs && node scripts/bundle-guard.mjs",
     "preview": "wrangler dev -c dist/server/wrangler.json --persist-to .wrangler/state",
     "deploy": "node --experimental-strip-types scripts/deploy.mjs",
     "deploy:ci": "node --experimental-strip-types scripts/deploy.mjs --skip-build",
@@ -37,6 +37,7 @@
     "mcp:check": "bash scripts/check-mcp.sh",
     "scaffold:check": "npm test --prefix create-minshop && npm pack ./create-minshop --dry-run",
     "theme:sync": "node scripts/theme-sync.mjs",
+    "theme:fork": "node scripts/theme-fork.mjs",
     "db:seed:storefront-states": "bash scripts/seed-storefront-states.sh"
   },
   "dependencies": {

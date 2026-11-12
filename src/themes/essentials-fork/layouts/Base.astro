@@ -1,0 +1,26 @@
+---
+/**
+ * The theme's <head> partial. The document shell (src/layouts/Layout.astro) owns <html>, <body>, the cart drawer
+ * and the page container; the theme contributes only what makes the page look like this theme:
+ *
+ *   - the static, immutable stylesheet (/_themes/<id>/<version>/theme.css),
+ *   - preloads for any self-hosted fonts,
+ *   - the store's own settings as CSS custom properties.
+ *
+ * Props only. `varsCss` is built on the server from validated values (hex colours, font ids resolved to the theme's
+ * own font stacks, bounded numbers), never from raw admin input, so it is safe to embed.
+ */
+interface Props {
+  cssHref: string;
+  /** e.g. ":root{--color-brand:#14532d}" or '' when the store has not customised anything. */
+  varsCss?: string;
+  /** Root-relative woff2 URLs to preload. */
+  fontPreloads?: string[];
+}
+
+const { cssHref, varsCss = '', fontPreloads = [] } = Astro.props;
+---
+
+{fontPreloads.map((href) => <link rel="preload" as="font" type="font/woff2" href={href} crossorigin />)}
+<link rel="stylesheet" href={cssHref} />
+{varsCss && <style is:inline set:html={varsCss} />}

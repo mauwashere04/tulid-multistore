@@ -2,20 +2,19 @@ import { defineConfig } from 'astro/config';
 import cloudflare from '@astrojs/cloudflare';
 import tailwindcss from '@tailwindcss/vite';
 import { resolveTheme } from './scripts/themes.mjs';
-import { themeCssPath, writeThemeArtifacts } from './scripts/theme-css.mjs';
+import { writeThemeArtifacts } from './scripts/theme-css.mjs';
+import { buildThemeAssets } from './scripts/theme-assets.mjs';
 
 // SSR on Cloudflare Workers. platformProxy lets `astro dev` read bindings
 // (D1, R2, vars) from wrangler.jsonc locally.
 // Tailwind v4 is wired via its Vite plugin (the old @astrojs/tailwind
 // integration is deprecated).
 
-// Which theme this build compiles. Resolved once, here, and shared
-// with Tailwind through the #theme-css alias below — the template alias
-// and the CSS scope must never disagree, or the build succeeds while shipping
-// an unstyled or wrongly styled site. The generated files are written for ALL
-// themes and are byte-identical no matter which theme this process selected, so a
-// concurrent build for another theme cannot fight a running dev server over
-// them (see the design rule in scripts/theme-css.mjs).
+// tulid M2: themes are no longer chosen at build time. Every package theme under src/themes/ (those with a
+// theme.json) is compiled into the one Worker through the generated src/themes/registry.ts, and each request picks
+// one at runtime. The `#theme` and `#theme-css` aliases are gone. `theme` below is only the configured default,
+// stamped into dist/theme.json. The generated files are written for ALL themes and are byte-identical no matter
+// which theme this process selected (see the design rule in scripts/theme-css.mjs).
 const theme = resolveTheme();
 writeThemeArtifacts();
 
@@ -59,9 +58,24 @@ const devOnlyRoutes = {
   },
 };
 
+// tulid M2: each package theme's stylesheet is built as a static asset, /_themes/<id>/<version>/theme.css, into
+// public/_themes/ before Astro collects public/ (so it lands in dist/client and is served by the asset layer, outside
+// the Worker bundle). Only for `dev` and `build`: `astro check` and `sync` do not need CSS. In `astro dev` the files
+// are built once at start, so a new Tailwind class needs a dev-server restart to appear in them.
+const themeAssets = {
+  name: 'tulid:theme-assets',
+  hooks: {
+    'astro:config:setup': async ({ command, logger }) => {
+      if (command !== 'dev' && command !== 'build') return;
+      const built = await buildThemeAssets();
+      for (const { href, bytes } of built) logger.info(`theme stylesheet ${href} (${(bytes / 1024).toFixed(1)} KiB)`);
+    },
+  },
+};
+
 export default defineConfig({
   output: 'server',
-  integrations: [themeStamp, devOnlyRoutes],
+  integrations: [themeStamp, devOnlyRoutes, themeAssets],
   // Replaced by the equivalent middleware guard so the bearer-capability
   // /pay/otk_… form can support clients that omit Origin without weakening
   // cookie-authenticated Admin/account forms.
@@ -72,17 +86,9 @@ export default defineConfig({
     imageService: 'passthrough',
     platformProxy: { enabled: true },
   }),
+  // The Tailwind plugin still builds the Admin stylesheet (src/styles/admin.css). The storefront stylesheet is built
+  // per theme by themeAssets above.
   vite: {
     plugins: [tailwindcss()],
-    resolve: {
-      alias: {
-        '#theme': theme.dir,
-        // The per-theme stylesheet this process compiles. Selection by alias is
-        // the point: the files on disk never change per process, only which
-        // one global.css's @import resolves to. Tailwind v4's plugin follows
-        // Vite aliases in CSS @import (probed before relying on it).
-        '#theme-css': themeCssPath(theme.id),
-      },
-    },
   },
 });
