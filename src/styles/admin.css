@@ -789,7 +789,8 @@
 
 @media (max-width: 1024px) {
   table.t { display: none; }
-  #supplier-preview table.t { display: table; width: 100%; }
+  #supplier-preview table.t,
+  .recent-scroll table.t { display: table; width: 100%; }
   .cards { display: block; }
   .cards .mcard { display: flex; }
   .table-scroll { overflow-x: auto; max-width: 100%; min-width: 0; }
