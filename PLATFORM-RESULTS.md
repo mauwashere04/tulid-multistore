@@ -153,3 +153,32 @@ Two implementations landed on this branch (a parallel commit, then this one reba
 - These five rails stay in test mode. There is no live API client. default kept, awaiting Mau.
 - GCash and bank are reviewed by anyone with the existing `verify` capability. Enabling the checkout rails is an owner setting. default kept, awaiting Mau.
 - Two test-mode implementations are on the branch. The morning click-through uses 4b (checkout → order). 4a remains for the `payment_events` webhook. default kept, awaiting Mau.
+
+## Phase 5 — orders, owner email, supplier export
+
+**Built.** `POST /api/admin/orders/status` with `_action=pay` moves a pending order to paid once and sends the owner notice through the local email stub when `BENCH_ENABLED=1` (`src/features/email/localStub.ts`, wired in `getEmailProvider`). No Resend or Cloudflare send. `GET /admin/orders/supplier.csv` and `supplier.xlsx` export paid lines. Column headers and fields come from the store setting `supplier_columns` (JSON). Unknown fields are dropped. A missing or broken map uses Order, Email, SKU, Name, Qty, Line total, Status.
+
+**Ran.**
+
+- `npx vitest run src/features/orders/supplierExport.test.ts src/features/email/localStub.test.ts`. A custom map keeps SKU and quantity and drops an unknown field. CSV and xlsx contain the sku. `nextOrderStatus('pending','pay')` is paid and a second pay is null. The stub stores the message.
+- On delta: inserted a pending order for fake-mug, quantity 2, with `supplier_columns` set to Code, Count, State. Supplier CSV before pay was only the header. Pay returned `{"status":"paid","duplicate":false,"emailed":true}`. Second pay returned `duplicate: true`. CSV after pay: `fake-mug,2,paid`. XLSX was 200, spreadsheet content type, and started with PK. Admin list included the order. Detail ` /admin/orders/ord_phase5pay1` was 200 and showed the buyer address. Alpha's supplier CSV used the default headers and did not contain fake-mug.
+- `npm run check`: 0 errors.
+
+**Unverified.**
+
+- The captured owner message lives in the Worker isolate. The HTTP response said `emailed: true`. The message text was not read back from the isolate.
+- Existing fulfillment, shipping labels, and refunds were not exercised.
+- The xlsx was not opened in a spreadsheet application. The unit test checks that the zip contains the cell text.
+
+**Assumptions.**
+
+- "Created" is `orders.status = pending`. "Paid" is `status = paid`.
+- The owner address is the existing `email_notify_to` setting. Delta's seed already has `owner@delta.test`.
+- Supplier export includes paid orders only, one row per line item. SKU is the product slug.
+- The local stub replaces the real provider whenever `BENCH_ENABLED=1`, so a dev server does not call Resend.
+
+**Decisions for Mau.** default kept, awaiting Mau.
+
+- Owner mail in local dev is captured, not delivered.
+- Supplier columns are a JSON setting, not a code change per store.
+- Paying an order here does not also write a `payment_events` row. The two paths stay separate.

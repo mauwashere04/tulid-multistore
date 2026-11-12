@@ -21,6 +21,7 @@ export type SettingKey =
   | 'stripe_webhook_secret' // captured by webhook auto-registration (env wins if set)
   | 'payment_methods_disabled' // CSV of payment methods the admin switched off
   | 'payment_rails' // CSV of test-mode rails this store turned on (paypal, gcash, bank, paymongo, xendit)
+  | 'supplier_columns' // JSON column map for the supplier CSV/XLSX export
   | 'rail_webhook_secret' // HMAC secret for test-mode PayPal / PayMongo / Xendit webhooks. Not a live provider key.
   | 'cart_enabled' // '0' = cart/checkout off (browse-only catalog); absent = on
   | 'buy_now_enabled' // '0' = hide "Buy now" (cart-only purchase); absent = on

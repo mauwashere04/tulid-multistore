@@ -5,6 +5,7 @@ import { getStoreSettings, type StoreSettings } from '../settings/db';
 import { getSecret } from '../secrets/store';
 import type { EmailProvider } from './provider';
 import { createCloudflareEmail } from './cloudflare';
+import { createLocalStubEmail } from './localStub';
 import { createResendEmail } from './resend';
 
 export type { EmailProvider, EmailMessage } from './provider';
@@ -26,6 +27,8 @@ export async function getEmailProvider(
 ): Promise<EmailProvider | null> {
   const s = settings ?? (await getStoreSettings(tenantDb()));
   if (!s.emailEnabled) return null;
+  // Local development captures mail. No Resend or Cloudflare call is made.
+  if ((env as unknown as { BENCH_ENABLED?: string }).BENCH_ENABLED === '1') return createLocalStubEmail();
 
   const cfg = getConfig().email;
   // Sender display name: explicit from-name → runtime store name → build-time default.
