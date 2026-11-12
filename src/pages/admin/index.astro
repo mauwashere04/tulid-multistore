@@ -225,13 +225,14 @@ const storeUrl = Astro.url.origin + '/';
               actionLabel="Copy link"
             />
           ) : (
+            <div class="recent-scroll" tabindex="0" aria-label="Recent orders">
             <table class="t">
               <thead>
                 <tr>
                   <th>Order</th>
                   <th>Customer</th>
                   <th>Payment</th>
-                  <th>Fulfillment</th>
+                  <th class="col-fulfil">Fulfillment</th>
                   <th class="r">Total</th>
                 </tr>
               </thead>
@@ -248,13 +249,14 @@ const storeUrl = Astro.url.origin + '/';
                       </td>
                       <td>{order.email ?? '—'}</td>
                       <td><span class:list={['chip', pay.cls]}>{pay.text}</span></td>
-                      <td><span class:list={['chip', fulfil.cls]}>{fulfil.text}</span></td>
+                      <td class="col-fulfil"><span class:list={['chip', fulfil.cls]}>{fulfil.text}</span></td>
                       <td class="r num">{formatPrice(order.amount_total_cents, order.currency)}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
+            </div>
           )
         }
       </section>
@@ -336,7 +338,15 @@ const storeUrl = Astro.url.origin + '/';
     min-width: 0;
   }
   .dash .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .dash .card { overflow-x: auto; }
+  .dash .card { container-type: inline-size; }
+  .recent-scroll { overflow-x: auto; max-width: 100%; min-width: 0; }
+  @container (max-width: 520px) {
+    .col-fulfil,
+    .col-method { display: none; }
+    .recent-scroll .t { width: 100%; table-layout: fixed; }
+    .recent-scroll th,
+    .recent-scroll td { white-space: normal; overflow-wrap: anywhere; }
+  }
   .att { list-style: none; }
   .att li { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 16px; border-bottom: 1px solid #DDDDD8; }
   .att li:last-child { border-bottom: 0; }
