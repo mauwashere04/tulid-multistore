@@ -1,0 +1,89 @@
+---
+import { RAIL_COPY, groupsFor } from '../../payments/railGroups';
+
+interface Props {
+  enabled: string[];
+  totalLabel: string;
+  testMode?: boolean;
+}
+const { enabled, totalLabel, testMode = false } = Astro.props;
+const groups = groupsFor(enabled);
+const first = groups[0]?.rails[0] ?? '';
+---
+
+{
+  testMode && (
+    <p class="mb-3 rounded-md bg-[#FCF3E2] px-3 py-2 text-sm text-[#975A06]">Test mode: no real payment will be taken.</p>
+  )
+}
+<div class="rail-groups">
+  {
+    groups.map((entry) => (
+      <fieldset>
+        <legend>{entry.group.label}</legend>
+        <div class="rail-list">
+          {entry.rails.map((rail) => {
+            const copy = RAIL_COPY[rail] ?? { name: rail, sub: '' };
+            return (
+              <label class="rail">
+                <input type="radio" name="method" value={rail} checked={rail === first} required />
+                <span>
+                  <span class="name">{copy.name}</span>
+                  <span class="sub">{copy.sub}</span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+    ))
+  }
+</div>
+<button class="pay" type="submit" id="pay-submit">Pay {totalLabel}</button>
+<script>
+  const button = document.getElementById('pay-submit');
+  const radios = () => Array.from(document.querySelectorAll('input[name="method"]')).filter((el) => el instanceof HTMLInputElement);
+  const copy = {
+    paymongo_gcash: 'GCash',
+    paymongo_maya: 'Maya',
+    paymongo_card: 'card',
+    stripe: 'card',
+    paypal: 'PayPal',
+    xendit: 'Xendit',
+    gcash: 'transfer',
+    bank: 'transfer',
+    cod: 'cash on delivery',
+    lightning: 'Lightning',
+    opennode: 'Bitcoin',
+    demo: 'demo',
+  };
+  function paint() {
+    const selected = radios().find((radio) => radio.checked);
+    if (!(button instanceof HTMLButtonElement) || !selected) return;
+    const name = (copy as Record<string, string>)[selected.value] ?? 'this method';
+    if (selected.value === 'gcash' || selected.value === 'bank') button.textContent = 'Continue to transfer details';
+    else if (selected.value === 'demo') button.textContent = 'Place demo order';
+    else button.textContent = `Pay ${button.dataset.total ?? ''} with ${name}`.replace('  ', ' ').trim();
+    document.querySelectorAll('.rail').forEach((row) => {
+      const input = row.querySelector('input');
+      row.classList.toggle('on', input instanceof HTMLInputElement && input.checked);
+    });
+  }
+  if (button) button.dataset.total = button.textContent?.replace(/^Pay\s/, '') ?? '';
+  document.addEventListener('change', (event) => {
+    const target = event.target;
+    if (target instanceof HTMLInputElement && target.name === 'method') paint();
+  });
+  paint();
+</script>
+<style>
+  .rail-groups { display: flex; flex-direction: column; gap: 16px; }
+  legend { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; color: var(--color-muted, #57534E); margin-bottom: 8px; }
+  .rail-list { border: 1px solid var(--color-input, #8C8780); border-radius: 10px; overflow: hidden; }
+  .rail { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 14px; border-top: 1px solid var(--color-line, #E2E0DB); }
+  .rail:first-child { border-top: 0; }
+  .rail.on { background: #F7F6F3; box-shadow: inset 3px 0 0 var(--color-brand, #1C1C1A); }
+  .name { display: block; font-size: 16px; font-weight: 600; }
+  .sub { display: block; font-size: 14px; color: var(--color-muted, #57534E); }
+  .pay { margin-top: 16px; width: 100%; min-height: 56px; border: 0; border-radius: 6px; background: var(--color-brand); color: var(--color-on-brand); font-size: 16px; font-weight: 600; }
+</style>

@@ -1,11 +1,19 @@
 ---
 export const prerender = false;
 import AdminLayout from '../../layouts/AdminLayout.astro';
+import Toast from '../../components/admin/Toast.astro';
+import EmptyState from '../../components/admin/EmptyState.astro';
 import { tenantDb } from '../../features/tenant/context';
 import { formatPrice } from '../../config';
+import { getStoreSettings, getSetting } from '../../features/settings/db';
+import { TEST_PAYMENT_RAILS } from '../../features/payments/testRails';
+import { adminErrorMessage, adminNoticeMessage } from '../../components/admin/notices';
 
+const tab = Astro.url.searchParams.get('tab') === 'review' ? 'review' : 'methods';
 const error = Astro.url.searchParams.get('error');
 const notice = Astro.url.searchParams.get('notice');
+const settings = await getStoreSettings(tenantDb());
+const hasSecret = !!(await getSetting(tenantDb(), 'test_payment_secret'));
 const { results } = await tenantDb()
   .prepare(
     `SELECT public_id, backend, amount_total_cents, currency, email, status, receipt_key, created_at
@@ -25,46 +33,97 @@ const { results } = await tenantDb()
     created_at: string;
   }>();
 const rows = results ?? [];
+const waiting = rows.filter((row) => row.status === 'pending' && row.receipt_key).length;
+const labels: Record<string, string> = {
+  paypal: 'PayPal',
+  gcash: 'GCash transfer',
+  bank: 'Bank transfer',
+  paymongo: 'PayMongo (GCash, Maya, cards)',
+  xendit: 'Xendit',
+};
+const errorText = error === 'secret' ? 'The test secret must be 8 to 200 characters.' : adminErrorMessage(error);
+const noticeText = notice === 'already' ? 'That transfer was already paid.' : notice ? (adminNoticeMessage(notice) ?? 'Saved.') : null;
 ---
 
 <AdminLayout title="Payments" active="payments">
-  <h1 class="mb-6 font-serif text-3xl tracking-tight">Manual payments</h1>
-  <p class="mb-6 max-w-2xl text-sm text-muted">
-    GCash and bank transfers stay unpaid until you approve a receipt. Approving twice does not create a second order.
-  </p>
-  {error === 'receipt' && <p class="mb-4 text-sm text-red-700">That transfer has no receipt yet.</p>}
-  {error === 'missing' && <p class="mb-4 text-sm text-red-700">That transfer was not found.</p>}
-  {notice === 'already' && <p class="mb-4 text-sm text-green-800">That transfer was already paid.</p>}
-  <table class="w-full text-left text-sm">
-    <thead>
-      <tr class="border-b text-[12px] font-medium text-faint">
-        <th class="py-2 pr-3">Rail</th>
-        <th class="py-2 pr-3">Amount</th>
-        <th class="py-2 pr-3">Receipt</th>
-        <th class="py-2 pr-3">Status</th>
-        <th class="py-2"></th>
-      </tr>
-    </thead>
-    <tbody>
-      {rows.map((row) => (
-        <tr class="border-b">
-          <td class="py-2 pr-3">{row.backend}</td>
-          <td class="py-2 pr-3">{formatPrice(row.amount_total_cents, row.currency)}</td>
-          <td class="py-2 pr-3">{row.receipt_key ? 'Uploaded' : 'Waiting'}</td>
-          <td class="py-2 pr-3">{row.status}</td>
-          <td class="py-2 text-right">
-            {row.status !== 'settled' && row.receipt_key && (
-              <form method="POST" action="/api/admin/payments">
-                <input type="hidden" name="public_id" value={row.public_id} />
-                <button type="submit" class="text-xs uppercase tracking-widest text-accent">Approve</button>
-              </form>
-            )}
-          </td>
-        </tr>
-      ))}
-      {rows.length === 0 && (
-        <tr><td colspan="5" class="py-6 text-faint">No manual transfers.</td></tr>
-      )}
-    </tbody>
-  </table>
+  <header class="mb-4">
+    <h1 class="text-2xl font-semibold">Payments</h1>
+    <p class="text-muted">Test mode only. No live provider is called.</p>
+  </header>
+  {errorText && <Toast kind="bad" message={errorText} />}
+  {noticeText && <Toast message={noticeText} />}
+  <nav class="head-links" aria-label="Payments">
+    <a href="/admin/payments" aria-selected={tab === 'methods'}>Payment methods</a>
+    <a href="/admin/payments?tab=review" aria-selected={tab === 'review'}>Transfers to review <span class="c">{waiting}</span></a>
+  </nav>
+  {
+    tab === 'methods' ? (
+      <form method="POST" action="/api/admin/payment-rails" class="card" style="max-width:880px;padding:16px">
+        <label class="flex items-center justify-between gap-3" style="min-height:72px">
+          <span>
+            <span style="display:block;font-weight:600">Test payments</span>
+            <span class="muted">Store-level switch for PayPal, PayMongo, Xendit, and manual transfers.</span>
+          </span>
+          <input type="checkbox" name="payment_test_mode" role="switch" checked={settings.paymentTestMode} />
+        </label>
+        {TEST_PAYMENT_RAILS.map((rail) => (
+          <label class="flex items-center justify-between gap-3" style="min-height:72px;border-top:1px solid #DDDDD8">
+            <span>
+              <span style="display:block;font-weight:600">{labels[rail]}</span>
+              <span class="muted">{settings.paymentTestMode && settings.enabledPaymentRails.includes(rail) ? 'Test mode' : 'Off'}</span>
+            </span>
+            <input type="checkbox" name={rail} role="switch" checked={settings.enabledPaymentRails.includes(rail)} />
+          </label>
+        ))}
+        <label class="field" style="margin-top:16px">
+          <span>Test webhook secret {hasSecret ? '(one is set; leave blank to keep it)' : ''}</span>
+          <input class="input" type="password" name="test_payment_secret" autocomplete="new-password" />
+        </label>
+        <p class="help" style="margin-top:8px;color:#66666E;font-size:12px">
+          PayMongo test keys, when you use them, come from PAYMONGO_SECRET_KEY, PAYMONGO_PUBLIC_KEY, and PAYMONGO_WEBHOOK_SECRET. They are not stored here.
+        </p>
+        <div style="display:flex;justify-content:flex-end;margin-top:16px">
+          <button class="btn primary" type="submit">Save</button>
+        </div>
+      </form>
+    ) : rows.length === 0 ? (
+      <EmptyState title="No transfers to review." />
+    ) : (
+      <table class="t card">
+        <thead>
+          <tr>
+            <th>Reference</th>
+            <th>Method</th>
+            <th>Customer</th>
+            <th>Receipt</th>
+            <th class="r">Amount</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr>
+              <td class="mono">{row.public_id}</td>
+              <td>{row.backend === 'gcash' ? 'GCash' : 'Bank transfer'}</td>
+              <td>{row.email ?? '—'}</td>
+              <td>
+                <span class:list={['chip', row.status === 'settled' ? 'ok' : row.receipt_key ? 'info' : 'neutral']}>
+                  {row.status === 'settled' ? 'Approved' : row.receipt_key ? 'Ready to review' : 'Waiting for receipt'}
+                </span>
+              </td>
+              <td class="r num">{formatPrice(row.amount_total_cents, row.currency)}</td>
+              <td class="r">
+                {row.status !== 'settled' && row.receipt_key && (
+                  <form method="POST" action="/api/admin/payments">
+                    <input type="hidden" name="public_id" value={row.public_id} />
+                    <button class="btn sm primary" type="submit">Approve and create order</button>
+                  </form>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )
+  }
 </AdminLayout>

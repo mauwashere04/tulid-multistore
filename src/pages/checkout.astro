@@ -162,11 +162,11 @@ const RAIL_LABEL: Record<InAppRail, string> = {
   lightning: 'Pay with Lightning',
   opennode: 'Pay with Bitcoin',
   demo: 'Place demo order',
-  paypal: 'Pay with PayPal (test)',
-  gcash: 'Pay with GCash (manual test)',
-  bank: 'Pay by bank transfer (manual test)',
-  paymongo: 'Pay with PayMongo (test)',
-  xendit: 'Pay with Xendit (test)',
+  paypal: 'Pay with PayPal',
+  gcash: 'Continue to GCash transfer',
+  bank: 'Continue to bank transfer',
+  paymongo: 'Pay with GCash or Maya',
+  xendit: 'Pay with Xendit',
 };
 
 /**
@@ -367,6 +367,9 @@ const hasErrors = errors.length > 0;
 ---
 
 <Layout title="Checkout" description="Enter your shipping details.">
+  {Astro.locals.settings?.paymentTestMode && (
+    <p class="mb-4 rounded-md bg-[#FCF3E2] px-3 py-2 text-sm text-[#975A06]">Test mode: no real payment will be taken.</p>
+  )}
   <div class="mx-auto max-w-lg">
     {
       rail === 'demo' && (

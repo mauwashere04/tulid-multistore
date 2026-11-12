@@ -7,7 +7,8 @@ import { shippingFor } from '../features/shipping/effective';
 import { shipmentWeightFor } from '../features/shipping/lines';
 import { stripeDestination } from '../features/shipping/destination';
 import ProductImage from '../features/products/ProductImage.astro';
-import { enabledMethods, isMethodAvailable } from '../features/payments';
+import { enabledMethods } from '../features/payments';
+import PaymentRailSelector from '../features/storefront/controls/PaymentRailSelector.astro';
 import { catalogPath } from '../features/settings/home';
 
 // Cart switched off in Settings → browse-only catalog, no cart page.
@@ -20,15 +21,6 @@ if (!(Astro.locals.settings?.cartEnabled ?? true)) return Astro.redirect('/', 30
 // up" buttons facing customers). The first method gets the primary styling.
 const settings = Astro.locals.settings;
 const methods = settings ? enabledMethods(settings) : [];
-const ready = (m: string) => m === "demo" || (!!settings && isMethodAvailable(m as never, settings));
-const firstReady = methods.find(ready);
-const methodRows = methods.map((m) => ({ m, ready: ready(m), primary: m === firstReady }));
-const METHOD: Record<string, { label: string; hint: string; setupHint: string }> = {
-  stripe: { label: 'Pay with card', hint: 'Visa, Mastercard, Apple Pay & more', setupHint: 'Set up card payments' },
-  lightning: { label: 'Pay with Lightning ⚡', hint: 'Instant — from any Lightning wallet', setupHint: 'Set up Lightning' },
-  opennode: { label: 'Pay with Bitcoin', hint: 'On-chain or Lightning (OpenNode)', setupHint: 'Set up OpenNode' },
-  demo: { label: 'Demo checkout', hint: 'Simulated — places a real test order, no charge', setupHint: '' },
-};
 
 const cart = readCart(Astro.cookies);
 const { lines, subtotalCents } = await resolveCart(tenantDb(), cart);
@@ -166,7 +158,7 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
                 Checkout is currently unavailable.
               </p>
             ) : (
-            <form method="POST" action="/api/checkout" class="mt-4 space-y-2">
+            <form method="POST" action="/api/checkout" class="mt-4">
               <input type="hidden" name="source" value="cart" />
               {destination.showSelect && (
                 <label class="mb-2 flex items-center justify-between gap-2 text-xs uppercase tracking-widest text-muted">
@@ -190,44 +182,11 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
                 <input type="hidden" name="country" value={destination.countries[0]} />
               )}
 
-              {/* One control per offered method. Ready (configured/demo) → a submit
-                  whose name/value sends method=<rail>. Unconfigured real rails → a
-                  link to setup instructions (a dashed, muted "set this up" tile). */}
-              {methodRows.map(({ m, ready, primary }) =>
-                ready ? (
-                  <button
-                    type="submit"
-                    name="method"
-                    value={m}
-                    class={`flex w-full items-center justify-between gap-3 rounded-lg px-5 py-3 text-left transition ${
-                      primary
-                        ? 'bg-brand text-on-brand hover:bg-brand-hover'
-                        : 'border border-line text-muted hover:border-brand'
-                    }`}
-                  >
-                    <span>
-                      <span class="block text-sm font-medium">{METHOD[m]?.label ?? m}</span>
-                      <span class={`block text-xs ${primary ? 'text-on-brand/70' : 'text-muted'}`}>
-                        {METHOD[m]?.hint ?? ''}
-                      </span>
-                    </span>
-                    <span aria-hidden="true" class={primary ? 'text-on-brand/80' : 'text-faint'}>
-                      &rarr;
-                    </span>
-                  </button>
-                ) : (
-                  <a
-                    href={`/payment-setup?method=${m}`}
-                    class="flex w-full items-center justify-between gap-3 rounded-lg border border-dashed border-line px-5 py-3 text-left text-faint transition hover:border-brand hover:text-brand"
-                  >
-                    <span>
-                      <span class="block text-sm font-medium">{METHOD[m]?.label ?? m}</span>
-                      <span class="block text-xs">{METHOD[m]?.setupHint ?? 'Set up'}</span>
-                    </span>
-                    <span aria-hidden="true">&rarr;</span>
-                  </a>
-                ),
-              )}
+              <PaymentRailSelector
+                enabled={methods}
+                totalLabel={formatPrice(subtotalCents)}
+                testMode={!!settings?.paymentTestMode}
+              />
             </form>
             )}
           </div>

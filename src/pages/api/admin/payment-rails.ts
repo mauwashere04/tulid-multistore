@@ -15,8 +15,8 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
   await setSetting(tenantDb(), 'payment_test_mode', form.get('payment_test_mode') === 'on' ? '1' : null);
   const secret = String(form.get('test_payment_secret') ?? '').trim();
   if (secret) {
-    if (secret.length < 8 || secret.length > 200) return redirect('/admin/payment-rails?error=secret', 303);
+    if (secret.length < 8 || secret.length > 200) return redirect('/admin/payments?error=secret', 303);
     await setSetting(tenantDb(), 'test_payment_secret', secret);
   }
-  return redirect('/admin/payment-rails?notice=saved', 303);
+  return redirect('/admin/payments?notice=saved', 303);
 };

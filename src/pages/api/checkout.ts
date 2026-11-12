@@ -207,7 +207,8 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
   // The buyer picks a rail on the cart page (method buttons). An explicitly-chosen
   // real rail that isn't configured → setup instructions (the cart links there too,
   // this guards a crafted POST). Otherwise resolve to a usable method (demo always).
-  const requestedRaw = String(form.get('method') ?? '').trim();
+  const postedMethod = String(form.get('method') ?? '').trim();
+  const requestedRaw = postedMethod.startsWith('paymongo_') ? 'paymongo' : postedMethod;
   const requested = requestedRaw as PaymentMethod;
   const settings = await getStoreSettings(tenantDb());
   if (

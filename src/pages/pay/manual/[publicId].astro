@@ -43,28 +43,48 @@ const instructions =
     : 'FAKE BANK, account 0000000000, name Test Store. This is not a real account.';
 ---
 
-<Layout title="Manual transfer">
-  <div class="mx-auto max-w-md py-10">
-    <p class="mb-2 text-xs uppercase tracking-widest text-gray-500">Test mode · no money moves</p>
-    <h1 class="mb-4 font-serif text-3xl tracking-tight">{pending.backend === 'gcash' ? 'GCash' : 'Bank transfer'}</h1>
-    <p class="mb-2 text-sm">{instructions}</p>
-    <p class="mb-6 text-sm text-gray-600">
-      Amount {formatPrice(pending.amount_total_cents, pending.currency)}. Reference <code>{publicId}</code>.
-    </p>
-    {error && <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-    {notice && <p class="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p>}
+<Layout title={pending.backend === 'gcash' ? 'Send your GCash transfer' : 'Send your bank transfer'}>
+  <div class="mx-auto max-w-[560px] px-4 py-10">
+    <p class="text-sm text-muted">Order {formatPrice(pending.amount_total_cents, pending.currency)} · reference {publicId}</p>
+    <h1 class="mt-2 font-serif text-3xl">{pending.backend === 'gcash' ? 'Send your GCash transfer' : 'Send your bank transfer'}</h1>
+    <p class="mt-2 text-muted">{instructions}</p>
+    {error && <p id="receipt-error" class="mt-4 text-sm text-[#B42318]" role="alert">{error}</p>}
+    {notice && <p class="mt-4 rounded-md bg-[#EAF6EE] px-3 py-2 text-sm text-[#15803D]">{notice} We'll email you when it's approved.</p>}
     {
       pending.status === 'settled' ? (
-        <a href={`/order/${publicId}`} class="text-accent underline">View the order</a>
-      ) : (
-        <form method="POST" enctype="multipart/form-data" class="space-y-3">
-          <label class="block text-sm">
-            <span class="mb-1 block font-medium">Receipt image</span>
-            <input type="file" name="receipt" accept="image/png,image/jpeg,image/webp,image/gif" required />
-          </label>
-          <button type="submit" class="rounded-md bg-brand px-4 py-2.5 font-medium text-white">Upload receipt</button>
-        </form>
+        <a class="mt-6 inline-flex min-h-14 items-center rounded-md bg-brand px-5 font-semibold text-on-brand" href={`/order/${publicId}`}>View your order</a>
+      ) : notice ? null : (
+        <ol class="mt-6 overflow-hidden rounded-[10px] border border-[#8C8780]">
+          <li class="border-b border-[#E2E0DB] p-4">
+            <p class="font-semibold">1. Send exactly {formatPrice(pending.amount_total_cents, pending.currency)}</p>
+            <p class="mt-2 text-sm">{instructions}</p>
+            <p class="mt-1 text-sm">Reference {publicId}</p>
+            <button type="button" class="mt-2 inline-flex min-h-11 items-center" id="copy-ref" data-copy={publicId}>Copy</button>
+          </li>
+          <li class="border-b border-[#E2E0DB] p-4">
+            <p class="font-semibold">2. Upload your receipt</p>
+            <form method="POST" enctype="multipart/form-data" class="mt-3">
+              <label class="block rounded-md border border-dashed border-[#8C8780] p-6 text-center">
+                <span class="sr-only">Receipt</span>
+                <input id="receipt" type="file" name="receipt" accept="image/png,image/jpeg,image/webp,image/gif" required aria-describedby={error ? 'receipt-error' : 'receipt-help'} />
+                <span id="receipt-help" class="mt-2 block text-sm text-muted">PNG, JPG, WebP, or GIF, up to 5 MB</span>
+              </label>
+              <button class="mt-4 inline-flex min-h-14 w-full items-center justify-center rounded-md bg-brand font-semibold text-on-brand" type="submit">Submit receipt</button>
+            </form>
+          </li>
+          <li class="p-4">
+            <p class="font-semibold">3. We confirm your order</p>
+            <p class="mt-1 text-sm text-muted">We'll email you when it's approved.</p>
+          </li>
+        </ol>
       )
     }
+    <p class="mt-4"><a class="underline" href="/cart">Choose a different payment method</a></p>
   </div>
+  <script>
+    const copy = document.getElementById('copy-ref');
+    copy?.addEventListener('click', () => {
+      if (copy instanceof HTMLButtonElement) void navigator.clipboard.writeText(copy.dataset.copy ?? '');
+    });
+  </script>
 </Layout>
