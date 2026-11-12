@@ -7,14 +7,12 @@ import ProductImage from '../../../features/products/ProductImage.astro';
 import { orderByClause } from '../../../features/products/sort';
 import { paginate, queryHref } from '../../../pagination';
 import Pagination from '../../../components/Pagination.astro';
-import { menuReferencesFor } from '../../../features/navigation/admin';
-import FilterBar from '../../../components/FilterBar.astro';
+import EmptyState from '../../../components/admin/EmptyState.astro';
 import {
   parseProductFilters,
   productFilterClause,
   productFilterParams,
   hasProductFilters,
-  PRODUCT_STATUS_OPTIONS,
   PRODUCT_STOCK_OPTIONS,
 } from '../../../features/products/filter';
 
@@ -39,9 +37,12 @@ const { page, offset, totalPages } = paginate(
   PAGE_SIZE,
 );
 const products = await listAllProducts(tenantDb(), PAGE_SIZE, offset, order, filterClause);
-// Bounded to this page of rows, so the nav warning costs one query, not one
-// per product.
-const menuRefs = await menuReferencesFor(tenantDb(), 'product', products.map((p) => p.id));
+const db = tenantDb();
+const none = { status: null, stock: null, q: null } as const;
+const allCount = await countAllProducts(db);
+const activeCount = await countAllProducts(db, productFilterClause({ ...none, status: 'active' }));
+const hiddenCount = await countAllProducts(db, productFilterClause({ ...none, status: 'inactive' }));
+const lowCount = await countAllProducts(db, productFilterClause({ ...none, stock: 'low' }));
 // Sort and pagination links carry the active filters, so paging or re-sorting
 // a filtered list doesn't silently drop back to everything.
 const filterQuery = productFilterParams(filters);
@@ -59,134 +60,130 @@ const arrow = (col: string) => (sort === col ? (dir === 'asc' ? ' ↑' : ' ↓')
 ---
 
 <AdminLayout title="Products" active="products">
-  <div class="mb-8 flex items-center justify-between">
-    <h1 class="font-serif text-3xl tracking-tight">Products</h1>
-    <a
-      href="/admin/products/new"
-      class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover"
-    >
-      New product
-    </a>
-  </div>
-
-  <FilterBar
-    action="/admin/products"
-    active={filtered}
-    count={matchCount}
-    noun="product"
-    hidden={{ sort: sort ?? undefined, dir: dir ?? undefined }}
-    search={{ name: 'q', value: filters.q, placeholder: 'Product name' }}
-    selects={[
-      {
-        name: 'status',
-        label: 'Visibility',
-        anyLabel: 'All products',
-        value: filters.status,
-        options: PRODUCT_STATUS_OPTIONS,
-      },
-      {
-        name: 'stock',
-        label: 'Stock',
-        anyLabel: 'Any stock',
-        value: filters.stock,
-        options: PRODUCT_STOCK_OPTIONS,
-      },
-    ]}
-  />
-
-  <div class="sm:overflow-x-auto">
-    <table class="admin-table w-full text-left text-sm sm:min-w-[42rem]">
-    <thead>
-      <tr class="border-b border-line text-[12px] font-medium text-faint">
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('name')} class="hover:text-brand">Product{arrow('name')}</a>
-        </th>
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('price')} class="hover:text-brand">Price{arrow('price')}</a>
-        </th>
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('stock')} class="hover:text-brand">Stock{arrow('stock')}</a>
-        </th>
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('sold')} class="hover:text-brand">Sold{arrow('sold')}</a>
-        </th>
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('active')} class="hover:text-brand">Active{arrow('active')}</a>
-        </th>
-        <th class="py-3 text-right font-normal">Actions</th>
-      </tr>
-    </thead>
-    <tbody>
-      {
-        products.map((p) => (
-          <tr class="border-b border-line">
-            <td class="py-3 pr-4">
-              <a
-                href={`/admin/products/${p.public_id}/edit`}
-                class="flex items-center gap-3 hover:text-brand"
-              >
-                <ProductImage
-                  imageKey={p.image_key}
-                  alt=""
-                  usage="thumbnail"
-                  class="h-10 w-10 rounded object-cover"
-                />
-                <span class="font-medium">{p.name}</span>
-              </a>
-            </td>
-            <td data-label="Price" class="py-3 pr-4 tabular-nums">{formatPrice(p.price_cents)}</td>
-            <td data-label="Stock" class="py-3 pr-4 tabular-nums">{p.stock}</td>
-            <td data-label="Sold" class="py-3 pr-4 tabular-nums">
-              {p.sold > 0 ? p.sold : <span class="text-faint">0</span>}
-            </td>
-            <td data-label="Active" class="py-3 pr-4">{p.active ? 'Yes' : <span class="text-faint">No</span>}</td>
-            <td data-label="" class="py-3 text-right">
-              <div class="flex justify-end gap-4 text-xs uppercase tracking-widest">
-                <a
-                  href={`/products/${p.slug}`}
-                  target="_blank"
-                  rel="noopener"
-                  class="text-muted hover:text-brand"
-                >
-                  View ↗
-                </a>
-                <a href={`/admin/products/${p.public_id}/edit`} class="text-accent hover:underline">
-                  Edit
-                </a>
-                <form
-                  method="POST"
-                  action={`/api/admin/products/${p.public_id}`}
-                  data-ask={
-                    menuRefs.has(p.id)
-                      ? 'This product is linked from your navigation. Deleting it hides that link on the storefront. Continue?'
-                      : 'Delete this product?'
-                  }
-                  data-ask-tone="danger"
-                >
-                  <input type="hidden" name="_action" value="delete" />
-                  <button type="submit" class="text-red-600 hover:underline">
-                    Delete
-                  </button>
-                </form>
+  <header class="ph">
+    <div>
+      <h1>Products</h1>
+      <p class="sub">{allCount === 1 ? '1 product' : `${allCount} products`}</p>
+    </div>
+    <div class="actions">
+      <a class="btn primary" href="/admin/products/new">Add product</a>
+    </div>
+  </header>
+  <nav class="head-links" aria-label="Product lists">
+    <a href="/admin/products" aria-selected={!filters.status && !filters.stock}>All <span class="c">{allCount}</span></a>
+    <a href="/admin/products?status=active" aria-selected={filters.status === 'active' && !filters.stock}>Active <span class="c">{activeCount}</span></a>
+    <a href="/admin/products?status=inactive" aria-selected={filters.status === 'inactive'}>Hidden <span class="c">{hiddenCount}</span></a>
+    <a href="/admin/products?stock=low" aria-selected={filters.stock === 'low'}>Low stock <span class="c">{lowCount}</span></a>
+    <a href="/admin/categories">Categories</a>
+  </nav>
+  <form class="card" method="get" action="/admin/products">
+    {dir && <input type="hidden" name="dir" value={dir} />}
+    {filters.status && <input type="hidden" name="status" value={filters.status} />}
+    <div class="filters">
+      <label class="search">
+        <span class="sr-only">Search products</span>
+        <input type="search" name="q" value={filters.q ?? ''} placeholder="Search products" />
+      </label>
+      <label class="sel">
+        <span>Stock</span>
+        <select name="stock" onchange="this.form.requestSubmit()">
+          <option value="">Any</option>
+          {PRODUCT_STOCK_OPTIONS.map((option) => (
+            <option value={option.value} selected={filters.stock === option.value}>{option.label}</option>
+          ))}
+        </select>
+      </label>
+      <label class="sel">
+        <span>Sort</span>
+        <select name="sort" onchange="this.form.requestSubmit()">
+          <option value="newest" selected={!sort || sort === 'newest'}>Newest</option>
+          <option value="name" selected={sort === 'name'}>Name</option>
+          <option value="price" selected={sort === 'price'}>Price</option>
+          <option value="stock" selected={sort === 'stock'}>Stock</option>
+          <option value="sold" selected={sort === 'sold'}>Sold</option>
+        </select>
+      </label>
+    </div>
+    {products.length === 0 ? (
+      <EmptyState
+        title={filtered ? 'No products match these filters.' : 'No products yet. Add your first product to start selling.'}
+        actionHref={filtered ? '/admin/products' : '/admin/products/new'}
+        actionLabel={filtered ? 'Clear filters' : 'Add product'}
+      />
+    ) : (
+      <>
+        <table class="t">
+          <thead>
+            <tr>
+              <th class="chk"></th>
+              <th><a href={sortHref('name')}>Product{arrow('name')}</a></th>
+              <th>Status</th>
+              <th class="r"><a href={sortHref('stock')}>Stock{arrow('stock')}</a></th>
+              <th class="r"><a href={sortHref('price')}>Price{arrow('price')}</a></th>
+              <th class="r"><a href={sortHref('sold')}>Sold{arrow('sold')}</a></th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {products.map((product) => (
+              <tr>
+                <td class="chk"><input class="cb" type="checkbox" aria-label={`Select ${product.name}`} /></td>
+                <td>
+                  <a class="cellrow" href={`/admin/products/${product.public_id}/edit`}>
+                    <span class="pthumb"><ProductImage imageKey={product.image_key} alt="" /></span>
+                    <span>
+                      <span style="font-weight:600">{product.name}</span>
+                      {product.variant_label && <span class="muted" style="display:block;font-size:13px">{product.variant_label}</span>}
+                    </span>
+                  </a>
+                </td>
+                <td><span class:list={['chip', product.active ? 'ok' : 'neutral']}>{product.active ? 'Active' : 'Hidden'}</span></td>
+                <td class="r">
+                  {product.stock <= 0 && <span class="chip bad">Sold out</span>}
+                  {product.stock > 0 && product.stock <= 5 && <span class="num" style="color:#B42318;font-weight:600">{product.stock}</span>}
+                  {product.stock > 5 && <span class="num">{product.stock}</span>}
+                </td>
+                <td class="r num">{formatPrice(product.price_cents, product.currency)}</td>
+                <td class="r num">{product.sold}</td>
+                <td class="r"><a class="btn sm" href={`/admin/products/${product.public_id}/edit`}>Edit</a></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div class="cards">
+          {products.map((product) => (
+            <a class="mcard" href={`/admin/products/${product.public_id}/edit`}>
+              <span class="pthumb" style="width:56px;height:56px"><ProductImage imageKey={product.image_key} alt="" /></span>
+              <div style="flex:1;min-width:0">
+                <div class="l1">{product.name}</div>
+                {product.variant_label && <div class="l2">{product.variant_label}</div>}
+                <div class="l3">
+                  <span class:list={['chip', product.active ? 'ok' : 'neutral']}>{product.active ? 'Active' : 'Hidden'}</span>
+                  {product.stock <= 0 && <span class="chip bad">Sold out</span>}
+                </div>
               </div>
-            </td>
-          </tr>
-        ))
-      }
-      {
-        products.length === 0 && (
-          <tr>
-            <td colspan="6" class="py-8 text-center text-faint">
-              {/* "No products yet" would be wrong — and confusing — when the
-                  store has plenty and the filter simply excluded them all. */}
-              {filtered ? 'No products match these filters.' : 'No products yet.'}
-            </td>
-          </tr>
-        )
-      }
-    </tbody>
-    </table>
-  </div>
-
-  <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} />
+              <span class="amt num">{formatPrice(product.price_cents, product.currency)}</span>
+            </a>
+          ))}
+        </div>
+      </>
+    )}
+    <div class="pager"><Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} /></div>
+  </form>
 </AdminLayout>
+<style>
+  .ph { display:flex; align-items:flex-end; gap:12px; margin-bottom:16px; }
+  .ph h1 { font-size:24px; line-height:32px; font-weight:600; }
+  .ph .sub { color:#52525B; }
+  .ph .actions { margin-left:auto; display:flex; gap:8px; }
+  .search input, .sel select { border:0; background:transparent; font:inherit; color:inherit; min-width:0; }
+  .search input { flex:1; height:32px; }
+  .cellrow { display:flex; align-items:center; gap:12px; }
+  .pthumb { width:40px; height:40px; border-radius:6px; overflow:hidden; border:1px solid #DDDDD8; flex:none; display:block; }
+  .pthumb :global(img) { width:100%; height:100%; object-fit:cover; }
+  @media (max-width:767px) {
+    .ph { flex-wrap:wrap; }
+    .ph .actions { width:100%; }
+    .ph .actions .btn { flex:1; height:44px; }
+  }
+</style>

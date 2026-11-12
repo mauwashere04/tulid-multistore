@@ -15,16 +15,16 @@ interface Props {
 const { model } = Astro.props;
 ---
 
-<footer class="border-t border-line">
+<footer class="bg-brand text-on-brand">
   <div
-    class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-10 text-xs uppercase tracking-widest text-muted"
+    class="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-6 gap-y-3 px-[clamp(16px,4vw,40px)] py-10"
   >
     <span>&copy; {model.storeName}</span>
     {
       model.footerLinks.length > 0 && (
         <nav aria-label="Footer" class="flex flex-wrap items-center gap-x-6 gap-y-3">
           {model.footerLinks.map((link) => (
-            <a href={link.href} class="hover:text-brand">
+            <a href={link.href} class="inline-flex min-h-11 items-center underline-offset-[3px] hover:underline">
               {link.text}
             </a>
           ))}

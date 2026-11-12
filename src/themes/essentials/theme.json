@@ -4,12 +4,14 @@
   "version": "1.0.0",
   "contract": "storefront-1",
   "settings_schema": [
-    { "id": "color_brand", "type": "color", "label": "Brand colour", "default": "#111827", "cssVar": "--color-brand" },
-    { "id": "color_brand_hover", "type": "color", "label": "Brand hover colour", "default": "#374151", "cssVar": "--color-brand-hover" },
-    { "id": "color_accent", "type": "color", "label": "Link colour", "default": "#2563eb", "cssVar": "--color-accent" },
-    { "id": "color_ink", "type": "color", "label": "Text colour", "default": "#111827", "cssVar": "--color-ink" },
-    { "id": "color_paper", "type": "color", "label": "Page background", "default": "#faf8f4", "cssVar": "--color-paper" },
-    { "id": "color_surface", "type": "color", "label": "Panel background", "default": "#ffffff", "cssVar": "--color-surface" },
+    { "id": "color_brand", "type": "color", "label": "Brand colour", "default": "#1c1c1a", "cssVar": "--color-brand" },
+    { "id": "color_brand_hover", "type": "color", "label": "Brand hover colour", "default": "#3a3a36", "cssVar": "--color-brand-hover" },
+    { "id": "color_accent", "type": "color", "label": "Link colour", "default": "#1d4ed8", "cssVar": "--color-accent" },
+    { "id": "color_ink", "type": "color", "label": "Text colour", "default": "#1c1c1a", "cssVar": "--color-ink" },
+    { "id": "color_paper", "type": "color", "label": "Page background", "default": "#ffffff", "cssVar": "--color-paper" },
+    { "id": "color_surface", "type": "color", "label": "Panel background", "default": "#f4f3f0", "cssVar": "--color-surface" },
+    { "id": "announcement", "type": "text", "label": "Announcement", "default": "" },
+    { "id": "footer_text", "type": "text", "label": "Footer text", "default": "" },
     { "id": "font_body", "type": "font", "label": "Body font", "default": "system-sans", "cssVar": "--font-sans" },
     { "id": "font_heading", "type": "font", "label": "Heading font", "default": "system-serif", "cssVar": "--font-serif" },
     { "id": "radius", "type": "range", "label": "Corner radius", "default": 6, "min": 0, "max": 16, "step": 1, "unit": "px", "cssVar": "--radius-md" },
@@ -19,11 +21,15 @@
     "hero": {
       "label": "Hero banner",
       "schema": [
+        { "id": "eyebrow", "type": "text", "label": "Eyebrow", "default": "" },
         { "id": "heading", "type": "text", "label": "Heading", "default": "Welcome" },
         { "id": "subheading", "type": "text", "label": "Subheading", "default": "" },
-        { "id": "image", "type": "image", "label": "Background image", "default": null },
+        { "id": "image", "type": "image", "label": "Image", "default": null },
+        { "id": "collection", "type": "select", "label": "Collection", "default": "", "source": "collections" },
         { "id": "button_label", "type": "text", "label": "Button label", "default": "Shop now" },
-        { "id": "button_href", "type": "text", "label": "Button link", "default": "/products" }
+        { "id": "button_href", "type": "text", "label": "Button link", "default": "/products" },
+        { "id": "button2_label", "type": "text", "label": "Second button label", "default": "" },
+        { "id": "button2_href", "type": "text", "label": "Second button link", "default": "" }
       ]
     },
     "product-grid": {

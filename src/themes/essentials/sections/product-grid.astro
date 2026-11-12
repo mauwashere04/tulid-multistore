@@ -15,7 +15,7 @@ const { model } = Astro.props;
   <SectionHeading eyebrow={model.eyebrow} title={model.heading} />
   {
     model.products.length > 0 ? (
-      <ul class="mt-8 grid grid-cols-2 gap-x-6 gap-y-12 lg:grid-cols-3">
+      <ul class="mt-8 grid grid-cols-2 gap-4 sm:gap-6 md:grid-cols-3 md:max-[1023px]:[&>li:nth-child(4):last-child]:hidden lg:grid-cols-4">
         {model.products.map((card, i) => (
           <ProductCard card={card} index={i} headingLevel="h3" />
         ))}

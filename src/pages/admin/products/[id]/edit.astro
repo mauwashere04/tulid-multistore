@@ -493,14 +493,18 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
 
     {/* Submits the product form too (via form="product-form"), so changes here can
         be saved without scrolling back to the top. */}
-    <div class="mt-8 border-t border-line pt-5">
+    <div class="mt-8 flex flex-wrap items-center gap-3 border-t border-line pt-5">
       <button
         type="submit"
         form="product-form"
-        class="rounded-md bg-brand px-5 py-2 font-medium text-white hover:bg-brand-hover"
+        class="btn primary"
       >
         Save changes
       </button>
+      <form method="POST" action={`/api/admin/products/${product.public_id}`} data-ask="Delete this product?" data-ask-tone="danger">
+        <input type="hidden" name="_action" value="delete" />
+        <button type="submit" class="btn danger">Delete product</button>
+      </form>
     </div>
   </section>
 

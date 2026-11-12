@@ -58,7 +58,7 @@ const under = (path: string, prefix: string) => path === prefix || path.startsWi
 export function capabilityFor(pathname: string): Capability {
   const p = pathname.replace(/\/+$/, '') || '/';
   if (p === '/admin') return 'dashboard';
-  if (under(p, '/admin/orders') || under(p, '/api/admin/orders') || under(p, '/admin/customers')) return 'orders';
+  if (under(p, '/admin/orders') || under(p, '/api/admin/orders') || under(p, '/admin/customers') || under(p, '/api/admin/supplier-columns')) return 'orders';
   if (under(p, '/api/admin/refunds')) return 'refunds';
   if (under(p, '/admin/stock') || under(p, '/api/admin/stock')) return 'stock';
   if (

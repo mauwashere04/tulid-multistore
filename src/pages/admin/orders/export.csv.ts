@@ -21,7 +21,12 @@ export const GET: APIRoute = async ({ url }) => {
   // Parsed with the same helpers the list page uses, so "Export these" returns
   // exactly the rows the merchant was looking at.
   const filter = orderFilterClause(parseOrderFilters(url.searchParams));
-  const orders = await listOrders(tenantDb(), 100_000, 'created_at DESC', 0, filter);
+  let orders = await listOrders(tenantDb(), 100_000, 'created_at DESC', 0, filter);
+  const ids = url.searchParams.get('ids');
+  if (ids) {
+    const wanted = new Set(ids.split(',').map((id) => id.trim()).filter(Boolean));
+    orders = orders.filter((order) => order.public_id != null && wanted.has(order.public_id));
+  }
   const onCfg = getConfig().orderNumber;
 
   const header = [

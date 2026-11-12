@@ -1,6 +1,7 @@
 ---
 import { tenantDb } from '../../../features/tenant/context';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
+import Toast from '../../../components/admin/Toast.astro';
 import { formatPrice, formatDate, getConfig } from '../../../config';
 import { getOrderByPublicId, listOrderItemsWithImages, listOrderInventoryExceptions } from '../../../features/orders/db';
 import { orderReference } from '../../../features/orders/number';
@@ -152,32 +153,28 @@ const willEmailCustomer =
 ---
 
 <AdminLayout title={`Order #${num}`} active="orders">
-  <a
-    href="/admin/orders"
-    class="text-[13px] font-medium text-ink hover:text-brand"
-  >
-    &larr; Back to orders
-  </a>
-  {/* Refund controls all live in the Refunds panel below, so the one button
-      that moves money can't sit next to bookkeeping ones that don't. */}
-  <div class="mt-4 mb-8">
-    <h1 class="font-serif text-3xl tracking-tight">Order #{num}</h1>
-  </div>
+  <header class="mb-6 flex flex-wrap items-end gap-3">
+    <div>
+      <h1 class="font-mono text-2xl font-semibold">#{num}</h1>
+      <div class="mt-2 flex flex-wrap gap-2">
+        <span class:list={['chip', order.refunded_cents > 0 ? 'neutral' : order.status === 'paid' ? 'ok' : order.status === 'pending' ? 'info' : 'bad']}>
+          {order.refunded_cents > 0 ? (order.refunded_cents >= order.amount_total_cents ? 'Refunded' : 'Partly refunded') : order.status === 'paid' ? 'Paid' : order.status === 'pending' ? 'Pending' : order.status}
+        </span>
+        <span class:list={['chip', order.fulfillment_status === 'fulfilled' ? 'ok' : order.status === 'paid' ? 'warn' : 'neutral']}>
+          {order.fulfillment_status === 'fulfilled' ? 'Fulfilled' : order.status === 'paid' ? 'Unfulfilled' : 'Not started'}
+        </span>
+      </div>
+      <p class="mt-2 text-muted">Placed {formatDate(order.created_at, undefined, timeZone)} · {paymentLabel} · Reference {order.public_id}</p>
+    </div>
+    {order.status === 'paid' && order.fulfillment_status !== 'fulfilled' && (
+      <a class="btn primary ml-auto" href="#fulfillment">Mark as fulfilled</a>
+    )}
+  </header>
 
-  {
-    error && (
-      <p class="mb-6 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-        {error}
-      </p>
-    )
-  }
-  {
-    noticeMsg && !error && (
-      <p class="mb-6 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700">
-        {noticeMsg}
-      </p>
-    )
-  }
+  {error === 'not-fulfilled' && <Toast kind="bad" message="Couldn't mark this order as fulfilled. Refresh and try again." />}
+  {error && error !== 'not-fulfilled' && <Toast kind="bad" message={error.length > 180 ? 'Something went wrong. Refresh and try again.' : error} />}
+  {noticeMsg === 'fulfilled' && !error && <Toast message="Order marked as fulfilled." />}
+  {noticeMsg && noticeMsg !== 'fulfilled' && !error && <Toast message={noticeMsg} />}
   {
     inventoryExceptions.some((entry) => !entry.resolved_at) && (
       <section class="mb-8 rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-900">
@@ -274,8 +271,8 @@ const willEmailCustomer =
 
   <RefundPanel order={order} timeZone={timeZone} />
 
-  <div class="mb-8 rounded-lg border border-line p-5">
-    <h2 class="mb-3 text-[13px] font-medium text-ink">Fulfillment</h2>
+  <div id="fulfillment" class="card mb-8 p-5">
+    <h2 class="mb-3 text-base font-semibold">Fulfillment</h2>
     {
       labelUnreconciled && labelRecord && (
         <div class="mb-4 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">

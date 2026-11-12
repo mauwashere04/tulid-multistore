@@ -65,7 +65,8 @@ const accountsOn =
     : false;
 // Announcement bar: the message is its own on/off switch (empty = hidden). Astro
 // escapes both values on render, so admin-entered text can't inject markup.
-const announcement = Astro.locals.settings?.announcement ?? '';
+const themeAnnouncement = typeof install?.settings.announcement === 'string' ? install.settings.announcement.trim().slice(0, 80) : '';
+const announcement = themeAnnouncement || (Astro.locals.settings?.announcement ?? '');
 const announcementHref = Astro.locals.settings?.announcementHref ?? '';
 const pageTitle = title ? `${title} — ${storeName}` : storeName;
 const query =

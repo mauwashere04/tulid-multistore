@@ -3,130 +3,356 @@ import { tenantDb } from '../../features/tenant/context';
 import AdminLayout from '../../layouts/AdminLayout.astro';
 import { formatPrice, getConfig } from '../../config';
 import { countAllProducts, lowStockProducts } from '../../features/products/db';
-import { listOrders, orderStats, dailyOrderTotals } from '../../features/orders/db';
-import { countCustomers } from '../../features/customers/db';
+import { listOrders, dailyOrderTotals } from '../../features/orders/db';
+import { countUnresolvedInventoryExceptions } from '../../features/orders/db';
 import { orderReference } from '../../features/orders/number';
+import { listInstalls } from '../../features/theme/db';
+import { shippingFor } from '../../features/shipping/effective';
+import { hasRealMethod } from '../../features/payments';
 import RevenueChart from '../../components/RevenueChart.astro';
+import EmptyState from '../../components/admin/EmptyState.astro';
 
-// First-run onboarding: bounce to the setup wizard until it's been completed.
-// (settings is populated by middleware; absent/incomplete → wizard.)
 if (!Astro.locals.settings?.setupComplete) return Astro.redirect('/admin/setup', 302);
 
-const stats = await orderStats(tenantDb());
-const productCount = await countAllProducts(tenantDb());
-const customerCount = await countCustomers(tenantDb());
-const daily = await dailyOrderTotals(tenantDb(), 14);
-const recent = await listOrders(tenantDb(), 5);
-const lowStock = await lowStockProducts(tenantDb(), 5, 8);
-const onCfg = getConfig().orderNumber;
+const db = tenantDb();
+const settings = Astro.locals.settings;
+const timeZone = settings?.timeZone || getConfig().timeZone || 'UTC';
+const rangeParam = Astro.url.searchParams.get('range');
+const range = rangeParam === 'today' || rangeParam === '30' ? rangeParam : '7';
+const rangeDays = range === 'today' ? 1 : range === '30' ? 30 : 7;
+const hour = Number(
+  new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hourCycle: 'h23' }).format(new Date()),
+);
+const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
-const cards = [
-  {
-    label: 'Net revenue',
-    value: formatPrice(stats.revenue_cents),
-    sub: stats.refunded_cents > 0 ? `${formatPrice(stats.refunded_cents)} refunded` : null,
+const since = new Date(Date.now() - (rangeDays - 1) * 86_400_000).toISOString().slice(0, 19).replace('T', ' ');
+const stats = await db
+  .prepare(
+    `SELECT COUNT(*) AS count,
+            COALESCE(SUM(amount_total_cents - refunded_cents), 0) AS revenue_cents,
+            COUNT(DISTINCT email) AS customers
+       FROM orders
+      WHERE created_at >= ?`,
+  )
+  .bind(since)
+  .first<{ count: number; revenue_cents: number; customers: number }>();
+const orderCount = stats?.count ?? 0;
+const revenue = stats?.revenue_cents ?? 0;
+const customersInRange = stats?.customers ?? 0;
+const average = orderCount > 0 ? Math.round(revenue / orderCount) : null;
+
+const productCount = await countAllProducts(db);
+const daily = await dailyOrderTotals(db, rangeDays);
+const recent = await listOrders(db, 5);
+const lowStock = await lowStockProducts(db, 5, 5);
+const lowStockCount =
+  (
+    await db
+      .prepare('SELECT COUNT(*) AS n FROM products WHERE active = 1 AND stock <= 5')
+      .first<{ n: number }>()
+  )?.n ?? 0;
+const inventoryCount = await countUnresolvedInventoryExceptions(db);
+const unfulfilled =
+  (
+    await db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM orders WHERE status = 'paid' AND fulfillment_status = 'unfulfilled'`,
+      )
+      .first<{ n: number }>()
+  )?.n ?? 0;
+const transfers =
+  (
+    await db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM pending_payments
+         WHERE backend IN ('gcash', 'bank') AND status = 'pending' AND receipt_key IS NOT NULL`,
+      )
+      .first<{ n: number }>()
+  )?.n ?? 0;
+const installs = await listInstalls(db);
+const live = installs.find((install) => install.role === 'live');
+const newerDraft = installs.find(
+  (install) => install.role === 'draft' && live && install.updatedAt > live.updatedAt,
+);
+const onCfg = getConfig().orderNumber;
+const currency = recent[0]?.currency ?? getConfig().currency;
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+function payLabel(status: string, refunded: number, total: number): { cls: string; text: string } {
+  if (refunded > 0 && refunded >= total) return { cls: 'neutral', text: 'Refunded' };
+  if (refunded > 0) return { cls: 'neutral', text: 'Partly refunded' };
+  if (status === 'paid') return { cls: 'ok', text: 'Paid' };
+  if (status === 'pending') return { cls: 'info', text: 'Pending' };
+  if (status === 'failed' || status === 'expired') return { cls: 'bad', text: status === 'failed' ? 'Failed' : 'Expired' };
+  return { cls: 'neutral', text: status };
+}
+function fulfilLabel(status: string, fulfillment: string): { cls: string; text: string } {
+  if (fulfillment === 'fulfilled') return { cls: 'ok', text: 'Fulfilled' };
+  if (status !== 'paid') return { cls: 'neutral', text: 'Not started' };
+  return { cls: 'warn', text: 'Unfulfilled' };
+}
+
+const attention = [
+  unfulfilled > 0 && {
+    count: unfulfilled,
+    title: plural(unfulfilled, 'order') + ' to fulfil',
+    detail: 'Paid and still unfulfilled.',
+    href: '/admin/orders?status=paid&fulfillment=unfulfilled',
+    action: 'Review',
   },
-  { label: 'Orders', value: String(stats.count), sub: null },
-  { label: 'Products', value: String(productCount), sub: null },
-  { label: 'Customers', value: String(customerCount), sub: null },
+  lowStockCount > 0 && {
+    count: lowStockCount,
+    title: plural(lowStockCount, 'product') + ' low on stock',
+    detail: 'At or under 5 left.',
+    href: '/admin/stock',
+    action: 'Review',
+  },
+  inventoryCount > 0 && {
+    count: inventoryCount,
+    title: plural(inventoryCount, 'inventory exception'),
+    detail: 'Paid lines that could not be fully deducted.',
+    href: '/admin/orders#inventory-exceptions',
+    action: 'Review',
+  },
+  transfers > 0 && {
+    count: transfers,
+    title: plural(transfers, 'transfer') + ' waiting',
+    detail: 'Receipts ready to review.',
+    href: '/admin/payments',
+    action: 'Review',
+  },
+  newerDraft && {
+    count: 1,
+    title: 'Unpublished theme draft',
+    detail: 'A draft is newer than the live theme.',
+    href: '/admin/theme',
+    action: 'Review',
+  },
+].filter((row): row is { count: number; title: string; detail: string; href: string; action: string } => Boolean(row));
+
+const shipping = shippingFor(settings);
+const steps = [
+  { done: Boolean(settings?.storeName), label: 'Name your store', href: '/admin/settings', action: 'Name' },
+  { done: productCount > 0, label: 'Add your first product', href: '/admin/products/new', action: 'Add' },
+  { done: Boolean(live), label: 'Choose a theme', href: '/admin/theme', action: 'Choose' },
+  {
+    done: hasRealMethod(settings) || (settings?.enabledPaymentRails.length ?? 0) > 0 || (settings?.enabledRails.length ?? 0) > 0,
+    label: 'Connect a payment method',
+    href: '/admin/payment-rails',
+    action: 'Connect',
+  },
+  {
+    done: !shipping.issue && shipping.config.zones.length > 0,
+    label: 'Set shipping rates',
+    href: '/admin/shipping',
+    action: 'Set up',
+  },
 ];
+const doneSteps = steps.filter((step) => step.done).length;
+const showSetup = !settings?.setupComplete || doneSteps < steps.length;
+const storeUrl = Astro.url.origin + '/';
 ---
 
-<AdminLayout title="Dashboard" active="dashboard">
-  <h1 class="mb-8 font-serif text-3xl tracking-tight">Dashboard</h1>
+<AdminLayout title="Home" active="dashboard">
+  <header class="ph">
+    <div>
+      <h1>{greeting}</h1>
+      <p class="sub">Here's what needs you in {settings?.storeName || 'your store'}.</p>
+    </div>
+    <div class="actions">
+      <a class="btn" href="/">View store</a>
+      <a class="btn primary" href="/admin/products/new">Add product</a>
+    </div>
+  </header>
 
-  <div class="mb-12 grid grid-cols-2 gap-4 sm:grid-cols-4">
-    {
-      cards.map((c) => (
-        <div class="rounded-lg border border-line p-5">
-          <p class="text-[13px] font-medium text-ink">{c.label}</p>
-          <p class="mt-2 font-serif text-2xl tabular-nums">{c.value}</p>
-          {c.sub && <p class="mt-1 text-xs tabular-nums text-faint">{c.sub}</p>}
+  <div class="dash">
+    <div class="stack" style="gap:24px">
+      <section class="card" aria-labelledby="need-h">
+        <div class="card-h"><h2 id="need-h">Needs attention</h2></div>
+        <ul class="att">
+          {
+            attention.length === 0 ? (
+              <li><div><div class="t1">You're all caught up.</div></div></li>
+            ) : (
+              attention.map((row) => (
+                <li>
+                  <span class="num count">{row.count}</span>
+                  <div>
+                    <div class="t1">{row.title}</div>
+                    <div class="t2">{row.detail}</div>
+                  </div>
+                  <a class="btn sm" href={row.href}>{row.action}</a>
+                </li>
+              ))
+            )
+          }
+        </ul>
+      </section>
+
+      <section class="card" aria-labelledby="perf-h">
+        <div class="card-h">
+          <h2 id="perf-h">Performance</h2>
+          <div class="ranges">
+            <a href="/admin?range=today" aria-current={range === 'today' ? 'true' : undefined}>Today</a>
+            <a href="/admin?range=7" aria-current={range === '7' ? 'true' : undefined}>7 days</a>
+            <a href="/admin?range=30" aria-current={range === '30' ? 'true' : undefined}>30 days</a>
+          </div>
         </div>
-      ))
+        <div class="kpis">
+          <div><p class="k">Net revenue</p><p class="v num">{formatPrice(revenue, currency)}</p></div>
+          <div><p class="k">Orders</p><p class="v num">{orderCount}</p></div>
+          <div><p class="k">Average order</p><p class="v num">{average == null ? '—' : formatPrice(average, currency)}</p></div>
+          <div><p class="k">Customers</p><p class="v num">{customersInRange}</p></div>
+        </div>
+        <div style="padding:8px 16px 16px">
+          <RevenueChart data={daily} label={range === 'today' ? 'Today' : range === '30' ? 'Last 30 days' : 'Last 7 days'} />
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="recent-h">
+        <div class="card-h">
+          <h2 id="recent-h">Recent orders</h2>
+          <a class="link" href="/admin/orders">View all</a>
+        </div>
+        {
+          recent.length === 0 ? (
+            <EmptyState
+              title="No orders yet."
+              message="Share your store link to get the first one."
+              actionHref={storeUrl}
+              actionLabel="Copy link"
+            />
+          ) : (
+            <table class="t">
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Customer</th>
+                  <th>Payment</th>
+                  <th>Fulfillment</th>
+                  <th class="r">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recent.map((order) => {
+                  const pay = payLabel(order.status, order.refunded_cents, order.amount_total_cents);
+                  const fulfil = fulfilLabel(order.status, order.fulfillment_status);
+                  return (
+                    <tr>
+                      <td>
+                        <a class="mono" href={`/admin/orders/${order.public_id}`}>
+                          #{orderReference(order.public_id, order.id, onCfg)}
+                        </a>
+                      </td>
+                      <td>{order.email ?? '—'}</td>
+                      <td><span class:list={['chip', pay.cls]}>{pay.text}</span></td>
+                      <td><span class:list={['chip', fulfil.cls]}>{fulfil.text}</span></td>
+                      <td class="r num">{formatPrice(order.amount_total_cents, order.currency)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )
+        }
+      </section>
+    </div>
+
+    <div class="stack" style="gap:24px">
+      {
+        showSetup && (
+          <section class="card setup" aria-labelledby="setup-h">
+            <h2 id="setup-h">Finish setting up</h2>
+            <p class="muted" style="font-size:13px">{doneSteps} of {steps.length} done</p>
+            <div class="bar" aria-hidden="true"><i style={`width:${Math.round((doneSteps / steps.length) * 100)}%`}></i></div>
+            <ol class="steps">
+              {steps.map((step) => (
+                <li class={step.done ? 'done' : undefined}>
+                  <span class:list={['tick', step.done && 'on']}>{step.done ? '✓' : ''}</span>
+                  <span class="l">{step.label}</span>
+                  {!step.done && <a class="btn sm" href={step.href}>{step.action}</a>}
+                </li>
+              ))}
+            </ol>
+          </section>
+        )
+      }
+      <section class="card" aria-labelledby="stock-h">
+        <div class="card-h"><h2 id="stock-h">Low stock</h2><a class="link" href="/admin/stock">Stock</a></div>
+        {
+          lowStock.length === 0 ? (
+            <p class="muted" style="padding:16px">Everything is well stocked.</p>
+          ) : (
+            <ul class="att">
+              {lowStock.map((product) => (
+                <li style="align-items:center">
+                  <div>
+                    <div class="t1" style="font-weight:500">{product.name}</div>
+                    <div class="t2">{product.stock === 0 ? 'Sold out' : `${product.stock} left`}</div>
+                  </div>
+                  <span class:list={['chip', product.stock === 0 ? 'bad' : 'warn']}>{product.stock} left</span>
+                </li>
+              ))}
+            </ul>
+          )
+        }
+      </section>
+    </div>
+  </div>
+  <script>
+    const copy = document.querySelector('.empty .btn');
+    if (copy instanceof HTMLAnchorElement && copy.textContent === 'Copy link') {
+      copy.addEventListener('click', (event) => {
+        event.preventDefault();
+        const url = copy.href;
+        void navigator.clipboard.writeText(url).then(() => {
+          copy.textContent = 'Copied';
+        });
+      });
     }
-  </div>
-
-  <div class="mb-12 rounded-lg border border-line p-5">
-    <RevenueChart data={daily} />
-  </div>
-
-  <div class="grid gap-12 lg:grid-cols-2">
-    <section>
-      <div class="mb-3 flex items-baseline justify-between">
-        <h2 class="text-[13px] font-medium text-ink">Recent orders</h2>
-        <a href="/admin/orders" class="text-xs uppercase tracking-widest text-accent hover:underline">
-          View all
-        </a>
-      </div>
-      <table class="w-full text-left text-sm">
-        <tbody>
-          {
-            recent.map((o) => (
-              <tr class="border-b border-line">
-                <td class="py-2 pr-4">
-                  <a
-                    href={`/admin/orders/${o.public_id}`}
-                    class="text-accent tabular-nums hover:underline"
-                  >
-                    #{orderReference(o.public_id, o.id, onCfg)}
-                  </a>
-                </td>
-                <td class="py-2 pr-4 text-muted">{o.email ?? '—'}</td>
-                <td class="py-2 text-right tabular-nums">
-                  {formatPrice(o.amount_total_cents, o.currency)}
-                </td>
-              </tr>
-            ))
-          }
-          {
-            recent.length === 0 && (
-              <tr>
-                <td class="py-6 text-center text-faint">No orders yet.</td>
-              </tr>
-            )
-          }
-        </tbody>
-      </table>
-    </section>
-
-    <section>
-      <div class="mb-3 flex items-baseline justify-between">
-        <h2 class="text-[13px] font-medium text-ink">Low stock</h2>
-        <a
-          href="/admin/products?sort=stock&dir=asc"
-          class="text-xs uppercase tracking-widest text-accent hover:underline"
-        >
-          View all
-        </a>
-      </div>
-      <table class="w-full text-left text-sm">
-        <tbody>
-          {
-            lowStock.map((p) => (
-              <tr class="border-b border-line">
-                <td class="py-2 pr-4">
-                  <a href={`/admin/products/${p.public_id}/edit`} class="hover:text-brand">
-                    {p.name}
-                  </a>
-                </td>
-                <td class="py-2 text-right tabular-nums">
-                  <span class={0 >= p.stock ? 'text-red-600' : 'text-amber-700'}>
-                    {p.stock} left
-                  </span>
-                </td>
-              </tr>
-            ))
-          }
-          {
-            lowStock.length === 0 && (
-              <tr>
-                <td class="py-6 text-center text-faint">Everything's well-stocked.</td>
-              </tr>
-            )
-          }
-        </tbody>
-      </table>
-    </section>
-  </div>
+  </script>
 </AdminLayout>
+
+<style>
+  .ph { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 24px; }
+  .ph h1 { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
+  .ph .sub { color: #52525B; margin-top: 2px; }
+  .ph .actions { margin-left: auto; display: flex; gap: 8px; }
+  .dash { display: grid; grid-template-columns: 1fr 360px; gap: 24px; align-items: start; }
+  .att { list-style: none; }
+  .att li { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 16px; border-bottom: 1px solid #DDDDD8; }
+  .att li:last-child { border-bottom: 0; }
+  .att .count { font-size: 20px; font-weight: 600; min-width: 28px; }
+  .att .t1 { font-weight: 600; }
+  .att .t2 { color: #52525B; font-size: 13px; }
+  .att .btn { margin-left: auto; }
+  .ranges { margin-left: auto; display: flex; gap: 4px; }
+  .ranges a { height: 32px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 6px; color: #52525B; font-weight: 500; }
+  .ranges a[aria-current="true"] { background: #E7F2F0; color: #115E59; font-weight: 600; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid #DDDDD8; }
+  .kpis > div { padding: 14px 16px; }
+  .kpis .k { font-size: 12px; color: #66666E; }
+  .kpis .v { font-size: 20px; font-weight: 600; margin-top: 2px; }
+  .setup { padding: 16px; }
+  .setup h2 { font-size: 16px; line-height: 24px; font-weight: 600; }
+  .bar { height: 6px; background: #F1F1EE; border-radius: 99px; margin: 12px 0; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: #0F766E; }
+  .steps { list-style: none; display: flex; flex-direction: column; gap: 8px; }
+  .steps li { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+  .tick { width: 18px; height: 18px; border-radius: 50%; border: 1px solid #CFCFC9; display: grid; place-items: center; font-size: 11px; color: #fff; }
+  .tick.on { background: #0F766E; border-color: #0F766E; }
+  .steps .l { flex: 1; }
+  .steps .btn { margin-left: auto; }
+  @media (max-width: 1023px) {
+    .dash { grid-template-columns: 1fr; }
+    .kpis { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 767px) {
+    .ph { flex-wrap: wrap; }
+    .ph h1 { font-size: 20px; line-height: 28px; }
+    .ph .actions { width: 100%; margin-left: 0; }
+    .ph .actions .btn { flex: 1; height: 44px; }
+  }
+</style>

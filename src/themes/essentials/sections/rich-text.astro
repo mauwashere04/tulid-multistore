@@ -9,9 +9,11 @@ interface Props {
 const { model } = Astro.props;
 ---
 
-<section data-section="rich-text">
-  <div class="markdown-content">
-    {model.heading && <h2>{model.heading}</h2>}
-    <Fragment set:html={model.html} />
+<section class="bg-surface px-[clamp(16px,4vw,40px)] py-12 md:py-[72px]" data-section="rich-text">
+  <div class="mx-auto grid max-w-[1280px] gap-8 md:grid-cols-2">
+    <div class="markdown-content">
+      {model.heading && <h2 class="font-serif text-[40px] leading-tight max-[767px]:text-[30px]">{model.heading}</h2>}
+      <Fragment set:html={model.html} />
+    </div>
   </div>
 </section>

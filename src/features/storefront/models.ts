@@ -254,11 +254,16 @@ export interface ContentPageModel {
 export interface HeroSectionModel {
   heading: string;
   subheading: string;
+  eyebrow: string;
   /** Optional background image, already resolved. */
   image: StorefrontImage | null;
   buttonLabel: string;
   /** Root-relative or https link, validated upstream; '' hides the button. */
   buttonHref: string;
+  button2Label: string;
+  button2Href: string;
+  /** First products from the hero collection, used when there is no image. */
+  tiles: ProductCardModel[];
 }
 
 export interface ProductGridSectionModel {

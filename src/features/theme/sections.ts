@@ -105,15 +105,37 @@ export function safeHref(value: string): string {
   }
 }
 
-function heroModel(values: Record<string, ThemeSettingValue>, ctx: SectionContext): HeroSectionModel {
+async function heroModel(values: Record<string, ThemeSettingValue>, ctx: SectionContext): Promise<HeroSectionModel> {
   const key = themeImageKey(values.image);
   const heading = str(values.heading);
+  const image = key ? buildStorefrontImage(key, heading, { baseUrl: ctx.imageBaseUrl, priority: true }) : null;
+  let tiles: HeroSectionModel['tiles'] = [];
+  if (!image) {
+    const slug = str(values.collection);
+    const category = slug ? await getCategoryBySlug(ctx.db, slug) : null;
+    const products = category
+      ? await productsInCategory(ctx.db, category.id, 3, 0, orderByClause('newest', 'desc'))
+      : await listProducts(ctx.db, 3, 0, orderByClause('newest', 'desc'));
+    tiles = products.map((product) =>
+      buildProductCard(product, {
+        baseUrl: ctx.imageBaseUrl,
+        delivery: ctx.delivery,
+        currency: ctx.currency,
+        sizes: CARD_SIZES,
+        priority: false,
+      }),
+    );
+  }
   return {
     heading,
     subheading: str(values.subheading),
-    image: key ? buildStorefrontImage(key, heading, { baseUrl: ctx.imageBaseUrl, priority: true }) : null,
+    eyebrow: str(values.eyebrow),
+    image,
     buttonLabel: str(values.button_label),
     buttonHref: safeHref(str(values.button_href)),
+    button2Label: str(values.button2_label),
+    button2Href: safeHref(str(values.button2_href)),
+    tiles,
   };
 }
 
@@ -170,7 +192,7 @@ export async function loadSections(
     if (!schema || !Component) continue;
     const values = resolveSection(schema, section.settings);
     let model: unknown;
-    if (section.type === 'hero') model = heroModel(values, ctx);
+    if (section.type === 'hero') model = await heroModel(values, ctx);
     else if (section.type === 'product-grid') model = await productGridModel(values, ctx);
     else if (section.type === 'rich-text') model = richTextModel(values, ctx);
     else continue;

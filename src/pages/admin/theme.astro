@@ -1,6 +1,9 @@
 ---
 export const prerender = false;
 import AdminLayout from '../../layouts/AdminLayout.astro';
+import EditorLayout from '../../layouts/EditorLayout.astro';
+import Toast from '../../components/admin/Toast.astro';
+import { adminErrorMessage } from '../../components/admin/notices';
 import ThemeField from '../../components/ThemeField.astro';
 import { formatDate, getConfig } from '../../config';
 import { tenantDb } from '../../features/tenant/context';
@@ -17,10 +20,8 @@ import { getTheme } from '../../themes/resolve';
 const db = tenantDb();
 const installs = await listInstalls(db);
 const live = installs.find((install) => install.role === 'live');
-const drafts = installs.filter((install) => install.role === 'draft');
 const wanted = Astro.url.searchParams.get('install');
-const selected = installs.find((install) => install.id === wanted) ?? drafts[0] ?? live ?? null;
-const editing = selected?.role === 'draft' ? selected : null;
+const editing = wanted ? installs.find((install) => install.id === wanted && install.role === 'draft') ?? null : null;
 const entry = editing ? getTheme(editing.themeId) : null;
 const manifest = entry?.manifest ?? null;
 const categories = (await listCategories(db)).map((category) => ({ slug: category.slug, name: category.name }));
@@ -28,26 +29,27 @@ const imageBase = getConfig().images.baseUrl;
 const themeChoices = Object.values(THEMES).map((theme) => ({ id: theme.id, name: theme.manifest.name }));
 const notice = Astro.url.searchParams.get('notice');
 const error = Astro.url.searchParams.get('error');
-const saved = Astro.url.searchParams.has('saved');
 // The timestamp makes every preview link unique, so a cached copy of the same URL can never stand in for it.
 const previewHref = (id: string) => `/?preview_install=${encodeURIComponent(id)}&t=${Date.now()}`;
 const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
 ---
 
+{!editing && (
 <AdminLayout title="Theme" active="theme">
-  <div class="mb-8 flex flex-wrap items-center justify-between gap-3">
-    <h1 class="font-serif text-3xl tracking-tight">Theme</h1>
-    <form method="POST" action="/api/admin/theme">
-      <input type="hidden" name="_action" value="create_draft" />
-      <button type="submit" class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">
-        New draft from {live ? 'live theme' : 'defaults'}
-      </button>
-    </form>
-  </div>
-
-  {notice && <p class="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p>}
-  {saved && !notice && <p class="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">Draft saved.</p>}
-  {error && <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+  <header class="ph">
+    <div>
+      <h1>Theme</h1>
+      <p class="sub">Customers see the live theme until you publish a draft.</p>
+    </div>
+    <div class="actions">
+      <form method="POST" action="/api/admin/theme">
+        <input type="hidden" name="_action" value="create_draft" />
+        <button type="submit" class="btn primary">New draft from live theme</button>
+      </form>
+    </div>
+  </header>
+  {notice && <Toast message={notice} />}
+  {error && <Toast kind="bad" message={adminErrorMessage(error) ?? 'Something went wrong. Refresh and try again.'} />}
 
   <p class="mb-6 max-w-2xl text-sm text-muted">
     Customers see the <strong>live</strong> theme. Changes are made on a <strong>draft</strong>: preview it on your own
@@ -72,13 +74,13 @@ const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
             <tr class="border-b border-line">
               <td class="py-3 pr-4 font-medium">{install.name}</td>
               <td data-label="Theme" class="py-3 pr-4">{themeName(install.themeId)} {install.themeVersion}</td>
-              <td data-label="Status" class="py-3 pr-4">{install.role === 'live' ? 'Live' : 'Draft'}</td>
+              <td data-label="Status" class="py-3 pr-4"><span class:list={['chip', install.role === 'live' ? 'ok' : 'warn']}>{install.role === 'live' ? 'Live' : 'Draft'}</span></td>
               <td data-label="Updated" class="py-3 pr-4">{formatDate(install.updatedAt)}</td>
               <td data-label="" class="py-3 text-right">
                 <div class="flex flex-wrap justify-end gap-4 text-xs uppercase tracking-widest">
                   {install.role === 'draft' && (
                     <>
-                      <a href={`/admin/theme?install=${install.id}`} class="text-accent hover:underline">Edit</a>
+                      <a href={`/admin/theme?install=${install.id}`} class="btn sm">Customize</a>
                       <a href={previewHref(install.id)} target="_blank" rel="noopener" class="text-accent hover:underline">Preview</a>
                       <form method="POST" action="/api/admin/theme">
                         <input type="hidden" name="_action" value="delete_draft" />
@@ -99,19 +101,13 @@ const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
       </tbody>
     </table>
   </div>
+</AdminLayout>
+)}
 
-  {
-    selected && !editing && (
-      <p class="mb-6 rounded-md border border-line bg-white/60 px-4 py-3 text-sm text-muted">
-        <strong>{selected.name}</strong> is live and cannot be edited directly. Use “New draft from live theme” to
-        change it.
-      </p>
-    )
-  }
-
-  {
-    editing && entry && manifest && (
-      <form method="POST" action="/api/admin/theme" enctype="multipart/form-data" class="space-y-10" data-theme-form>
+{
+  editing && entry && manifest && (
+    <EditorLayout draftName={editing.name} liveName={live?.name ?? 'Default'} previewHref={previewHref(editing.id)} host={Astro.url.host}>
+      <form id="theme-editor" method="POST" action="/api/admin/theme" enctype="multipart/form-data" class="editor-panel" data-theme-form>
         <input type="hidden" name="_action" value="save" />
         <input type="hidden" name="install" value={editing.id} />
         {/* Pressing Enter in a text field submits with the FIRST submit button. Make that a plain save, not the
@@ -223,20 +219,23 @@ const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
           </p>
         </fieldset>
 
-        <div class="flex flex-wrap items-center gap-3 border-t border-line pt-6">
-          <button type="submit" name="_op" value="save" class="rounded-md border border-[#8E918A] px-5 py-2 text-xs font-medium uppercase tracking-wider hover:border-brand">
-            Save draft
-          </button>
-          <a href={previewHref(editing.id)} target="_blank" rel="noopener" class="rounded-md border border-[#8E918A] px-5 py-2 text-xs font-medium uppercase tracking-wider hover:border-brand">
-            Preview
-          </a>
-          <button type="submit" name="_op" value="publish" data-ask="Publish this draft? Customers will see it immediately." class="rounded-md bg-brand px-5 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">
-            Save and publish
-          </button>
+        <div class="editor-foot">
+          <span class="chip neutral">Draft only</span>
+          <p>Customers see the live theme until you publish.</p>
         </div>
       </form>
-    )
-  }
+      <div class="editor-stage" data-stage>
+        <p class="stage-meta">Previewing draft · Home · <span data-width-label>1280</span>px</p>
+        <div class="browser">
+          <div class="url">{Astro.url.host}</div>
+          <div class="frame-wrap" data-frame>
+            <iframe src={previewHref(editing.id)} title="Storefront preview"></iframe>
+          </div>
+        </div>
+      </div>
+    </EditorLayout>
+  )
+}
 
   <script>
     // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
@@ -277,4 +276,3 @@ const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
       });
     }
   </script>
-</AdminLayout>

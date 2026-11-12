@@ -1,0 +1,152 @@
+---
+export const prerender = false;
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import EmptyState from '../../../components/admin/EmptyState.astro';
+import { tenantDb } from '../../../features/tenant/context';
+import { getSetting } from '../../../features/settings/db';
+import { loadSupplierLines } from './supplier.csv';
+import {
+  SUPPLIER_FIELDS,
+  parseSupplierColumns,
+  supplierTable,
+  type SupplierField,
+} from '../../../features/orders/supplierExport';
+
+const lines = await loadSupplierLines();
+const columns = parseSupplierColumns(await getSetting(tenantDb(), 'supplier_columns'));
+const table = supplierTable(lines, columns);
+const preview = table.rows.slice(0, 20);
+const orders = new Set(lines.map((line) => line.orderRef)).size;
+const format = Astro.url.searchParams.get('format') === 'xlsx' ? 'xlsx' : 'csv';
+const download = format === 'xlsx' ? '/admin/orders/supplier.xlsx' : '/admin/orders/supplier.csv';
+const labels: Record<SupplierField, string> = {
+  order_ref: 'Order reference',
+  email: 'Customer email',
+  sku: 'SKU',
+  name: 'Product name',
+  quantity: 'Quantity',
+  line_total: 'Line total',
+  status: 'Order status',
+};
+---
+
+<AdminLayout title="Supplier export" active="supplier">
+  <header class="ph">
+    <div>
+      <h1>Supplier export</h1>
+      <p class="sub">Paid order lines in a file you can send to your supplier.</p>
+    </div>
+    <div class="actions">
+      <div class="seg" role="group" aria-label="File format">
+        <a href="/admin/orders/supplier?format=csv" aria-pressed={format === 'csv'}>CSV</a>
+        <a href="/admin/orders/supplier?format=xlsx" aria-pressed={format === 'xlsx'}>XLSX</a>
+      </div>
+      <a class="btn primary" href={download}>Download {format.toUpperCase()}</a>
+    </div>
+  </header>
+  <nav class="head-links" aria-label="Supplier export">
+    <a href="/admin/orders/supplier" aria-selected="true">All paid lines <span class="c">{lines.length}</span></a>
+  </nav>
+  {
+    lines.length === 0 ? (
+      <EmptyState title="No paid orders to export yet." />
+    ) : (
+      <>
+        <section class="card" style="margin-bottom:16px">
+          <div class="card-h"><h2>Preview</h2></div>
+          <div class="preview">
+            <table class="t">
+              <thead>
+                <tr>{table.headers.map((header) => <th>{header}</th>)}</tr>
+              </thead>
+              <tbody>
+                {preview.map((row) => (
+                  <tr>{row.map((cell) => <td style="white-space:nowrap">{cell}</td>)}</tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p class="muted" style="padding:12px 16px;font-size:13px">
+            First {preview.length} of {lines.length} {lines.length === 1 ? 'line' : 'lines'} · {orders} paid {orders === 1 ? 'order' : 'orders'}
+          </p>
+        </section>
+        <section class="card" style="max-width:720px">
+          <div class="card-h"><h2>Columns</h2></div>
+          <form method="POST" action="/api/admin/supplier-columns" id="supplier-columns">
+            <ol id="col-rows" style="list-style:none;padding:8px 0">
+              {columns.map((column) => (
+                <li class="col">
+                  <span class="handle" aria-hidden="true">⋮⋮</span>
+                  <label class="field" style="flex:1">
+                    <span class="sr-only">Header in file</span>
+                    <input class="input" name="header" maxlength="40" value={column.header} />
+                  </label>
+                  <label class="field" style="width:220px">
+                    <span class="sr-only">Data</span>
+                    <select class="input" name="field">
+                      {SUPPLIER_FIELDS.map((field) => (
+                        <option value={field} selected={field === column.field}>{labels[field]}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button type="button" class="icon-btn" aria-label="Remove column" onclick="this.closest('li')?.remove()">×</button>
+                </li>
+              ))}
+            </ol>
+            <div style="display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;border-top:1px solid #DDDDD8">
+              <button type="button" class="btn sm" id="add-col">+ Add column</button>
+              <button type="submit" class="btn sm" name="_action" value="reset">Reset to default</button>
+              <button type="submit" class="btn sm primary" name="_action" value="save">Save columns</button>
+            </div>
+          </form>
+        </section>
+      </>
+    )
+  }
+  <template id="col-template">
+    <li class="col">
+      <span class="handle" aria-hidden="true">⋮⋮</span>
+      <label class="field" style="flex:1">
+        <span class="sr-only">Header in file</span>
+        <input class="input" name="header" maxlength="40" value="Column" />
+      </label>
+      <label class="field" style="width:220px">
+        <span class="sr-only">Data</span>
+        <select class="input" name="field">
+          {SUPPLIER_FIELDS.map((field) => <option value={field}>{labels[field]}</option>)}
+        </select>
+      </label>
+      <button type="button" class="icon-btn" aria-label="Remove column">×</button>
+    </li>
+  </template>
+  <script>
+    const add = document.getElementById('add-col');
+    const rows = document.getElementById('col-rows');
+    const tpl = document.getElementById('col-template');
+    add?.addEventListener('click', () => {
+      if (!(tpl instanceof HTMLTemplateElement) || !(rows instanceof HTMLElement)) return;
+      const node = tpl.content.firstElementChild?.cloneNode(true);
+      if (!(node instanceof HTMLElement)) return;
+      node.querySelector('button')?.addEventListener('click', () => node.remove());
+      rows.appendChild(node);
+    });
+  </script>
+</AdminLayout>
+<style>
+  .ph { display:flex; align-items:flex-end; gap:12px; margin-bottom:16px; }
+  .ph h1 { font-size:24px; line-height:32px; font-weight:600; }
+  .ph .sub { color:#52525B; }
+  .ph .actions { margin-left:auto; display:flex; gap:8px; align-items:center; }
+  .seg { display:flex; border:1px solid #CFCFC9; border-radius:6px; overflow:hidden; }
+  .seg a { min-height:36px; padding:0 12px; display:inline-flex; align-items:center; font-weight:500; }
+  .seg a[aria-pressed="true"] { background:#E7F2F0; color:#115E59; }
+  .preview { overflow-x:auto; }
+  .col { display:flex; align-items:center; gap:8px; padding:8px 16px; }
+  .handle { color:#66666E; cursor:grab; }
+  .icon-btn { width:32px; height:32px; }
+  @media (max-width:767px) {
+    .ph { flex-wrap:wrap; }
+    .ph .actions { width:100%; }
+    .preview { display:none; }
+  }
+</style>
