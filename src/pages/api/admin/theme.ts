@@ -147,7 +147,7 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
     .join(' ');
 
   if (op.kind !== 'publish') {
-    return back(redirect, installId, warnings ? { saved: '1', error: warnings } : { saved: '1' });
+    return back(redirect, installId, warnings ? { error: warnings } : { saved: '1' });
   }
 
   const previousLive = await liveInstallId(db);

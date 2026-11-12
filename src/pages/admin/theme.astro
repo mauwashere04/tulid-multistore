@@ -30,6 +30,15 @@ const imageBase = getConfig().images.baseUrl;
 const themeChoices = Object.values(THEMES).map((theme) => ({ id: theme.id, name: theme.manifest.name }));
 const notice = Astro.url.searchParams.get('notice');
 const error = Astro.url.searchParams.get('error');
+const saved = Astro.url.searchParams.get('saved') === '1';
+const errorText = adminErrorMessage(error);
+const invalidLabels = new Set(
+  (error ?? '')
+    .split(/(?<=\.)\s+/)
+    .map((part) => part.match(/^(.*) was not valid and was left unchanged\.?$/)?.[1] ?? '')
+    .filter(Boolean),
+);
+const fieldError = (label: string) => (invalidLabels.has(label) ? `${label} was not valid and was left unchanged.` : '');
 // The timestamp makes every preview link unique, so a cached copy of the same URL can never stand in for it.
 const previewHref = (id: string) => `/?preview_install=${encodeURIComponent(id)}&t=${Date.now()}`;
 const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
@@ -77,7 +86,7 @@ const fontStack = (id: string) => manifest?.fonts.find((font) => font.id === id)
     </div>
   </header>
   {notice && <Toast message={notice} />}
-  {error && <Toast kind="bad" message={adminErrorMessage(error) ?? 'Something went wrong. Refresh and try again.'} />}
+  {errorText && <Toast kind="bad" message={errorText} />}
 
   <p class="mb-6 max-w-2xl text-sm text-muted">
     Customers see the <strong>live</strong> theme. Changes are made on a <strong>draft</strong>: preview it on your own
@@ -135,6 +144,8 @@ const fontStack = (id: string) => manifest?.fonts.find((font) => font.id === id)
 {
   editing && entry && manifest && (
     <EditorLayout draftName={editing.name} liveName={live?.name ?? 'Default'} previewHref={previewHref(editing.id)} host={Astro.url.host}>
+      {saved && !errorText && <Toast message="Saved." />}
+      {errorText && <Toast kind="bad" message={errorText} />}
       <form id="theme-editor" method="POST" action="/api/admin/theme" enctype="multipart/form-data" class="editor-panel" data-theme-form>
         <input type="hidden" name="_action" value="save" />
         <input type="hidden" name="install" value={editing.id} />
@@ -224,6 +235,8 @@ const fontStack = (id: string) => manifest?.fonts.find((font) => font.id === id)
                 manifest={manifest}
                 categories={categories}
                 imageBase={imageBase}
+                invalid={invalidLabels.has(field.label)}
+                invalidMessage={fieldError(field.label)}
               />
             ))}
           </div>
@@ -263,6 +276,8 @@ const fontStack = (id: string) => manifest?.fonts.find((font) => font.id === id)
                           manifest={manifest}
                           categories={categories}
                           imageBase={imageBase}
+                          invalid={invalidLabels.has(`${def.label}: ${field.label}`)}
+                          invalidMessage={fieldError(`${def.label}: ${field.label}`)}
                         />
                       ))}
                     </div>

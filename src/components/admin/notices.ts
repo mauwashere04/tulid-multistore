@@ -17,6 +17,8 @@ const NOTICES: Record<string, string> = {
 
 export function adminErrorMessage(code: string | null | undefined): string | null {
   if (!code) return null;
+  // A theme-editor rejection is already a sentence. Show it as written.
+  if (code.includes('was not valid')) return code;
   return ERRORS[code] ?? 'Something went wrong. Refresh and try again.';
 }
 
