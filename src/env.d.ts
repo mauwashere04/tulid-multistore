@@ -109,10 +109,9 @@ declare namespace Cloudflare {
     MCP_URL?: string;
     // (CANONICAL_ORIGIN is gone: each store's public origin is canonicalOrigin in
     // src/features/tenant/tenants.json, read with canonicalOrigin() from tenant/context.)
-    // Admin auth (src/middleware.ts): the password is set in the first-run setup
-    // wizard and stored as a PBKDF2 hash in D1 — there is no ADMIN_PASSWORD env var.
-    // Until one is set the wizard is reachable to create it (bootstrap); Cloudflare
-    // Access is the recommended production protection.
+    // Admin auth (src/middleware.ts): there is no admin password and no ADMIN_PASSWORD env var. Admins sign in
+    // with an emailed single-use link and hold an HMAC-signed session cookie; the first owner of a store is
+    // created by an invitation (src/features/auth). The Cloudflare Access settings below are optional.
     // Required together to enable fail-closed Cloudflare Access mode
     // (src/middleware.ts + src/features/auth/access.ts).
     // Non-secret — set both in wrangler.jsonc `vars` to enable forge-proof checks.

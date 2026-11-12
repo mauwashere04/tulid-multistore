@@ -28,6 +28,7 @@ import { isForbiddenFormOrigin } from './features/auth/formOrigin';
 import { ensureDevInstrumentation, resolveHost } from './features/tenant/registry';
 import { runWithTenant, tenantDb } from './features/tenant/context';
 import { PLATFORM_COOKIE, resolveOperator } from './features/platform/platformAuth';
+import { PLATFORM_HOST_DEV_PATHS } from './dev-routes/paths';
 
 /**
  * Admin auth gate. Protects BOTH the admin UI (`/admin/*`) and the admin API
@@ -261,8 +262,9 @@ async function platformRoute(context: APIContext, next: MiddlewareNext): Promise
   const path = context.url.pathname.replace(/\/+$/, '') || '/';
 
   if (path === '/') return context.redirect('/platform', 303);
-  // The dev-only routes carry their own BENCH_ENABLED + loopback guard; _astro serves built assets.
-  if (path === '/api/dev-links' || path === '/api/dev-platform' || path.startsWith('/_astro/')) return next();
+  // The dev-only routes (registered only by `astro dev`) carry their own BENCH_ENABLED + loopback guard, and the
+  // import.meta.env.DEV test makes this branch disappear from production builds; _astro serves built assets.
+  if ((import.meta.env.DEV && PLATFORM_HOST_DEV_PATHS.includes(path)) || path.startsWith('/_astro/')) return next();
   if (path !== '/platform' && !path.startsWith('/platform/')) return notFound();
 
   if (isForbiddenFormOrigin(context.request, context.url)) {

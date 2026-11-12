@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { capturedLinks } from '../../features/auth/delivery';
-import { isLoopbackHost } from '../../features/tenant/registry';
+import { capturedLinks } from '../features/auth/delivery';
+import { isLoopbackHost } from '../features/tenant/registry';
 
 export const prerender = false;
 

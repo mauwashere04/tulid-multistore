@@ -1,9 +1,9 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { issueLink, isValidEmail } from '../../features/auth/links';
-import { isRole } from '../../features/auth/roles';
-import { tenantDb } from '../../features/tenant/context';
-import { isLoopbackHost } from '../../features/tenant/registry';
+import { issueLink, isValidEmail } from '../features/auth/links';
+import { isRole } from '../features/auth/roles';
+import { tenantDb } from '../features/tenant/context';
+import { isLoopbackHost } from '../features/tenant/registry';
 
 export const prerender = false;
 

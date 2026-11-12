@@ -39,9 +39,29 @@ const themeStamp = {
   },
 };
 
+// tulid M2: the dev-only test/bench routes live in src/dev-routes/ (outside src/pages, so they are never file-routed)
+// and are registered ONLY for `astro dev`. A production build never sees them, so their code and route names are not
+// in dist/. They keep their own BENCH_ENABLED + loopback guard for the dev server.
+const DEV_ROUTES = ['bench', 'auth', 'links', 'tenants', 'platform', 'legacy-probe'];
+const devOnlyRoutes = {
+  name: 'tulid:dev-only-routes',
+  hooks: {
+    'astro:config:setup': ({ command, injectRoute }) => {
+      if (command !== 'dev') return;
+      for (const name of DEV_ROUTES) {
+        injectRoute({
+          pattern: `/api/dev-${name}`,
+          entrypoint: new URL(`./src/dev-routes/dev-${name}.ts`, import.meta.url),
+          prerender: false,
+        });
+      }
+    },
+  },
+};
+
 export default defineConfig({
   output: 'server',
-  integrations: [themeStamp],
+  integrations: [themeStamp, devOnlyRoutes],
   // Replaced by the equivalent middleware guard so the bearer-capability
   // /pay/otk_… form can support clients that omit Origin without weakening
   // cookie-authenticated Admin/account forms.

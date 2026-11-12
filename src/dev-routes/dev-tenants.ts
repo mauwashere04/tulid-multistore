@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { cronRuns, dbCalls, isLoopbackHost, legacy } from '../../features/tenant/registry';
+import { cronRuns, dbCalls, isLoopbackHost, legacy } from '../features/tenant/registry';
 
 export const prerender = false;
 

@@ -1,12 +1,12 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { hashPassword, verifyPassword } from '../../features/auth/password';
-import { signSession } from '../../features/auth/session';
-import { readLink, signLink, type LinkPayload } from '../../features/auth/links';
-import { readSession as readAdminSession, signSession as signAdminSession } from '../../features/auth/adminSession';
-import { randomNonce } from '../../features/auth/hmac';
-import { currentTenant } from '../../features/tenant/context';
-import { isLoopbackHost } from '../../features/tenant/registry';
+import { hashPassword, verifyPassword } from '../features/auth/password';
+import { signSession } from '../features/auth/session';
+import { readLink, signLink, type LinkPayload } from '../features/auth/links';
+import { readSession as readAdminSession, signSession as signAdminSession } from '../features/auth/adminSession';
+import { randomNonce } from '../features/auth/hmac';
+import { currentTenant } from '../features/tenant/context';
+import { isLoopbackHost } from '../features/tenant/registry';
 
 export const prerender = false;
 

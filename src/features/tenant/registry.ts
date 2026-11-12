@@ -254,7 +254,7 @@ export function ensureDevInstrumentation(env: { BENCH_ENABLED?: string } & objec
   if (env.BENCH_ENABLED === '1') installLegacyTrap(env);
 }
 
-/** NEGATIVE CONTROL for the trap: reads env.DB on purpose. Only the dev-only /api/dev-legacy-probe route calls it. */
+/** NEGATIVE CONTROL for the trap: reads env.DB on purpose. Only the dev-only legacy-probe route (src/dev-routes) calls it. */
 export function probeLegacyDb(env: object): { threw: boolean; message: string; reads: number } {
   try {
     void (env as { DB?: unknown }).DB;

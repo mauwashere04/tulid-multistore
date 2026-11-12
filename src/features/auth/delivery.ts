@@ -10,7 +10,7 @@ import { currentTenant, tenantDb } from '../tenant/context';
  *
  * Production: through the store's EmailProvider (the same port the order emails and the customer login link use).
  * Local development (BENCH_ENABLED=1 in .dev.vars): NO provider is called. The link is logged and kept in a small
- * in-memory list that the dev-only /api/dev-links route returns, so flows can be tested without email.
+ * in-memory list that the dev-only links route (src/dev-routes) returns, so flows can be tested without email.
  * A store with no email provider configured simply cannot deliver links; it logs that, never the link itself.
  */
 export interface CapturedLink {

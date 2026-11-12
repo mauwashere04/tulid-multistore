@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import type { KVNamespace } from '@cloudflare/workers-types';
 import { env } from 'cloudflare:workers';
-import { isLoopbackHost } from '../../features/tenant/registry';
+import { isLoopbackHost } from '../features/tenant/registry';
 
 export const prerender = false;
 

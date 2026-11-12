@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { isLoopbackHost, legacy, probeLegacyDb } from '../../features/tenant/registry';
+import { isLoopbackHost, legacy, probeLegacyDb } from '../features/tenant/registry';
 
 export const prerender = false;
 
