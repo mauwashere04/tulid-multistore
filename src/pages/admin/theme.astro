@@ -113,9 +113,14 @@ const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
         {/* Pressing Enter in a text field submits with the FIRST submit button. Make that a plain save, not the
             Up/Down/Remove of the first section. */}
         <button type="submit" name="_op" value="save" tabindex="-1" aria-hidden="true" class="sr-only">Save</button>
+        <div class="editor-tabs" role="tablist" aria-label="Editor">
+          <button type="button" role="tab" data-editor-tab="brand" aria-selected="true">Brand</button>
+          <button type="button" role="tab" data-editor-tab="home" aria-selected="false">Home page</button>
+          <button type="button" role="tab" data-editor-tab="theme" aria-selected="false">Theme</button>
+        </div>
 
-        <fieldset class="space-y-4">
-          <legend class="mb-3 font-semibold text-[13px] font-medium text-ink">Draft</legend>
+        <fieldset class="space-y-4 panel" data-editor-panel="theme" hidden>
+          <legend class="mb-3 font-semibold text-[13px] font-medium text-ink">Theme</legend>
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">
               <span>Name</span>
@@ -133,8 +138,8 @@ const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
           </div>
         </fieldset>
 
-        <fieldset class="space-y-4">
-          <legend class="mb-3 font-semibold text-[13px] font-medium text-ink">Look</legend>
+        <fieldset class="space-y-4 panel" data-editor-panel="brand">
+          <legend class="mb-3 font-semibold text-[13px] font-medium text-ink">Brand</legend>
           <div class="grid gap-4 sm:grid-cols-2">
             {manifest.settings_schema.map((field) => (
               <ThemeField
@@ -149,8 +154,8 @@ const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
           </div>
         </fieldset>
 
-        <fieldset class="space-y-4">
-          <legend class="mb-3 font-semibold text-[13px] font-medium text-ink">Home page sections</legend>
+        <fieldset class="space-y-4 panel" data-editor-panel="home" hidden>
+          <legend class="mb-3 font-semibold text-[13px] font-medium text-ink">Home page</legend>
           <p class="text-sm text-muted">
             Drag a section by its handle, or use Up and Down. With no sections, the home page shows the product catalog.
           </p>
@@ -241,6 +246,17 @@ const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
     // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
     // Drag-and-drop ordering. The order that is saved is the DOM order of the hidden `order` inputs inside each
     // section, so moving the element is all that is needed. Up/Down buttons work without JavaScript.
+    document.querySelectorAll('[data-editor-tab]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const name = button.getAttribute('data-editor-tab');
+        document.querySelectorAll('[data-editor-tab]').forEach((other) => {
+          if (other instanceof HTMLElement) other.setAttribute('aria-selected', other === button ? 'true' : 'false');
+        });
+        document.querySelectorAll('[data-editor-panel]').forEach((panel) => {
+          if (panel instanceof HTMLElement) panel.hidden = panel.getAttribute('data-editor-panel') !== name;
+        });
+      });
+    });
     const list = document.querySelector('[data-sections]');
     if (list) {
       let dragged = null;
