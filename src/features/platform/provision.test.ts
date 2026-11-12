@@ -136,6 +136,7 @@ describe('steps are recorded, resumable, and nothing is deleted', () => {
     expect(provisioner.state.migrated[done.result.db!.id]).toEqual(['0001_a.sql', '0002_b.sql']);
     expect(provisioner.state.stores[0]).toMatchObject({ slug: 'gamma', status: 'active', dbBinding: 'DB_GAMMA', hostnames: ['gamma.localhost'], canonicalOrigin: 'http://gamma.localhost:8787', themeId: 'essentials' });
     expect(provisioner.state.invites[0]).toMatchObject({ email: 'owner@gamma.test', role: 'owner', slug: 'gamma' });
+    expect(provisioner.state.owners).toEqual([{ email: 'owner@gamma.test', slug: 'gamma', dbId: done.result.db!.id }]);
     expect(done.result.inviteUrl).toContain('http://gamma.localhost:8787/admin/verify?token=');
     expect(saved.length).toBeGreaterThanOrEqual(6); // saved after every step
   });

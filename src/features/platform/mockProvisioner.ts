@@ -19,10 +19,12 @@ export interface MockState {
   /** Applied migration names per database id. */
   migrated: Record<string, string[]>;
   invites: Array<InviteRow & { slug: string; dbId: string; revokedAt?: string }>;
+  /** Owner email written with the invite. Same row the real provisioner inserts into store_owner. */
+  owners: Array<{ email: string; slug: string; dbId: string }>;
   deploys: Array<{ versionId: string; binding: string; slug: string; dbId: string }>;
 }
 
-export const emptyMockState = (): MockState => ({ dbs: [], stores: [], migrated: {}, invites: [], deploys: [] });
+export const emptyMockState = (): MockState => ({ dbs: [], stores: [], migrated: {}, invites: [], owners: [], deploys: [] });
 
 export interface MockOptions {
   /** Databases that already exist on the "account" (for example the demo, control and backup databases). */
@@ -47,6 +49,7 @@ export class MockProvisioner implements Provisioner {
 
   constructor(opts: MockOptions = {}) {
     this.state = opts.state ?? emptyMockState();
+    if (!Array.isArray(this.state.owners)) this.state.owners = [];
     this.baseline = opts.baseline ?? [];
     this.padTo = opts.padTo ?? 0;
     this.failures = { ...(opts.failOn ?? {}) };
@@ -131,7 +134,9 @@ export class MockProvisioner implements Provisioner {
   async insertInvite(db: D1Info, row: InviteRow): Promise<void> {
     this.begin('insertInvite', [db.name, row.email]);
     // Databases are named tulid-<slug>, so the slug is recoverable from the name.
-    this.state.invites.push({ ...row, slug: db.name.replace(/^tulid-/, ''), dbId: db.id });
+    const slug = db.name.replace(/^tulid-/, '');
+    this.state.invites.push({ ...row, slug, dbId: db.id });
+    this.state.owners.push({ email: row.email, slug, dbId: db.id });
     await this.save();
   }
 }
