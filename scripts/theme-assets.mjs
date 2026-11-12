@@ -11,7 +11,7 @@
  * global.css stays the single source of truth for the structural layers (base.css, overrides.css).
  *
  * Output goes to public/_themes/ (generated, not committed); Astro copies public/ into the client build.
- * `@tailwindcss/node` and `@tailwindcss/oxide` are the packages @tailwindcss/vite already depends on (same 4.3.x).
+ * `@tailwindcss/node` and `@tailwindcss/oxide` are declared devDependencies (same 4.3.x as @tailwindcss/vite).
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';

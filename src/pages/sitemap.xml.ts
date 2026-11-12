@@ -12,11 +12,10 @@ export const prerender = false;
 /**
  * Every URL the sitemap should list, in order.
  *
- * The catalog is included at whichever address it actually lives at. When the
+ * The product list is always `/products` (catalogPath). `/` is listed only when
+ * it is the storefront home (theme sections, or the catalog fallback). When the
  * home page has been pointed at a page or product, `/` renders that target and
- * canonicals to it — so listing `/` would put a non-canonical duplicate in the
- * sitemap (the target is already listed on its own URL), while the real catalog
- * at `/products` would be missing entirely.
+ * canonicals to it — listing `/` would duplicate a URL already in the sitemap.
  *
  * Pure and exported so the rule is testable without standing up a request.
  */
@@ -29,8 +28,10 @@ export function sitemapLocs(
     pages: { slug: string }[];
   },
 ): string[] {
+  const catalog = `${origin}${catalogPath(homePage)}`;
   return [
-    `${origin}${catalogPath(homePage)}`,
+    ...(homePage ? [] : [`${origin}/`]),
+    catalog,
     ...data.categories.map((c) => `${origin}/categories/${c.slug}`),
     ...data.products.map((p) => `${origin}/products/${p.slug}`),
     // Published pages only — drafts must not be discoverable.
