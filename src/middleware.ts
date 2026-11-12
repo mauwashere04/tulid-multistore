@@ -242,7 +242,7 @@ async function route(context: APIContext, next: MiddlewareNext): Promise<Respons
     : await gate(context, next);
 
   // A draft preview is for one signed-in admin: never shared-cacheable, never tagged for purge, never indexed.
-  if (context.locals.themePreview) return withPreviewHeaders(response);
+  if (context.locals.themePreview) return withPreviewHeaders(response, context.url.origin);
 
   // Workers Caching heuristically stores headerless responses, so make every
   // response explicit: only allowlisted public successes/301s are shared.
@@ -286,11 +286,15 @@ async function route(context: APIContext, next: MiddlewareNext): Promise<Respons
 }
 
 /** Make a draft-preview response private. Rebuilt rather than mutated, since a response's headers can be immutable. */
-function withPreviewHeaders(res: Response): Response {
+function withPreviewHeaders(res: Response, origin: string): Response {
   const headers = new Headers(res.headers);
   headers.set('cache-control', 'private, no-store');
   headers.set('x-robots-tag', 'noindex, nofollow');
   headers.delete('cache-tag');
+  // The theme editor iframes this response. DENY would blank the frame.
+  // frame-ancestors allows this store's own admin and nothing else.
+  headers.set('content-security-policy', `frame-ancestors 'self' ${origin}`);
+  headers.delete('x-frame-options');
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
@@ -304,8 +308,15 @@ const SECURITY_HEADERS: Record<string, string> = {
 /** Add the security headers, rebuilding when the response's headers are immutable
  *  (e.g. a Response.redirect to a payment provider, or a Cache API hit). */
 function withSecurityHeaders(res: Response): Response {
+  const framed = (res.headers.get('content-security-policy') ?? '').includes('frame-ancestors');
+  const apply = (headers: Headers) => {
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+      if (framed && k === 'x-frame-options') continue;
+      headers.set(k, v);
+    }
+  };
   try {
-    for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.headers.set(k, v);
+    apply(res.headers);
     return res;
   } catch {
     const rebuilt = new Response(res.body, {
@@ -313,7 +324,7 @@ function withSecurityHeaders(res: Response): Response {
       statusText: res.statusText,
       headers: new Headers(res.headers),
     });
-    for (const [k, v] of Object.entries(SECURITY_HEADERS)) rebuilt.headers.set(k, v);
+    apply(rebuilt.headers);
     return rebuilt;
   }
 }
