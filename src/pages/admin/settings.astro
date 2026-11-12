@@ -28,6 +28,7 @@ import {
   setFeatureEnabled,
 } from '../../features/settings/db';
 import { RAILS } from '../../features/payments/rails';
+import { liveKeyError, readPaymongoKeys } from '../../features/payments/paymongo';
 import {
   getSecret,
   setSecret,
@@ -77,9 +78,15 @@ if (Astro.request.method === 'POST') {
         if (String(form.get(`clear:${n}`)) === '1') await setSecret(tenantDb(), n, null);
         else {
           const v = String(form.get(`secret:${n}`) ?? '').trim();
+          if (v && liveKeyError(v)) {
+            validationError = liveKeyError(v) ?? validationError;
+            continue;
+          }
           if (v) await setSecret(tenantDb(), n, v);
         }
-      } catch {
+      } catch (err) {
+        const message = err instanceof Error ? err.message : '';
+        if (message.includes('Live payment keys')) validationError = message;
         // No SECRETS_KEK → can't store; ignore (the UI gates key inputs on the KEK).
       }
     }
@@ -88,7 +95,8 @@ if (Astro.request.method === 'POST') {
     const selected = form.getAll('rail').map((value) => String(value));
     await setEnabledRails(tenantDb(), selected);
     const secret = String(form.get('rail_webhook_secret') ?? '').trim();
-    if (secret) await setSetting(tenantDb(), 'rail_webhook_secret', secret);
+    if (secret && liveKeyError(secret)) validationError = liveKeyError(secret) ?? validationError;
+    else if (secret) await setSetting(tenantDb(), 'rail_webhook_secret', secret);
   } else if (action === 'toggle_payment') {
     const method = String(form.get('method') ?? '');
     // `disabled` carries the NEW state the click applies (1 = turn off, 0 = turn on).
@@ -346,6 +354,12 @@ if (flash) Astro.cookies.delete('flash', { path: '/admin/settings' });
 const msg = validationError || flash || Astro.url.searchParams.get('msg');
 
 const settings = await getStoreSettings(tenantDb());
+let paymongoKeyError = '';
+try {
+  readPaymongoKeys(env as unknown as { PAYMONGO_SECRET_KEY?: string; PAYMONGO_PUBLIC_KEY?: string; PAYMONGO_WEBHOOK_SECRET?: string });
+} catch (err) {
+  paymongoKeyError = err instanceof Error ? err.message : 'PayMongo live keys are not accepted.';
+}
 const disabledSet = new Set(settings.disabledPaymentMethods);
 // Store name is a runtime overlay (this field / the setup wizard) over STORE_NAME.
 const storeName = settings.storeName ?? cfg.storeName;
@@ -947,6 +961,7 @@ const sections = [
   <section id="payments" class="mt-10 scroll-mt-16">
     <h2 class="mb-2 text-lg font-bold">Payments</h2>
     <p class="mb-4 text-sm"><a class="text-accent underline" href="/admin/payments">Payments moved to Payments →</a></p>
+    {paymongoKeyError && <p class="mb-4 text-sm text-[#B42318]">{paymongoKeyError}</p>}
     <form method="POST" class="mb-6 space-y-3 rounded-md border border-line p-4">
       <input type="hidden" name="_action" value="save_rails" />
       <p class="text-sm font-medium">Test-mode rails for this store</p>

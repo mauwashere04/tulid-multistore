@@ -12,6 +12,7 @@ import { getSecret, vaultReady } from '../secrets/store';
 import { getSetting } from '../settings/db';
 import { createTestRailProvider } from './testRailProvider';
 import { isTestPaymentRail, TEST_PAYMENT_RAILS } from './testRails';
+import { readPaymongoKeys } from './paymongo';
 
 export type { PaymentProvider } from './provider';
 export {
@@ -71,9 +72,10 @@ export function demoRailEnabled(): boolean {
   return (env as unknown as { ENABLE_DEMO_RAIL?: string }).ENABLE_DEMO_RAIL === '1';
 }
 
-/** True when at least one REAL payment rail is configured (demo doesn't count). */
+/** True when a real rail or an enabled test rail can take a payment (demo doesn't count). */
 export function hasRealMethod(settings: StoreSettings, vault = vaultReady()): boolean {
-  return ALL_METHODS.some((m) => isMethodAvailable(m, settings, vault));
+  if (ALL_METHODS.some((m) => isMethodAvailable(m, settings, vault))) return true;
+  return TEST_PAYMENT_RAILS.some((m) => isMethodAvailable(m, settings, vault));
 }
 
 /** No real rail configured: only the demo method can take a payment. */
@@ -156,6 +158,9 @@ export async function getPaymentProvider(method?: PaymentMethod): Promise<Paymen
     case 'xendit': {
       if (!settings.paymentTestMode || !settings.enabledPaymentRails.includes(m)) {
         throw new Error(`${m} is not enabled for this store.`);
+      }
+      if (m === 'paymongo') {
+        readPaymongoKeys(env as unknown as { PAYMONGO_SECRET_KEY?: string; PAYMONGO_PUBLIC_KEY?: string; PAYMONGO_WEBHOOK_SECRET?: string });
       }
       const secret = await getSetting(tenantDb(), 'test_payment_secret');
       if (!secret) throw new Error('Test payment secret is not set.');

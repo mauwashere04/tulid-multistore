@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  liveKeyError,
   maskKey,
   paymongoCheckoutBody,
   paymongoMethodType,
@@ -42,6 +43,20 @@ describe('PayMongo test client', () => {
       readPaymongoKeys({
         PAYMONGO_SECRET_KEY: 'sk_live_abcdef12',
         PAYMONGO_PUBLIC_KEY: 'pk_test_abcdef12',
+        PAYMONGO_WEBHOOK_SECRET: 'whsec_test_value',
+      }),
+    ).toThrow(/live keys/);
+  });
+
+  it('rejects live keys in any field, including the test webhook secret', () => {
+    expect(liveKeyError('sk_live_abcdef123456')).toMatch(/test key/);
+    expect(liveKeyError('pk_live_abcdef123456')).toMatch(/test key/);
+    expect(liveKeyError('sk_test_abcdef12')).toBeNull();
+    expect(liveKeyError('delta-test-secret')).toBeNull();
+    expect(() =>
+      readPaymongoKeys({
+        PAYMONGO_SECRET_KEY: 'sk_test_abcdef12',
+        PAYMONGO_PUBLIC_KEY: 'pk_live_abcdef12',
         PAYMONGO_WEBHOOK_SECRET: 'whsec_test_value',
       }),
     ).toThrow(/live keys/);

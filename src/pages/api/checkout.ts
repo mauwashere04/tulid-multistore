@@ -18,7 +18,6 @@ import { readCart, resolveCart } from '../../features/cart/cart';
 import {
   getPaymentProvider,
   enabledMethods,
-  defaultMethod,
   isMethodAvailable,
   type PaymentMethod,
   STRIPE_CHECKOUT_TTL_SECONDS,
@@ -32,6 +31,9 @@ import { shippingFor } from '../../features/shipping/effective';
 import { shipmentWeightFor } from '../../features/shipping/lines';
 import { stripeAllowedCountries, stripeSessionDestination } from '../../features/payments/stripeCountries.ts';
 import { getConfig } from '../../config';
+import { env } from 'cloudflare:workers';
+import { readPaymongoKeys } from '../../features/payments/paymongo';
+import { resolvePostedMethod } from '../../features/payments/railGroups';
 import {
   reserveInventory,
   releaseInventoryReservation,
@@ -208,24 +210,30 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
   // real rail that isn't configured → setup instructions (the cart links there too,
   // this guards a crafted POST). Otherwise resolve to a usable method (demo always).
   const postedMethod = String(form.get('method') ?? '').trim();
-  const requestedRaw = postedMethod.startsWith('paymongo_') ? 'paymongo' : postedMethod;
-  const requested = requestedRaw as PaymentMethod;
   const settings = await getStoreSettings(tenantDb());
-  if (
-    requestedRaw &&
-    requestedRaw !== 'demo' &&
-    (['stripe', 'lightning', 'opennode'] as string[]).includes(requestedRaw) &&
-    !isMethodAvailable(requested, settings)
-  ) {
-    return redirect(`/payment-setup?method=${encodeURIComponent(requestedRaw)}`, 303);
-  }
   const available = enabledMethods(settings);
-  // No method enabled → no checkout. Bounce back to the cart (which says so).
   if (available.length === 0) return redirect('/cart', 303);
-  // Cart checkout passes an explicit method (the picker buttons). Express buy-now
-  // passes none → use the store's default (available[0] — the default rail first).
-  const selected: PaymentMethod =
-    (available.includes(requested) ? requested : available[0]) ?? defaultMethod(settings);
+  const resolved = resolvePostedMethod(postedMethod, available);
+  if ('error' in resolved) {
+    return redirect(`/cart?error=${encodeURIComponent(resolved.error)}`, 303);
+  }
+  const selected = resolved.method as PaymentMethod;
+  if (selected === 'paymongo') {
+    try {
+      readPaymongoKeys(env as unknown as { PAYMONGO_SECRET_KEY?: string; PAYMONGO_PUBLIC_KEY?: string; PAYMONGO_WEBHOOK_SECRET?: string });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'PayMongo live keys are not accepted. Use test keys.';
+      return redirect(`/cart?error=${encodeURIComponent(message)}`, 303);
+    }
+  }
+  if (
+    postedMethod &&
+    postedMethod !== 'demo' &&
+    (['stripe', 'lightning', 'opennode'] as string[]).includes(selected) &&
+    !isMethodAvailable(selected, settings)
+  ) {
+    return redirect(`/payment-setup?method=${encodeURIComponent(selected)}`, 303);
+  }
 
   const cfg = getConfig();
 
@@ -475,14 +483,23 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
   if (available.length === 0) {
     return cjson({ error: 'This store is not accepting payments right now.' }, 503);
   }
-  const requested =
+  const posted =
     typeof (body as { method?: unknown }).method === 'string'
-      ? ((body as { method: string }).method.trim() as PaymentMethod)
-      : undefined;
-  if (requested && !available.includes(requested)) {
-    return cjson({ error: `Unsupported payment method "${requested}".`, available_methods: available }, 400);
+      ? (body as { method: string }).method.trim()
+      : '';
+  const resolvedJson = resolvePostedMethod(posted, available);
+  if ('error' in resolvedJson) {
+    return cjson({ error: resolvedJson.error, available_methods: available }, 400);
   }
-  const method: PaymentMethod = requested ?? available[0] ?? defaultMethod(jsonSettings);
+  const method = resolvedJson.method as PaymentMethod;
+  if (method === 'paymongo') {
+    try {
+      readPaymongoKeys(env as unknown as { PAYMONGO_SECRET_KEY?: string; PAYMONGO_PUBLIC_KEY?: string; PAYMONGO_WEBHOOK_SECRET?: string });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'PayMongo live keys are not accepted. Use test keys.';
+      return cjson({ error: message }, 400);
+    }
+  }
 
   const cfg = getConfig();
   const effectiveShipping = shippingFor(jsonSettings).config;

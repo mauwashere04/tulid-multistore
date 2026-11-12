@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers';
 import type { D1Database } from '@cloudflare/workers-types';
 import { getSetting, setSetting } from '../settings/db';
 import { decryptSecret, encryptSecret } from './crypto';
+import { liveKeyError } from '../payments/paymongo';
 
 /**
  * Provider-key vault. Every sensitive provider key (Stripe, OpenNode, Resend,
@@ -76,5 +77,7 @@ export async function setSecret(
     await setSetting(db, encKey(name), null);
     return;
   }
+  const rejected = liveKeyError(plaintext);
+  if (rejected) throw new Error(rejected);
   await setSetting(db, encKey(name), await encryptSecret(k, plaintext.trim()));
 }

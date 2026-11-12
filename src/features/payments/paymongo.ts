@@ -58,6 +58,14 @@ function isTestKey(value: string, prefix: 'sk_test_' | 'pk_test_'): boolean {
 }
 
 /** Reads keys from env. Returns null when any key is missing. Throws on a live key. */
+const LIVE_KEY = /sk_live_|pk_live_/i;
+
+/** A value that must not be stored or used. Covers PayMongo and any other key field. */
+export function liveKeyError(value: string): string | null {
+  if (LIVE_KEY.test(value)) return 'Live payment keys are not accepted. Use a test key.';
+  return null;
+}
+
 export function readPaymongoKeys(env: {
   PAYMONGO_SECRET_KEY?: string;
   PAYMONGO_PUBLIC_KEY?: string;
@@ -67,9 +75,8 @@ export function readPaymongoKeys(env: {
   const publicKey = env.PAYMONGO_PUBLIC_KEY?.trim() ?? '';
   const webhookSecret = env.PAYMONGO_WEBHOOK_SECRET?.trim() ?? '';
   if (!secretKey && !publicKey && !webhookSecret) return null;
-  if (secretKey.startsWith('sk_live_') || publicKey.startsWith('pk_live_')) {
-    throw new Error('PayMongo live keys are not accepted. Use test keys.');
-  }
+  const live = liveKeyError(secretKey) ?? liveKeyError(publicKey) ?? liveKeyError(webhookSecret);
+  if (live) throw new Error('PayMongo live keys are not accepted. Use test keys.');
   if (!isTestKey(secretKey, 'sk_test_') || !isTestKey(publicKey, 'pk_test_') || webhookSecret.length < 8) {
     throw new Error('PayMongo test keys are incomplete or not test-mode keys.');
   }
