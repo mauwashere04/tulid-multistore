@@ -21,8 +21,8 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
     await setSetting(tenantDb(), 'test_payment_secret', secret);
   }
   await setSetting(tenantDb(), 'cod_enabled', form.get('cod_enabled') === 'on' ? '1' : null);
-  const php = Number(String(form.get('cod_fee_php') ?? '').trim());
-  await setSetting(tenantDb(), 'cod_fee_cents', Number.isFinite(php) && php > 0 ? String(Math.round(php * 100)) : '0');
+  const fee = Number(String(form.get('cod_fee') ?? form.get('cod_fee_php') ?? '').trim());
+  await setSetting(tenantDb(), 'cod_fee_cents', Number.isFinite(fee) && fee > 0 ? String(Math.round(fee * 100)) : '0');
   const instructions = String(form.get('cod_instructions') ?? '').trim().slice(0, 300);
   await setSetting(tenantDb(), 'cod_instructions', instructions || null);
   return redirect('/admin/payments?notice=saved', 303);

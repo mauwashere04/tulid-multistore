@@ -108,7 +108,7 @@ const on = (rail: string) => settings.paymentTestMode && settings.enabledPayment
           <div class="ex">
             <label class="field">
               <span>Delivery fee ({formatPrice(settings.codFeeCents ?? 0)})</span>
-              <input class="input" name="cod_fee_php" inputmode="decimal" value={((settings.codFeeCents ?? 0) / 100).toFixed(2)} />
+              <input class="input" name="cod_fee" inputmode="decimal" value={((settings.codFeeCents ?? 0) / 100).toFixed(2)} />
             </label>
             <label class="field">
               <span>Instructions shown at checkout and in the email</span>

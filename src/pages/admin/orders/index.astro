@@ -118,7 +118,6 @@ const pendingCount = await countOrders(
   db,
   orderFilterClause({ status: 'pending', fulfillment: null, method: null, review: false, date: null, from: null, to: null }),
 );
-const allCount = await countOrders(db);
 const itemCountRows = orders.length
   ? await db
       .prepare(
@@ -284,7 +283,7 @@ const exportHref = queryHref('/admin/orders/export.csv', filterQuery);
   <header class="ph">
     <div>
       <h1>Orders</h1>
-      <p class="sub">{allCount === 1 ? '1 order' : `${allCount} orders`}</p>
+      <p class="sub">{matchCount === 1 ? '1 order' : `${matchCount} orders`}</p>
     </div>
     <div class="actions">
       <button type="button" class="btn" id="open-export">Export</button>
@@ -397,6 +396,9 @@ const exportHref = queryHref('/admin/orders/export.csv', filterQuery);
         <input type="date" name="to" value={filters.to ?? ''} />
       </label>
       <button class="btn sm" type="submit" name="date" value="custom">Apply dates</button>
+      {filters.from && filters.to && filters.from > filters.to && (
+        <p role="alert" class="text-sm" style="flex-basis:100%;color:#9B1C1C">The end date is before the start date.</p>
+      )}
       {filters.date && <input type="hidden" name="date" value={filters.date} />}
     </div>
     <div class="bulk" id="order-bulk" role="status" hidden>

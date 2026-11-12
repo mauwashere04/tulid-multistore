@@ -123,6 +123,30 @@ function sheetXml(table: { headers: string[]; rows: string[][] }): string {
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>`;
 }
 
+/** Excel sheet names: 31 characters, no \ / ? * [ ]. A suffix is added only when two names collide. */
+function excelSheetNames(names: string[]): string[] {
+  const used = new Set<string>();
+  return names.map((raw) => {
+    const cleaned = raw.replace(/[\\/?*[\]:]/g, ' ').replace(/\s+/g, ' ').trim() || 'Sheet';
+    const base = cleaned.slice(0, 31);
+    const key = (value: string) => value.toLowerCase();
+    if (!used.has(key(base))) {
+      used.add(key(base));
+      return base;
+    }
+    let n = 2;
+    for (;;) {
+      const suffix = ` ${n}`;
+      const candidate = `${base.slice(0, 31 - suffix.length)}${suffix}`;
+      if (!used.has(key(candidate))) {
+        used.add(key(candidate));
+        return candidate;
+      }
+      n += 1;
+    }
+  });
+}
+
 /** One worksheet, stored (uncompressed) xlsx. Enough for a supplier to open in a spreadsheet. */
 export function tableToXlsx(table: { headers: string[]; rows: string[][] }): Uint8Array {
   return tablesToXlsx([{ name: 'Orders', table }]);
@@ -133,8 +157,9 @@ export function tablesToXlsx(sheets: Array<{ name: string; table: { headers: str
   const overrides = list
     .map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`)
     .join('');
+  const sheetNames = excelSheetNames(list.map((sheet) => sheet.name));
   const sheetTags = list
-    .map((sheet, i) => `<sheet name="${xml((sheet.name.replace(/[\\/?*[\]:]/g, ' ').trim().slice(0, 28) || 'Sheet') + ' ' + (i + 1))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
+    .map((_, i) => `<sheet name="${xml(sheetNames[i])}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
     .join('');
   const rels = list
     .map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`)
