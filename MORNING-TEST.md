@@ -198,4 +198,26 @@ Platform (http://platform.localhost:8787/platform):
 
 1. Sign in with an email that is not in PLATFORM_ADMINS. You get a member session.
 2. The page title is Your stores. You do not see the D1 counter or another store's row.
-3. Create a store. The owner email is your own. The hostname is the slug plus `.storepier.app`.
+3. Create a store. The owner email is your own. The hostname is the slug plus `.storepier.app`. The form does not ask a member for hostname, owner email, or a D1 count. After it saves, the store appears under Your stores.
+
+## 7. QA fix click-through
+
+Same server as section 6. Widths to check: 390, 768, 1024, and 1440.
+
+```powershell
+cd C:\path\to\tulid-multistore
+```
+
+```powershell
+git --no-pager log -8 --oneline
+```
+
+1. Alpha home (`http://alpha.localhost:8787/`). You should see an announcement bar, a Shop all or merchant menu, a promise strip, a collections row, an about band, and footer columns. The heading font is Fraunces (self-hosted, not a Google CSS link).
+2. Admin → Theme on alpha. Open Customize on a draft. The editor has Brand, Home page, and Theme. The preview frame should load the store, not "refused to connect".
+3. Admin → Payments on delta. Payment methods is grouped (test payments, PayMongo, PayPal, Xendit, transfers). Transfers to review opens `?tab=review` and shows the receipt beside the list when one exists.
+4. On delta Admin → Payments, put `sk_live_abcdef123456` in the test webhook secret and save. The page must reject it and the secret must stay the old value. Repeat from Admin → Settings on a secret field.
+5. Delta Admin → Home should not say that only Demo can take orders while PayPal or PayMongo is on.
+6. Admin → Orders and Admin → Products at 768 and 1024 should not scroll sideways. The list is cards up to 1024.
+7. The Payments, Orders, and Products section links use the current page, not a selected tab on a link.
+8. At 390, header and admin controls are at least 44px. Admin → Supplier export has Show preview.
+9. With cash on delivery off, a crafted cart post of `method=cod` must come back to the cart with an error. It must not continue as PayPal.
