@@ -59,6 +59,7 @@ const fontBodyNow = editing && manifest
   : '';
 const radiusField = manifest?.settings_schema.find((field) => field.id === 'radius');
 const radiusNow = editing && manifest && radiusField ? Number(displayValue(radiusField, editing.settings.radius, manifest)) : NaN;
+const fontStack = (id: string) => manifest?.fonts.find((font) => font.id === id)?.stack ?? '';
 ---
 
 {!editing && (
@@ -198,7 +199,7 @@ const radiusNow = editing && manifest && radiusField ? Number(displayValue(radiu
               const selected = fontHeadingNow === headingId && fontBodyNow === bodyId;
               return (
                 <label class="pair">
-                  <input type="radio" name="font_pair" value={pair.id} checked={selected} />
+                  <input type="radio" name="font_pair" value={pair.id} checked={selected} data-serif={fontStack(headingId)} data-sans={fontStack(bodyId)} />
                   <span class="aa"><span style={`font-family: '${pair.heading}', serif`}>Aa</span> <span style={`font-family: '${pair.body}', sans-serif`}>Aa</span></span>
                   <small>{pair.label}</small>
                 </label>
@@ -391,6 +392,15 @@ const radiusNow = editing && manifest && radiusField ? Number(displayValue(radiu
     document.querySelectorAll('input[name="s_radius"]').forEach((input) => {
       input.addEventListener('change', () => {
         if (input instanceof HTMLInputElement) pushPreview('--radius-md', `${input.value}px`);
+      });
+    });
+    document.querySelectorAll('input[name="font_pair"]').forEach((input) => {
+      input.addEventListener('change', () => {
+        if (!(input instanceof HTMLInputElement) || !input.checked) return;
+        const serif = input.getAttribute('data-serif');
+        const sans = input.getAttribute('data-sans');
+        if (serif) pushPreview('--font-serif', serif);
+        if (sans) pushPreview('--font-sans', sans);
       });
     });
     document.querySelectorAll('[data-editor-tab]').forEach((button) => {
