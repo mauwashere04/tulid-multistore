@@ -78,11 +78,11 @@ const labels: Record<SupplierField, string> = {
               {columns.map((column) => (
                 <li class="col">
                   <span class="handle" aria-hidden="true">⋮⋮</span>
-                  <label class="field" style="flex:1">
+                  <label class="field head">
                     <span class="sr-only">Header in file</span>
                     <input class="input" name="header" maxlength="40" value={column.header} />
                   </label>
-                  <label class="field" style="width:220px">
+                  <label class="field data">
                     <span class="sr-only">Data</span>
                     <select class="input" name="field">
                       {SUPPLIER_FIELDS.map((field) => (
@@ -107,11 +107,11 @@ const labels: Record<SupplierField, string> = {
   <template id="col-template">
     <li class="col">
       <span class="handle" aria-hidden="true">⋮⋮</span>
-      <label class="field" style="flex:1">
+      <label class="field head">
         <span class="sr-only">Header in file</span>
         <input class="input" name="header" maxlength="40" value="Column" />
       </label>
-      <label class="field" style="width:220px">
+      <label class="field data">
         <span class="sr-only">Data</span>
         <select class="input" name="field">
           {SUPPLIER_FIELDS.map((field) => <option value={field}>{labels[field]}</option>)}
@@ -146,6 +146,8 @@ const labels: Record<SupplierField, string> = {
   .seg a[aria-pressed="true"] { background:#E7F2F0; color:#115E59; }
   .preview { overflow-x:auto; }
   .col { display:flex; align-items:center; gap:8px; padding:8px 16px; }
+  .col .field.head { flex: 1; min-width: 0; }
+  .col .field.data { width: 220px; flex: none; }
   .handle { color:#66666E; cursor:grab; }
   .icon-btn { width:32px; height:32px; }
   @media (max-width:767px) {
@@ -154,5 +156,8 @@ const labels: Record<SupplierField, string> = {
     .preview { display:none; }
     .preview.is-open { display:block; }
     .icon-btn { width:44px; height:44px; }
+    .col { flex-wrap: wrap; }
+    .col .field { flex: 1 1 100%; width: 100%; }
+    .col .input { min-height: 44px; }
   }
 </style>
