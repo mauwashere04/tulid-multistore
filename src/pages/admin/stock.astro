@@ -28,7 +28,7 @@ const error = Astro.url.searchParams.get('error');
   <div class="sm:overflow-x-auto">
     <table class="admin-table w-full text-left text-sm sm:min-w-[32rem]">
       <thead>
-        <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
+        <tr class="border-b border-line text-[12px] font-medium text-faint">
           <th class="py-3 pr-4 font-normal">Product</th>
           <th class="py-3 pr-4 font-normal">On hand</th>
           <th class="py-3 text-right font-normal"></th>
@@ -50,7 +50,7 @@ const error = Astro.url.searchParams.get('error');
                     step="1"
                     value={p.stock}
                     required
-                    class="w-28 rounded-md border border-gray-300 px-2 py-1 text-right"
+                    class="w-28 rounded-md border border-[#8E918A] px-2 py-1 text-right"
                   />
                   <button type="submit" class="text-xs uppercase tracking-widest text-accent hover:underline">Save</button>
                 </form>
@@ -59,7 +59,7 @@ const error = Astro.url.searchParams.get('error');
           ))
         }
         {products.length === 0 && (
-          <tr><td colspan="3" class="py-8 text-center text-gray-400">No products yet.</td></tr>
+          <tr><td colspan="3" class="py-8 text-center text-faint">No products yet.</td></tr>
         )}
       </tbody>
     </table>

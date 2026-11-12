@@ -65,7 +65,7 @@ const storeName = Astro.locals.settings?.storeName ?? currentTenant().slug;
       ) : (
         <form method="POST" action="/admin/verify" class="space-y-4">
           <input type="hidden" name="token" value={token ?? ''} />
-          <p class="text-sm text-gray-600">
+          <p class="text-sm text-muted">
             {preview.k === 'invite'
               ? `Join ${storeName} as ${preview.r ?? 'staff'} using ${preview.e}.`
               : `Continue to the ${storeName} admin as ${preview.e}.`}

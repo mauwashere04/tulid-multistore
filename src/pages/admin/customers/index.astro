@@ -35,7 +35,7 @@ const arrow = (col: string) => (sort === col ? (dir === 'asc' ? ' ↑' : ' ↓')
   <div class="sm:overflow-x-auto">
     <table class="admin-table w-full text-left text-sm sm:min-w-[40rem]">
     <thead>
-      <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
+      <tr class="border-b border-line text-[12px] font-medium text-faint">
         <th class="py-3 pr-4 font-normal">
           <a href={sortHref('email')} class="hover:text-brand">Email{arrow('email')}</a>
         </th>
@@ -64,14 +64,14 @@ const arrow = (col: string) => (sort === col ? (dir === 'asc' ? ' ↑' : ' ↓')
             </td>
             <td data-label="Orders" class="py-3 pr-4 tabular-nums">{c.orders}</td>
             <td data-label="Lifetime value" class="py-3 pr-4 tabular-nums">{formatPrice(c.lifetime_cents)}</td>
-            <td data-label="Last order" class="py-3 text-gray-500">{formatDate(c.last_order, { dateStyle: 'medium' }, timeZone)}</td>
+            <td data-label="Last order" class="py-3 text-muted">{formatDate(c.last_order, { dateStyle: 'medium' }, timeZone)}</td>
           </tr>
         ))
       }
       {
         customers.length === 0 && (
           <tr>
-            <td colspan="4" class="py-8 text-center text-gray-400">
+            <td colspan="4" class="py-8 text-center text-faint">
               No customers yet.
             </td>
           </tr>

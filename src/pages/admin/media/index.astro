@@ -33,7 +33,7 @@ function formatSize(bytes: number | null): string | null {
   <div class="mb-8 flex flex-wrap items-center justify-between gap-4">
     <div>
       <h1 class="font-serif text-3xl tracking-tight">Media</h1>
-      <p class="mt-1 text-sm text-gray-500">
+      <p class="mt-1 text-sm text-muted">
         {total} file{total === 1 ? '' : 's'}. Deleting here removes the file everywhere —
         it is refused while anything still uses it.
       </p>
@@ -60,7 +60,7 @@ function formatSize(bytes: number | null): string | null {
       accept="image/jpeg,image/png,image/webp,image/gif"
       multiple
       required
-      class="block w-full text-sm text-gray-600 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-brand file:px-4 file:py-2 file:text-xs file:font-medium file:uppercase file:tracking-wider file:text-white hover:file:bg-brand-hover sm:w-auto"
+      class="block w-full text-sm text-muted file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-brand file:px-4 file:py-2 file:text-xs file:font-medium file:uppercase file:tracking-wider file:text-white hover:file:bg-brand-hover sm:w-auto"
     />
     <button
       type="submit"
@@ -68,12 +68,12 @@ function formatSize(bytes: number | null): string | null {
     >
       Upload
     </button>
-    <span class="text-xs text-gray-500">JPEG, PNG, WebP, or GIF. Max 5 MB each.</span>
+    <span class="text-xs text-muted">JPEG, PNG, WebP, or GIF. Max 5 MB each.</span>
   </form>
 
   {
     items.length === 0 ? (
-      <p class="py-12 text-center text-sm text-gray-500">
+      <p class="py-12 text-center text-sm text-muted">
         No files yet. Upload one above, or add a product image — every upload lands here.
       </p>
     ) : (
@@ -100,15 +100,15 @@ function formatSize(bytes: number | null): string | null {
               <p class="truncate text-sm" title={m.original_name}>
                 {m.original_name}
               </p>
-              <p class="text-xs text-gray-500">
+              <p class="text-xs text-muted">
                 {formatDate(m.created_at)}
                 {dimensions ? ` · ${dimensions}` : ''}
                 {size ? ` · ${size}` : ''}
                 {!m.mime_type && !size ? ' · Legacy image' : ''}
               </p>
-              <p class="text-xs text-gray-600">
+              <p class="text-xs text-muted">
                 {unused ? (
-                  <span class="text-gray-400">Unused</span>
+                  <span class="text-faint">Unused</span>
                 ) : (
                   <Fragment>
                     Used by{' '}
@@ -131,7 +131,7 @@ function formatSize(bytes: number | null): string | null {
                 <button
                   type="button"
                   data-copy-url={url}
-                  class="text-xs uppercase tracking-widest text-gray-500 hover:text-brand"
+                  class="text-[13px] font-medium text-ink hover:text-brand"
                 >
                   Copy URL
                 </button>

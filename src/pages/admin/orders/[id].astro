@@ -154,7 +154,7 @@ const willEmailCustomer =
 <AdminLayout title={`Order #${num}`} active="orders">
   <a
     href="/admin/orders"
-    class="text-xs uppercase tracking-widest text-gray-400 hover:text-brand"
+    class="text-[13px] font-medium text-ink hover:text-brand"
   >
     &larr; Back to orders
   </a>
@@ -199,26 +199,26 @@ const willEmailCustomer =
 
   <dl class="mb-8 grid grid-cols-2 gap-x-8 gap-y-3 text-sm sm:max-w-lg">
     <div>
-      <dt class="text-xs uppercase tracking-widest text-gray-400">Status</dt>
+      <dt class="text-[13px] font-medium text-ink">Status</dt>
       <dd class="font-medium">{order.status}</dd>
     </div>
     <div>
-      <dt class="text-xs uppercase tracking-widest text-gray-400">Placed</dt>
+      <dt class="text-[13px] font-medium text-ink">Placed</dt>
       <dd>{formatDate(order.created_at, undefined, timeZone)}</dd>
     </div>
     <div>
-      <dt class="text-xs uppercase tracking-widest text-gray-400">Email</dt>
+      <dt class="text-[13px] font-medium text-ink">Email</dt>
       <dd>{order.email ?? '—'}</dd>
     </div>
     <div>
-      <dt class="text-xs uppercase tracking-widest text-gray-400">Shipping</dt>
+      <dt class="text-[13px] font-medium text-ink">Shipping</dt>
       <dd>
         {formatPrice(order.shipping_cents, order.currency)}
         {/* The snapshot taken when this order was paid. Never recomputed from the
             catalog: a later weight or rate edit must not rewrite what was charged. */}
-        {order.shipping_label && <span class="text-gray-500"> · {order.shipping_label}</span>}
+        {order.shipping_label && <span class="text-muted"> · {order.shipping_label}</span>}
         {order.shipping_weight_grams != null && (
-          <span class="text-gray-500">
+          <span class="text-muted">
             {' '}· {formatWeight(order.shipping_weight_grams, weightUnit)}
           </span>
         )}
@@ -227,7 +227,7 @@ const willEmailCustomer =
     {
       order.discount_cents > 0 && (
         <div>
-          <dt class="text-xs uppercase tracking-widest text-gray-400">Discount</dt>
+          <dt class="text-[13px] font-medium text-ink">Discount</dt>
           <dd>&minus;{formatPrice(order.discount_cents, order.currency)}</dd>
         </div>
       )
@@ -235,19 +235,19 @@ const willEmailCustomer =
     {
       order.tax_cents > 0 && (
         <div>
-          <dt class="text-xs uppercase tracking-widest text-gray-400">Tax</dt>
+          <dt class="text-[13px] font-medium text-ink">Tax</dt>
           <dd>{formatPrice(order.tax_cents, order.currency)}</dd>
         </div>
       )
     }
     <div>
-      <dt class="text-xs uppercase tracking-widest text-gray-400">Total</dt>
+      <dt class="text-[13px] font-medium text-ink">Total</dt>
       <dd class="font-medium">{formatPrice(order.amount_total_cents, order.currency)}</dd>
     </div>
     {
       ship && (
         <div class="col-span-2">
-          <dt class="text-xs uppercase tracking-widest text-gray-400">Ship to</dt>
+          <dt class="text-[13px] font-medium text-ink">Ship to</dt>
           <dd class="whitespace-pre-line">
             {[
               ship.name,
@@ -263,11 +263,11 @@ const willEmailCustomer =
       )
     }
     <div>
-      <dt class="text-xs uppercase tracking-widest text-gray-400">Payment method</dt>
+      <dt class="text-[13px] font-medium text-ink">Payment method</dt>
       <dd>{paymentLabel}</dd>
     </div>
     <div class="col-span-2">
-      <dt class="text-xs uppercase tracking-widest text-gray-400">Payment reference</dt>
+      <dt class="text-[13px] font-medium text-ink">Payment reference</dt>
       <dd class="font-mono text-xs break-all">{order.provider_session_id ?? '—'}</dd>
     </div>
   </dl>
@@ -275,7 +275,7 @@ const willEmailCustomer =
   <RefundPanel order={order} timeZone={timeZone} />
 
   <div class="mb-8 rounded-lg border border-line p-5">
-    <h2 class="mb-3 text-xs uppercase tracking-widest text-gray-400">Fulfillment</h2>
+    <h2 class="mb-3 text-[13px] font-medium text-ink">Fulfillment</h2>
     {
       labelUnreconciled && labelRecord && (
         <div class="mb-4 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
@@ -336,7 +336,7 @@ const willEmailCustomer =
         <div class="space-y-2 text-sm">
           <p>
             <span class="font-medium text-green-700">Fulfilled</span>
-            {order.fulfilled_at && <span class="text-gray-400"> · {formatDate(order.fulfilled_at, undefined, timeZone)}</span>}
+            {order.fulfilled_at && <span class="text-faint"> · {formatDate(order.fulfilled_at, undefined, timeZone)}</span>}
           </p>
           {order.tracking_number && (
             <p>
@@ -359,7 +359,7 @@ const willEmailCustomer =
           )}
           <form method="POST" action={`/api/admin/orders/${order.public_id}`}>
             <input type="hidden" name="_action" value="unfulfill" />
-            <button type="submit" class="text-xs uppercase tracking-widest text-gray-400 hover:text-red-600">
+            <button type="submit" class="text-[13px] font-medium text-ink hover:text-red-600">
               Mark unfulfilled
             </button>
           </form>
@@ -368,19 +368,19 @@ const willEmailCustomer =
         <div class="space-y-6">
           <form method="POST" action={`/api/admin/orders/${order.public_id}`} class="flex flex-wrap items-end gap-3 text-sm">
             <input type="hidden" name="_action" value="fulfill" />
-            <label class="text-xs uppercase tracking-widest text-gray-400">Carrier
+            <label class="text-[13px] font-medium text-ink">Carrier
               <input name="carrier" class="mt-1 block rounded border px-2 py-1 text-sm normal-case tracking-normal" />
             </label>
-            <label class="text-xs uppercase tracking-widest text-gray-400">Tracking
+            <label class="text-[13px] font-medium text-ink">Tracking
               <input name="tracking" class="mt-1 block rounded border px-2 py-1 text-sm normal-case tracking-normal" />
             </label>
             <button type="submit" class="rounded border px-3 py-1.5 text-xs uppercase tracking-widest">Mark fulfilled</button>
           </form>
           {canLabel && (
             <div class="rounded-md border border-line bg-white/60 p-4 text-sm">
-              <p class="mb-3 text-xs uppercase tracking-widest text-gray-400">Buy shipping label</p>
+              <p class="mb-3 text-[13px] font-medium text-ink">Buy shipping label</p>
               {labelInFlight ? (
-                <p class="rounded-md border border-line bg-paper px-3 py-2 text-gray-600">
+                <p class="rounded-md border border-line bg-paper px-3 py-2 text-muted">
                   A label purchase is in progress for this order. Refresh in a moment — if it
                   doesn’t complete within a couple of minutes it can be reconciled here.
                 </p>
@@ -424,7 +424,7 @@ const willEmailCustomer =
                   )}
                 </p>
               ) : labelInternational && labelRates.length === 0 ? (
-                <p class="text-gray-600">
+                <p class="text-muted">
                   This order ships to {ship?.country} but your saved ship-from address is in{' '}
                   {shipFrom.country} — international labels aren’t supported yet (they need a
                   customs declaration). Buy the label in your Shippo dashboard, then record the
@@ -445,7 +445,7 @@ const willEmailCustomer =
                       <span class="flex-1">
                         {r.provider} {r.service}
                         {r.estimatedDays != null && (
-                          <span class="text-gray-500"> · ~{r.estimatedDays}d</span>
+                          <span class="text-muted"> · ~{r.estimatedDays}d</span>
                         )}
                       </span>
                       <span class="tabular-nums">{formatPrice(r.amountCents, r.currency)}</span>
@@ -461,12 +461,12 @@ const willEmailCustomer =
                     <button
                       type="submit"
                       form="label-discard"
-                      class="text-xs uppercase tracking-widest text-gray-400 hover:text-brand"
+                      class="text-[13px] font-medium text-ink hover:text-brand"
                     >
                       Start over
                     </button>
                   </div>
-                  <p class="text-xs text-gray-500">
+                  <p class="text-xs text-muted">
                     Buying charges your Shippo account, records the tracking number, and marks the
                     order fulfilled.{' '}
                     {willEmailCustomer
@@ -482,43 +482,43 @@ const willEmailCustomer =
                   <input type="hidden" name="_action" value="label_rates" />
                   <div class="grid gap-3 sm:grid-cols-3">
                     <label class="block sm:col-span-3">
-                      <span class="block text-xs uppercase tracking-widest text-gray-400">Ship from — name</span>
+                      <span class="block text-[13px] font-medium text-ink">Ship from — name</span>
                       <input name="from_name" value={shipFrom.name ?? ''} required class="mt-1 w-full rounded-md border border-line bg-paper px-3 py-2" />
                     </label>
                     <label class="block sm:col-span-3">
-                      <span class="block text-xs uppercase tracking-widest text-gray-400">Street</span>
+                      <span class="block text-[13px] font-medium text-ink">Street</span>
                       <input name="from_street1" value={shipFrom.street1 ?? ''} required class="mt-1 w-full rounded-md border border-line bg-paper px-3 py-2" />
                     </label>
                     <label class="block">
-                      <span class="block text-xs uppercase tracking-widest text-gray-400">City</span>
+                      <span class="block text-[13px] font-medium text-ink">City</span>
                       <input name="from_city" value={shipFrom.city ?? ''} required class="mt-1 w-full rounded-md border border-line bg-paper px-3 py-2" />
                     </label>
                     <label class="block">
-                      <span class="block text-xs uppercase tracking-widest text-gray-400">State</span>
+                      <span class="block text-[13px] font-medium text-ink">State</span>
                       <input name="from_state" value={shipFrom.state ?? ''} class="mt-1 w-full rounded-md border border-line bg-paper px-3 py-2" />
                     </label>
                     <label class="block">
-                      <span class="block text-xs uppercase tracking-widest text-gray-400">Postal code</span>
+                      <span class="block text-[13px] font-medium text-ink">Postal code</span>
                       <input name="from_zip" value={shipFrom.zip ?? ''} required class="mt-1 w-full rounded-md border border-line bg-paper px-3 py-2" />
                     </label>
                     <label class="block">
-                      <span class="block text-xs uppercase tracking-widest text-gray-400">Country</span>
+                      <span class="block text-[13px] font-medium text-ink">Country</span>
                       <input name="from_country" value={shipFrom.country ?? 'US'} required maxlength="2" class="mt-1 w-full rounded-md border border-line bg-paper px-3 py-2 uppercase" />
                     </label>
                     <label class="block">
-                      <span class="block text-xs uppercase tracking-widest text-gray-400">Length ({dimUnit})</span>
+                      <span class="block text-[13px] font-medium text-ink">Length ({dimUnit})</span>
                       <input name="parcel_length" value={parcelDefault.length ?? ''} required inputmode="decimal" class="mt-1 w-full rounded-md border border-line bg-paper px-3 py-2" />
                     </label>
                     <label class="block">
-                      <span class="block text-xs uppercase tracking-widest text-gray-400">Width ({dimUnit})</span>
+                      <span class="block text-[13px] font-medium text-ink">Width ({dimUnit})</span>
                       <input name="parcel_width" value={parcelDefault.width ?? ''} required inputmode="decimal" class="mt-1 w-full rounded-md border border-line bg-paper px-3 py-2" />
                     </label>
                     <label class="block">
-                      <span class="block text-xs uppercase tracking-widest text-gray-400">Height ({dimUnit})</span>
+                      <span class="block text-[13px] font-medium text-ink">Height ({dimUnit})</span>
                       <input name="parcel_height" value={parcelDefault.height ?? ''} required inputmode="decimal" class="mt-1 w-full rounded-md border border-line bg-paper px-3 py-2" />
                     </label>
                     <label class="block">
-                      <span class="block text-xs uppercase tracking-widest text-gray-400">Packed weight ({weightUnit})</span>
+                      <span class="block text-[13px] font-medium text-ink">Packed weight ({weightUnit})</span>
                       <input name="parcel_weight" value={parcelWeightValue} required inputmode="decimal" class="mt-1 w-full rounded-md border border-line bg-paper px-3 py-2" />
                     </label>
                   </div>
@@ -528,7 +528,7 @@ const willEmailCustomer =
                   >
                     Get rates
                   </button>
-                  <p class="text-xs text-gray-500">
+                  <p class="text-xs text-muted">
                     Address and box size are remembered for the next label. Weight is prefilled
                     from the order’s recorded shipment weight when there is one.
                   </p>
@@ -545,7 +545,7 @@ const willEmailCustomer =
         >
           <input type="hidden" name="_action" value="fulfill" />
           <label class="block">
-            <span class="block text-xs uppercase tracking-widest text-gray-400">Carrier</span>
+            <span class="block text-[13px] font-medium text-ink">Carrier</span>
             <select name="carrier" class="mt-1 rounded-md border border-line bg-paper px-3 py-2">
               {CARRIERS.map((c) => (
                 <option value={c.code}>{c.name}</option>
@@ -553,7 +553,7 @@ const willEmailCustomer =
             </select>
           </label>
           <label class="block">
-            <span class="block text-xs uppercase tracking-widest text-gray-400">Tracking #</span>
+            <span class="block text-[13px] font-medium text-ink">Tracking #</span>
             <input
               name="tracking_number"
               type="text"
@@ -573,12 +573,12 @@ const willEmailCustomer =
     {
       labelAttempts.length > 0 && (
         <details class="mt-5 border-t border-line pt-4">
-          <summary class="cursor-pointer text-xs uppercase tracking-widest text-gray-500">
+          <summary class="cursor-pointer text-[13px] font-medium text-ink">
             Label history ({labelAttempts.length})
           </summary>
           <ol class="mt-3 space-y-3">
             {labelAttempts.map((attempt) => (
-              <li class="rounded-md bg-paper px-3 py-2 text-xs text-gray-600">
+              <li class="rounded-md bg-paper px-3 py-2 text-xs text-muted">
                 <div class="flex flex-wrap items-baseline justify-between gap-2">
                   <span class="font-medium text-gray-800">
                     {attempt.outcome === 'force_discarded'
@@ -625,14 +625,14 @@ const willEmailCustomer =
   {
     canReissue && (
       <div class="mb-8 rounded-lg border border-line p-5">
-        <h2 class="mb-3 text-xs uppercase tracking-widest text-gray-400">Customer link</h2>
+        <h2 class="mb-3 text-[13px] font-medium text-ink">Customer link</h2>
         {/* Support remedy for a forwarded or leaked guest link: rotates the
             stored access token and emails the customer the replacement. The
             token is never shown here — the email is the only delivery path. */}
         <form
           method="POST"
           action={`/api/admin/orders/${order.public_id}`}
-          onsubmit={`return confirm('Email ${order.email} a fresh order link? Every previously shared link for this order stops working immediately.')`}
+          data-ask={`Email ${order.email} a fresh order link? Every previously shared link for this order stops working immediately.`}
         >
           <input type="hidden" name="_action" value="reissue_link" />
           <button
@@ -641,7 +641,7 @@ const willEmailCustomer =
           >
             Email a new order link
           </button>
-          <p class="mt-2 text-xs text-gray-500">
+          <p class="mt-2 text-xs text-muted">
             Use this if the customer reports a forwarded or leaked link. The old links stop
             working the moment the new one is issued.
           </p>
@@ -650,11 +650,11 @@ const willEmailCustomer =
     )
   }
 
-  <h2 class="mb-3 text-xs uppercase tracking-widest text-gray-400">Items</h2>
+  <h2 class="mb-3 text-[13px] font-medium text-ink">Items</h2>
   <div class="sm:overflow-x-auto">
     <table class="admin-table w-full text-left text-sm sm:min-w-[34rem]">
     <thead>
-      <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
+      <tr class="border-b border-line text-[12px] font-medium text-faint">
         <th class="py-3 pr-4 font-normal">Product</th>
         <th class="py-3 pr-4 font-normal">Unit price</th>
         <th class="py-3 pr-4 font-normal">Qty</th>
@@ -685,7 +685,7 @@ const willEmailCustomer =
       {
         items.length === 0 && (
           <tr>
-            <td colspan="4" class="py-8 text-center text-gray-400">
+            <td colspan="4" class="py-8 text-center text-faint">
               No line items recorded for this order.
             </td>
           </tr>

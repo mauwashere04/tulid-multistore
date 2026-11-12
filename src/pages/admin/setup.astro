@@ -55,7 +55,7 @@ const catalogEmpty = await catalogIsEmpty(tenantDb());
 <AdminLayout title="Setup" active="dashboard">
   <div class="mx-auto max-w-2xl">
     <h1 class="text-2xl font-bold">Set up your store</h1>
-    <p class="mt-1 text-sm text-gray-500">
+    <p class="mt-1 text-sm text-muted">
       A few first-run settings — you can change them any time in Settings. This just gets
       you running.
     </p>
@@ -63,18 +63,18 @@ const catalogEmpty = await catalogIsEmpty(tenantDb());
     <form method="POST" class="mt-8 space-y-6">
       {/* ── Store basics ─────────────────────────────────────────────────────── */}
       <section class="rounded-lg border border-line bg-white p-5">
-        <h2 class="text-sm font-semibold uppercase tracking-widest text-gray-500">Store basics</h2>
+        <h2 class="font-semibold text-[13px] font-medium text-ink">Store basics</h2>
         <div class="mt-4 flex flex-wrap items-end gap-3">
-          <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">
+          <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">
             Store name
             <input
               type="text"
               name="store_name"
               value={storeName}
-              class="w-64 rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal focus:border-brand focus:outline-none"
+              class="w-64 rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal focus:border-brand focus:outline-none"
             />
           </label>
-          <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">
+          <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">
             Store time zone
             <input
               type="text"
@@ -85,7 +85,7 @@ const catalogEmpty = await catalogIsEmpty(tenantDb());
               data-time-zone
               data-auto-detect={settings.timeZone ? 'false' : 'true'}
               placeholder="Search e.g. America/New_York"
-              class="w-64 rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal focus:border-brand focus:outline-none"
+              class="w-64 rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal focus:border-brand focus:outline-none"
             />
             <datalist id="tz-list">
               {timeZones.map((z) => <option value={z} />)}
@@ -93,7 +93,7 @@ const catalogEmpty = await catalogIsEmpty(tenantDb());
           </label>
         </div>
         {timeZoneError && <p class="mt-2 text-xs text-red-600">{timeZoneError}</p>}
-        <p class="mt-3 text-xs text-gray-400">
+        <p class="mt-3 text-xs text-faint">
           Currency stays a build-time setting (it's wired through every price) — set
           <code class="rounded bg-gray-100 px-1">currency</code> in
           <code class="rounded bg-gray-100 px-1">src/config.ts</code>. Current:
@@ -103,8 +103,8 @@ const catalogEmpty = await catalogIsEmpty(tenantDb());
 
       {/* ── Sign-in ──────────────────────────────────────────────────────────── */}
       <section class="rounded-lg border border-line bg-white p-5">
-        <h2 class="text-sm font-semibold uppercase tracking-widest text-gray-500">Sign-in</h2>
-        <p class="mt-1 text-sm text-gray-500">
+        <h2 class="font-semibold text-[13px] font-medium text-ink">Sign-in</h2>
+        <p class="mt-1 text-sm text-muted">
           There is no admin password. You signed in with an invitation link; next time, request a
           sign-in link at <code class="rounded bg-gray-100 px-1">/admin/login</code> and it will be
           emailed to you.
@@ -113,8 +113,8 @@ const catalogEmpty = await catalogIsEmpty(tenantDb());
 
       {/* ── Payments (configured later in Settings — not needed to get running) ─ */}
       <section class="rounded-lg border border-line bg-white p-5">
-        <h2 class="text-sm font-semibold uppercase tracking-widest text-gray-500">Payments</h2>
-        <p class="mt-2 text-sm text-gray-500">
+        <h2 class="font-semibold text-[13px] font-medium text-ink">Payments</h2>
+        <p class="mt-2 text-sm text-muted">
           <strong>Demo</strong> checkout works right away. Set up real payment methods (card via
           Stripe, Bitcoin Lightning, or OpenNode) whenever you're ready in
           {' '}<strong>Settings → Payments</strong> — no need to do it now.
@@ -123,11 +123,11 @@ const catalogEmpty = await catalogIsEmpty(tenantDb());
 
       {/* ── Optional demo catalog + single finish button ─────────────────────── */}
       {catalogEmpty && (
-        <label class="flex items-start gap-2 text-sm text-gray-600">
+        <label class="flex items-start gap-2 text-sm text-muted">
           <input
             type="checkbox"
             name="seed_demo"
-            class="mt-0.5 rounded border-gray-300 text-brand focus:ring-brand"
+            class="mt-0.5 rounded border-[#8E918A] text-brand focus:ring-brand"
           />
           <span>
             Load the <strong>demo catalog</strong> — 30 sample products across 6 categories,

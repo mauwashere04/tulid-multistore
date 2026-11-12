@@ -88,7 +88,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
 <AdminLayout title="Navigation" active="navigation">
   <div class="mb-8">
     <h1 class="font-serif text-3xl tracking-tight">Navigation</h1>
-    <p class="mt-2 text-sm text-gray-500">
+    <p class="mt-2 text-sm text-muted">
       Choose what appears in your header and footer. Changes appear on the storefront within a
       minute.
     </p>
@@ -130,7 +130,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
           min-h holds the row's height when Home/Catalog hide both the picker and
           the search, which would otherwise nudge the second row up by 2px. */}
       <div class="flex min-h-[3.65rem] flex-wrap items-end gap-3">
-      <label class="text-xs uppercase tracking-wider text-gray-500">
+      <label class="text-[13px] font-medium text-ink">
         Type
         <select
           name="target_type"
@@ -146,7 +146,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
         </select>
       </label>
 
-      <div data-target-search class="flex-col text-xs uppercase tracking-wider text-gray-500">
+      <div data-target-search class="flex-col text-xs uppercase tracking-wider text-muted">
         <label for="nav-target-search">Search</label>
         <div class="mt-1 flex gap-2">
           <input
@@ -178,7 +178,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
           <label
             data-target-picker={t}
             data-truncated={choices[t].remaining > 0 ? '1' : '0'}
-            class="flex-col text-xs uppercase tracking-wider text-gray-500"
+            class="flex-col text-xs uppercase tracking-wider text-muted"
           >
             {TARGET_TYPE_LABELS[t]}
             <select
@@ -200,7 +200,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
       </div>
 
       <div class="flex flex-wrap items-end gap-3">
-        <label class="text-xs uppercase tracking-wider text-gray-500">
+        <label class="text-[13px] font-medium text-ink">
         Label (optional)
         <input
           type="text"
@@ -214,7 +214,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
         />
       </label>
 
-      <label class="text-xs uppercase tracking-wider text-gray-500">
+      <label class="text-[13px] font-medium text-ink">
         Add to
         <select
           name="location"
@@ -241,7 +241,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
 
     {
       truncated.length > 0 && (
-        <p class="mt-3 text-xs text-gray-500">
+        <p class="mt-3 text-xs text-muted">
           {truncated
             .map((t) => `${TARGET_TYPE_LABELS[t].toLowerCase()}s: showing ${PICKER_LIMIT} of ${choices[t].options.length + choices[t].remaining}`)
             .join(' · ')}
@@ -257,11 +257,11 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
         <section class="min-w-0">
           <div class="mb-1 flex items-baseline justify-between">
             <h2 class="font-serif text-xl tracking-tight">{loc.title}</h2>
-            <span class="text-xs text-gray-400">
+            <span class="text-xs text-faint">
               {menus[loc.key].length} / {MENU_CAPS[loc.key]}
             </span>
           </div>
-          <p class="mb-4 text-xs text-gray-500">{loc.note}</p>
+          <p class="mb-4 text-xs text-muted">{loc.note}</p>
 
           {bothRootLinks(loc.key) && (
             <p class="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
@@ -271,7 +271,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
           )}
 
           {menus[loc.key].length === 0 ? (
-            <p class="rounded-md border border-dashed border-line py-8 text-center text-sm text-gray-500">
+            <p class="rounded-md border border-dashed border-line py-8 text-center text-sm text-muted">
               No items yet.
             </p>
           ) : (
@@ -286,7 +286,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
                     <span
                       data-handle
                       aria-hidden="true"
-                      class="mt-1 hidden shrink-0 cursor-grab text-gray-300 hover:text-gray-500 sm:block"
+                      class="mt-1 hidden shrink-0 cursor-grab text-faint hover:text-muted sm:block"
                     >
                       <svg width="12" height="20" viewBox="0 0 12 20" fill="currentColor">
                         <circle cx="3" cy="5" r="1.5" />
@@ -302,14 +302,14 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
                         <span class="truncate text-sm font-medium">
                           {item.text || 'Untitled'}
                         </span>
-                        <span class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-gray-500">
+                        <span class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-muted">
                           {TARGET_TYPE_LABELS[item.targetType]}
                         </span>
                       </div>
                       {reason ? (
                         <p class="mt-1 text-xs text-amber-700">{reason}</p>
                       ) : (
-                        <p class="mt-1 truncate text-xs text-gray-400">{item.href}</p>
+                        <p class="mt-1 truncate text-xs text-faint">{item.href}</p>
                       )}
 
                       {/* Renaming is folded away behind a disclosure. An always-on
@@ -318,7 +318,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
                           50 unexplained inputs. <details> states the intent in its
                           own summary and needs no JavaScript. */}
                       <details class="admin-rename mt-1">
-                        <summary class="inline-flex cursor-pointer list-none text-xs text-gray-500 hover:text-brand">
+                        <summary class="inline-flex cursor-pointer list-none text-xs text-muted hover:text-brand">
                           Edit link text
                         </summary>
                         <form
@@ -330,7 +330,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
                           <input type="hidden" name="id" value={item.publicId} />
                           <label
                             for={`label-${item.publicId}`}
-                            class="block text-[10px] uppercase tracking-wider text-gray-500"
+                            class="block text-[10px] text-[13px] font-medium text-ink"
                           >
                             Link text
                           </label>
@@ -351,7 +351,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
                               Save
                             </button>
                           </div>
-                          <p class="mt-1 text-[10px] text-gray-500">
+                          <p class="mt-1 text-[10px] text-muted">
                             Changes only what this menu shows
                             {item.targetName ? ` — leave blank to use “${item.targetName}”` : ''}.
                           </p>
@@ -370,7 +370,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
                           type="submit"
                           aria-label="Move up"
                           disabled={index === 0}
-                          class="px-1 text-gray-400 hover:text-brand disabled:invisible"
+                          class="px-1 text-faint hover:text-brand disabled:invisible"
                         >
                           ↑
                         </button>
@@ -383,7 +383,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
                           type="submit"
                           aria-label="Move down"
                           disabled={index === menus[loc.key].length - 1}
-                          class="px-1 text-gray-400 hover:text-brand disabled:invisible"
+                          class="px-1 text-faint hover:text-brand disabled:invisible"
                         >
                           ↓
                         </button>
@@ -394,14 +394,15 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
                       <form
                         method="POST"
                         action="/api/admin/navigation"
-                        onsubmit={`return confirm('Remove ${(item.text || 'this item').replace(/'/g, "\\'")} from the ${loc.title.toLowerCase()} menu?')`}
+                        data-ask={`Remove ${item.text || 'this item'} from the ${loc.title.toLowerCase()} menu?`}
+                        data-ask-tone="danger"
                       >
                         <input type="hidden" name="_action" value="remove" />
                         <input type="hidden" name="id" value={item.publicId} />
                         <button
                           type="submit"
                           aria-label={`Remove ${item.text || 'item'}`}
-                          class="px-1 text-gray-400 hover:text-red-600"
+                          class="px-1 text-faint hover:text-red-600"
                         >
                           ×
                         </button>

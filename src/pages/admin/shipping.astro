@@ -220,20 +220,20 @@ function parseModelForPreview(m: ShippingFormModel): ShippingValidationError[] {
 
 const documentErrors = errorsFor(errors).filter((e) => e.field === 'document' || e.field === 'packageWeight');
 const isFirstSave = parsed.status !== 'valid';
-const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500 ${path}`;
+const label = (path: string) => `text-[13px] font-medium text-ink ${path}`;
 ---
 
 <AdminLayout title="Shipping" active="shipping">
   <div class="mb-8 flex flex-wrap items-end justify-between gap-4">
     <div>
       <h1 class="font-serif text-3xl tracking-tight">Shipping</h1>
-      <p class="mt-2 text-sm text-gray-500">
+      <p class="mt-2 text-sm text-muted">
         Zones, rates, and free-shipping thresholds. Amounts are in {currency.toUpperCase()};
         weights are entered in <strong>{unit}</strong> and stored in grams — change the unit in{' '}
         <a href="/admin/settings" class="underline hover:text-brand">Settings</a>.
       </p>
     </div>
-    <a href="/cart" class="text-xs uppercase tracking-widest text-gray-500 hover:text-brand">
+    <a href="/cart" class="text-[13px] font-medium text-ink hover:text-brand">
       View cart checkout &rarr;
     </a>
   </div>
@@ -266,7 +266,7 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
     </div>
   )}
   {isFirstSave && !prepopulated && (
-    <p class="mb-6 rounded-md border border-line bg-white/60 px-4 py-3 text-sm text-gray-600">
+    <p class="mb-6 rounded-md border border-line bg-white/60 px-4 py-3 text-sm text-muted">
       Shipping currently comes from <code class="text-xs">store.config.ts</code>. Saving here moves
       ownership to Admin — from then on this page is the source of truth.
     </p>
@@ -293,7 +293,7 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
             class="mt-1 w-32 rounded border border-line px-2 py-1 text-sm"
           />
         </label>
-        <p class="text-xs text-gray-500">
+        <p class="text-xs text-muted">
           Box, mailer, padding and label. Added once per order, on top of item weights.
         </p>
       </div>
@@ -317,8 +317,8 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
             />
           </label>
           <div class="flex gap-2 text-xs uppercase tracking-widest">
-            <button name="_action" value={`move_zone:${zone.token}:up`} class="text-gray-500 hover:text-brand" disabled={zoneIndex === 0}>Up</button>
-            <button name="_action" value={`move_zone:${zone.token}:down`} class="text-gray-500 hover:text-brand" disabled={zoneIndex === model.zones.length - 1}>Down</button>
+            <button name="_action" value={`move_zone:${zone.token}:up`} class="text-muted hover:text-brand" disabled={zoneIndex === 0}>Up</button>
+            <button name="_action" value={`move_zone:${zone.token}:down`} class="text-muted hover:text-brand" disabled={zoneIndex === model.zones.length - 1}>Down</button>
             <button name="_action" value={`remove_zone:${zone.token}`} class="text-red-600 hover:text-red-800">Remove zone</button>
           </div>
         </div>
@@ -358,7 +358,7 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
               inputmode="decimal"
               class="mt-1 w-full rounded border border-line px-2 py-1 text-sm"
             />
-            <span class="mt-1 block text-xs text-gray-500">Blank disables it.</span>
+            <span class="mt-1 block text-xs text-muted">Blank disables it.</span>
           </label>
         </div>
 
@@ -422,7 +422,7 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
                   {rate.bands.map((band, bandIndex) => (
                     <div class="mb-2 flex flex-wrap items-end gap-3">
                       <label class="block">
-                        <span class="text-xs text-gray-500">Up to ({unit})</span>
+                        <span class="text-xs text-muted">Up to ({unit})</span>
                         <input
                           type="text"
                           name={`zone[${zone.token}][rate][${rate.token}][band][${band.token}][up_to]`}
@@ -433,7 +433,7 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
                         />
                       </label>
                       {bandIndex === rate.bands.length - 1 && (
-                        <label class="flex items-center gap-2 pb-1 text-xs text-gray-600">
+                        <label class="flex items-center gap-2 pb-1 text-xs text-muted">
                           <input
                             type="checkbox"
                             name={`zone[${zone.token}][rate][${rate.token}][band][${band.token}][no_max]`}
@@ -445,7 +445,7 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
                         </label>
                       )}
                       <label class="block">
-                        <span class="text-xs text-gray-500">Price</span>
+                        <span class="text-xs text-muted">Price</span>
                         <input
                           type="text"
                           name={`zone[${zone.token}][rate][${rate.token}][band][${band.token}][amount]`}
@@ -469,7 +469,7 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
                   <button
                     name="_action"
                     value={`add_band:${zone.token}:${rate.token}`}
-                    class="text-xs uppercase tracking-widest text-gray-500 hover:text-brand"
+                    class="text-[13px] font-medium text-ink hover:text-brand"
                   >
                     + Add band
                   </button>
@@ -480,7 +480,7 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
           <button
             name="_action"
             value={`add_rate:${zone.token}`}
-            class="text-xs uppercase tracking-widest text-gray-500 hover:text-brand"
+            class="text-[13px] font-medium text-ink hover:text-brand"
           >
             + Add rate
           </button>
@@ -499,11 +499,11 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
       <button
         name="_action"
         value="add_zone"
-        class="text-xs uppercase tracking-widest text-gray-500 hover:text-brand"
+        class="text-[13px] font-medium text-ink hover:text-brand"
       >
         + Add zone
       </button>
-      <p class="text-xs text-gray-500">
+      <p class="text-xs text-muted">
         Stripe shows the rates for the country chosen in the cart; the final address is confirmed
         on its hosted page. Other rails collect the address before payment.
       </p>

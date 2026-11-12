@@ -38,7 +38,7 @@ const preview = failure ? null : await readPlatformLink(token);
       ) : (
         <form method="POST" action="/platform/verify" class="space-y-4">
           <input type="hidden" name="token" value={token ?? ''} />
-          <p class="text-sm text-gray-600">Continue to the platform dashboard as {preview.email}.</p>
+          <p class="text-sm text-muted">Continue to the platform dashboard as {preview.email}.</p>
           <button type="submit" class="w-full rounded-md bg-brand px-4 py-2.5 font-medium text-white hover:bg-brand-hover">Continue</button>
         </form>
       )

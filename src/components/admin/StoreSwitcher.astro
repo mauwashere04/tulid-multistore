@@ -1,0 +1,56 @@
+---
+import Icon from './Icon.astro';
+
+interface Props {
+  storeName: string;
+  host: string;
+  logoUrl: string | null;
+  initials: string;
+  platformOrigin: string;
+}
+
+const { storeName, host, logoUrl, initials, platformOrigin } = Astro.props;
+const origin = platformOrigin.replace(/\/$/, '');
+---
+
+<div class="switcher-wrap" data-switcher>
+  <button
+    type="button"
+    class="switcher"
+    aria-haspopup="listbox"
+    aria-expanded="false"
+    aria-label={`Switch store: ${storeName}`}
+  >
+    {
+      logoUrl ? (
+        <img class="logo" src={logoUrl} alt="" width="32" height="32" />
+      ) : (
+        <span class="logo" aria-hidden="true">{initials}</span>
+      )
+    }
+    <span>
+      <span class="n">{storeName}</span>
+      <span class="h">{host}</span>
+    </span>
+    <Icon name="updown" size={16} />
+  </button>
+  <div class="pop" role="listbox" aria-label="Your stores" hidden>
+    <div class="s on" role="option" aria-selected="true" tabindex="-1" data-switcher-option>
+      {
+        logoUrl ? (
+          <img class="logo" src={logoUrl} alt="" width="32" height="32" />
+        ) : (
+          <span class="logo" aria-hidden="true">{initials}</span>
+        )
+      }
+      <span>
+        <b>{storeName}</b>
+        <small>{host}</small>
+      </span>
+      <span class="tick" aria-hidden="true">✓</span>
+    </div>
+    <div class="sep"></div>
+    <a class="act" href={`${origin}/platform/new`}>+ Create a store</a>
+    <a class="act" href={`${origin}/platform`}>Manage stores</a>
+  </div>
+</div>

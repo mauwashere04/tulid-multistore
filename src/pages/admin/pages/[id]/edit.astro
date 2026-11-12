@@ -55,7 +55,7 @@ const tools = [
 ---
 
 <AdminLayout title={`Edit ${page.title}`} active="pages">
-  <a href="/admin/pages" class="text-sm text-gray-500 hover:text-brand">&larr; Back to pages</a>
+  <a href="/admin/pages" class="text-sm text-muted hover:text-brand">&larr; Back to pages</a>
   <div class="mt-4 mb-6 flex flex-wrap items-center justify-between gap-4">
     <h1 class="font-serif text-3xl tracking-tight">Edit page</h1>
     {
@@ -96,7 +96,7 @@ const tools = [
 
   <form method="POST" action={`/api/admin/pages/${page.public_id}`} data-page-form>
     <div class="flex flex-wrap gap-4">
-      <label class="block flex-1 text-xs uppercase tracking-widest text-gray-400">
+      <label class="block flex-1 text-[13px] font-medium text-ink">
         Title
         <input
           type="text"
@@ -104,16 +104,16 @@ const tools = [
           value={page.title}
           required
           maxlength="120"
-          class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
+          class="mt-1 block w-full rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
         />
       </label>
-      <label class="block flex-1 text-xs uppercase tracking-widest text-gray-400">
+      <label class="block flex-1 text-[13px] font-medium text-ink">
         Slug
         <input
           type="text"
           name="slug"
           value={page.slug}
-          class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
+          class="mt-1 block w-full rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
         />
       </label>
     </div>
@@ -134,7 +134,7 @@ const tools = [
         <button
           type="button"
           data-mode="write"
-          class="rounded px-3 py-1.5 text-xs uppercase tracking-widest text-gray-500"
+          class="rounded px-3 py-1.5 text-[13px] font-medium text-ink"
           aria-pressed="false"
         >
           Markdown
@@ -142,7 +142,7 @@ const tools = [
         <button
           type="button"
           data-mode="split"
-          class="rounded px-3 py-1.5 text-xs uppercase tracking-widest text-gray-500"
+          class="rounded px-3 py-1.5 text-[13px] font-medium text-ink"
           aria-pressed="false"
         >
           Split
@@ -150,7 +150,7 @@ const tools = [
         <button
           type="button"
           data-mode="preview"
-          class="rounded px-3 py-1.5 text-xs uppercase tracking-widest text-gray-500"
+          class="rounded px-3 py-1.5 text-[13px] font-medium text-ink"
           aria-pressed="false"
         >
           Preview
@@ -175,7 +175,7 @@ const tools = [
                   data-tool={tool.action}
                   data-value={tool.value}
                   title={tool.title}
-                  class="rounded px-2 py-1 text-xs text-gray-600 hover:bg-gray-100 hover:text-brand"
+                  class="rounded px-2 py-1 text-xs text-muted hover:bg-gray-100 hover:text-brand"
                 >
                   {tool.label}
                 </button>
@@ -188,7 +188,7 @@ const tools = [
             <MediaPicker
               id="page-body"
               label="Image"
-              buttonClass="rounded px-2 py-1 text-xs text-gray-600 hover:bg-gray-100 hover:text-brand"
+              buttonClass="rounded px-2 py-1 text-xs text-muted hover:bg-gray-100 hover:text-brand"
             />
           </div>
 
@@ -215,11 +215,11 @@ const tools = [
             hidden so a no-JS editor shows the textarea alone. */}
         <div data-pane="preview" hidden class="min-w-0 border-t border-line lg:border-t-0">
           <div
-            class="flex h-11 items-center justify-between border-b border-line px-4 text-xs uppercase tracking-widest text-gray-400"
+            class="flex h-11 items-center justify-between border-b border-line px-4 text-[13px] font-medium text-ink"
           >
             <span>Preview <span class="normal-case tracking-normal">· click to find the source</span></span>
             {/* Reserved space, so the row doesn't reflow each time it renders. */}
-            <span data-preview-status class="text-gray-300"></span>
+            <span data-preview-status class="text-faint"></span>
           </div>
           {/* Server-rendered by the same renderer the storefront uses. The
               endpoint supplies .markdown-content and the layout variables, so
@@ -231,12 +231,12 @@ const tools = [
 
     {/* Options are generated from features/pages/layouts.ts — adding a preset
         there adds it here with no change to this file. */}
-    <label class="mt-6 block max-w-sm text-xs uppercase tracking-widest text-gray-400">
+    <label class="mt-6 block max-w-sm text-[13px] font-medium text-ink">
       Layout
       <select
         name="layout"
         data-layout-select
-        class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
+        class="mt-1 block w-full rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
       >
         {
           PAGE_LAYOUT_OPTIONS.map((option) => (
@@ -250,7 +250,7 @@ const tools = [
           ))
         }
       </select>
-      <span data-layout-hint class="mt-1 block normal-case tracking-normal text-gray-400">
+      <span data-layout-hint class="mt-1 block normal-case tracking-normal text-faint">
         {PAGE_LAYOUT_OPTIONS.find((o) => o.key === currentLayout)?.hint}
       </span>
     </label>
@@ -266,7 +266,7 @@ const tools = [
       >
         Save
       </button>
-      <span class="text-xs text-gray-400">
+      <span class="text-xs text-faint">
         Published pages appear in the footer and sitemap. Storefront caching means a change
         can take up to a minute to appear.
       </span>
@@ -657,7 +657,7 @@ const tools = [
         button.setAttribute('aria-pressed', String(active));
         button.classList.toggle('bg-gray-100', active);
         button.classList.toggle('text-gray-700', active);
-        button.classList.toggle('text-gray-500', !active);
+        button.classList.toggle('text-muted', !active);
       });
       if (writePane) writePane.hidden = mode === 'preview';
       if (previewPane) previewPane.hidden = mode === 'write';

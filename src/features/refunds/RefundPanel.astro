@@ -97,13 +97,13 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
 
   <dl class="grid grid-cols-2 gap-x-8 gap-y-3 px-5 py-4 text-sm sm:grid-cols-3">
     <div>
-      <dt class="text-xs uppercase tracking-widest text-faint">Order total</dt>
+      <dt class="text-[13px] font-medium text-ink">Order total</dt>
       <dd class="tabular-nums">{formatPrice(order.amount_total_cents, order.currency)}</dd>
     </div>
     {
       order.provider_refunded_cents > 0 && (
         <div>
-          <dt class="text-xs uppercase tracking-widest text-faint">Through provider</dt>
+          <dt class="text-[13px] font-medium text-ink">Through provider</dt>
           <dd class="tabular-nums">
             {formatPrice(order.provider_refunded_cents, order.currency)}
           </dd>
@@ -113,7 +113,7 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
     {
       order.external_refunded_cents > 0 && (
         <div>
-          <dt class="text-xs uppercase tracking-widest text-faint">Recorded by hand</dt>
+          <dt class="text-[13px] font-medium text-ink">Recorded by hand</dt>
           <dd class="tabular-nums">
             {formatPrice(order.external_refunded_cents, order.currency)}
           </dd>
@@ -121,15 +121,15 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
       )
     }
     <div>
-      <dt class="text-xs uppercase tracking-widest text-faint">Total refunded</dt>
+      <dt class="text-[13px] font-medium text-ink">Total refunded</dt>
       <dd class="font-medium tabular-nums">{formatPrice(order.refunded_cents, order.currency)}</dd>
     </div>
     <div>
-      <dt class="text-xs uppercase tracking-widest text-faint">Refundable left</dt>
+      <dt class="text-[13px] font-medium text-ink">Refundable left</dt>
       <dd class="tabular-nums">{formatPrice(remaining, order.currency)}</dd>
     </div>
     <div>
-      <dt class="text-xs uppercase tracking-widest text-faint">Net</dt>
+      <dt class="text-[13px] font-medium text-ink">Net</dt>
       <dd class="font-medium tabular-nums">
         {formatPrice(order.amount_total_cents - order.refunded_cents, order.currency)}
       </dd>
@@ -151,7 +151,7 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
               {r.amount_cents < 0 ? '−' : ''}
               {formatPrice(Math.abs(r.amount_cents), order.currency)}
             </span>
-            <span class="text-xs uppercase tracking-widest text-faint">
+            <span class="text-[13px] font-medium text-ink">
               {KIND_LABEL[r.kind] ?? r.kind}
             </span>
             <span class="text-xs text-muted">{formatDate(r.created_at, undefined, timeZone)}</span>
@@ -160,7 +160,7 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
               <span class="font-mono text-xs text-faint">{r.provider_refund_id}</span>
             )}
             {reversed.has(r.id) && (
-              <span class="text-xs uppercase tracking-widest text-faint">Voided</span>
+              <span class="text-[13px] font-medium text-ink">Voided</span>
             )}
             <span class="w-full text-xs text-muted">
               {[r.reason, r.note].filter(Boolean).join(' — ')}
@@ -174,13 +174,14 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
                 <form
                   method="POST"
                   action={`/api/admin/orders/${order.public_id}`}
-                  onsubmit="return confirm('Void this recorded refund? This corrects minshop’s records only and moves no money.')"
+                  data-ask="Void this recorded refund? This corrects minshop’s records only and moves no money."
+                  data-ask-tone="danger"
                 >
                   <input type="hidden" name="_action" value="void_refund" />
                   <input type="hidden" name="refund_id" value={r.public_id} />
                   <button
                     type="submit"
-                    class="text-xs uppercase tracking-widest text-faint hover:text-red-600"
+                    class="text-[13px] font-medium text-ink hover:text-red-600"
                   >
                     Void
                   </button>
@@ -201,7 +202,8 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
           <form
             method="POST"
             action={`/api/admin/orders/${order.public_id}`}
-            onsubmit={`return confirm('Refund ${formatPrice(remaining, order.currency)} through the payment provider? This sends money back to the customer.')`}
+            data-ask={`Refund ${formatPrice(remaining, order.currency)} through the payment provider? This sends money back to the customer.`}
+            data-ask-tone="danger"
           >
             <input type="hidden" name="_action" value="refund" />
             {/* `remaining`, not the order total: the provider refunds only what
@@ -223,7 +225,7 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
         {canRecord && (
           <form method="POST" action={`/api/admin/orders/${order.public_id}`} class="space-y-2">
             <input type="hidden" name="_action" value="record_refund" />
-            <p class="text-xs uppercase tracking-widest text-faint">
+            <p class="text-[13px] font-medium text-ink">
               {isDemo ? 'Mark demo order refunded' : 'Record a refund you already sent'}
             </p>
             <div class="flex flex-wrap items-center gap-2">
@@ -263,7 +265,7 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
         {canSyncProvider && (
           <form method="POST" action={`/api/admin/orders/${order.public_id}`} class="space-y-2">
             <input type="hidden" name="_action" value="sync_refund" />
-            <p class="text-xs uppercase tracking-widest text-faint">
+            <p class="text-[13px] font-medium text-ink">
               Sync a refund from your provider
             </p>
             <div class="flex flex-wrap items-center gap-2">

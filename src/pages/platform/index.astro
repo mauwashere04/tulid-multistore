@@ -128,12 +128,12 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
   {
     job && (
       <section class="mb-8 rounded-md border border-line bg-surface p-4" id="job-result">
-        <h2 class="mb-2 text-sm font-semibold uppercase tracking-widest text-gray-500">Job {job.id} · {job.status}</h2>
+        <h2 class="mb-2 font-semibold text-[13px] font-medium text-ink">Job {job.id} · {job.status}</h2>
         <ol class="space-y-1 text-sm">
           {
             job.steps.map((s) => (
               <li>
-                <span class="inline-block w-24 text-xs uppercase tracking-widest text-gray-400">{s.name}</span>
+                <span class="inline-block w-24 text-[13px] font-medium text-ink">{s.name}</span>
                 <span>{stepMark(s.status)}</span>
                 {s.error && <span class="text-red-700"> · {s.error}</span>}
               </li>
@@ -146,7 +146,7 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
 
   <div class="mb-6 flex items-end justify-between">
     <h1 class="font-serif text-3xl tracking-tight">Stores</h1>
-    <p id="d1-counter" class={`text-sm font-medium ${full ? 'text-red-700' : nearly ? 'text-amber-700' : 'text-gray-600'}`}>
+    <p id="d1-counter" class={`text-sm font-medium ${full ? 'text-red-700' : nearly ? 'text-amber-700' : 'text-muted'}`}>
       D1 used: {d1.used}/{d1.limit}
     </p>
   </div>
@@ -165,7 +165,7 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
   <div class="sm:overflow-x-auto">
     <table class="admin-table w-full text-left text-sm sm:min-w-[56rem]" id="stores-table">
       <thead>
-        <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
+        <tr class="border-b border-line text-[12px] font-medium text-faint">
           <th class="py-3 pr-4 font-normal">Slug</th>
           <th class="py-3 pr-4 font-normal">Hostnames</th>
           <th class="py-3 pr-4 font-normal">Status</th>
@@ -188,7 +188,7 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
               <td class={`py-3 pr-4 ${badge(s.status)}`}>{s.status}</td>
               <td class="py-3 pr-4 uppercase">{s.currency}</td>
               <td class="py-3 pr-4">{s.themeId}</td>
-              <td class="py-3 pr-4"><code class="text-xs">{s.dbBinding}</code> <span class="text-xs text-gray-400">{s.dbName}</span></td>
+              <td class="py-3 pr-4"><code class="text-xs">{s.dbBinding}</code> <span class="text-xs text-faint">{s.dbName}</span></td>
               <td class="py-3 pr-4">{s.createdAt || '-'}</td>
               <td class="py-3 text-right">
                 <div class="flex flex-col items-end gap-2">
@@ -206,7 +206,7 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
                       <form method="POST" action="/platform" class="flex items-center gap-2">
                         <input type="hidden" name="action" value="resend_invite" />
                         <input type="hidden" name="slug" value={s.slug} />
-                        <input type="email" name="email" required placeholder="owner@example.com" class="w-44 rounded border border-gray-300 px-2 py-1 text-xs" />
+                        <input type="email" name="email" required placeholder="owner@example.com" class="w-44 rounded border border-[#8E918A] px-2 py-1 text-xs" />
                         <button type="submit" class="text-xs uppercase tracking-widest text-accent hover:underline">Send owner invite</button>
                       </form>
                     )
@@ -214,7 +214,7 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
                 </div>
                 {
                   invites[s.slug]?.length > 0 && (
-                    <ul class="mt-2 space-y-1 text-xs text-gray-600">
+                    <ul class="mt-2 space-y-1 text-xs text-muted">
                       {invites[s.slug].map((i) => (
                         <li class="flex items-center justify-end gap-2">
                           <span>{i.email} · {i.role} · expires {i.expiresAt}</span>
@@ -237,35 +237,35 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
     </table>
   </div>
 
-  <h2 class="mb-3 mt-10 text-sm font-semibold uppercase tracking-widest text-gray-500">Create a store</h2>
+  <h2 class="mb-3 mt-10 font-semibold text-[13px] font-medium text-ink">Create a store</h2>
   <form method="POST" action="/platform" class="mb-3 grid max-w-3xl gap-3 sm:grid-cols-2" id="create-form">
     <input type="hidden" name="action" value="create" />
-    <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">Slug
-      <input name="slug" required pattern="[a-z0-9][a-z0-9\-]{0,28}[a-z0-9]?" class="rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal" placeholder="gamma" />
+    <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">Slug
+      <input name="slug" required pattern="[a-z0-9][a-z0-9\-]{0,28}[a-z0-9]?" class="rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal" placeholder="gamma" />
     </label>
-    <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">Store name
-      <input name="store_name" required maxlength="80" class="rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal" placeholder="Gamma Store" />
+    <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">Store name
+      <input name="store_name" required maxlength="80" class="rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal" placeholder="Gamma Store" />
     </label>
-    <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">Owner email
-      <input type="email" name="owner_email" required class="rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal" placeholder="owner@example.com" />
+    <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">Owner email
+      <input type="email" name="owner_email" required class="rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal" placeholder="owner@example.com" />
     </label>
-    <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">Currency
-      <input name="currency" required maxlength="3" value="usd" class="rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal" />
+    <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">Currency
+      <input name="currency" required maxlength="3" value="usd" class="rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal" />
     </label>
-    <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400 sm:col-span-2">Hostname
-      <input name="hostname" required class="rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal" placeholder="gamma.localhost" />
+    <label class="flex flex-col gap-1 sm:col-span-2 text-[13px] font-medium text-ink">Hostname
+      <input name="hostname" required class="rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal" placeholder="gamma.localhost" />
     </label>
-    <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400 sm:col-span-2">Default theme
-      <select name="theme_id" class="rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal">
+    <label class="flex flex-col gap-1 sm:col-span-2 text-[13px] font-medium text-ink">Default theme
+      <select name="theme_id" class="rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal">
         <option value="essentials" selected>Essentials</option>
         <option value="essentials-fork">Essentials fork</option>
       </select>
     </label>
     {
       devMode && (
-        <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400 sm:col-span-2">
+        <label class="flex flex-col gap-1 sm:col-span-2 text-[13px] font-medium text-ink">
           Dev only: pretend the account already has this many D1 databases (0 = real count)
-          <input name="simulate_d1" type="number" min="0" max="25" value="0" class="w-24 rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal" />
+          <input name="simulate_d1" type="number" min="0" max="25" value="0" class="w-24 rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal" />
         </label>
       )
     }
@@ -273,11 +273,11 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
       <button type="submit" class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">
         Create store
       </button>
-      <span class="ml-3 text-xs text-gray-500">Mock provisioner: records the steps, creates no real database and changes no deployment.</span>
+      <span class="ml-3 text-xs text-muted">Mock provisioner: records the steps, creates no real database and changes no deployment.</span>
     </div>
   </form>
 
-  <h2 class="mb-3 mt-10 text-sm font-semibold uppercase tracking-widest text-gray-500">Provisioning jobs</h2>
+  <h2 class="mb-3 mt-10 font-semibold text-[13px] font-medium text-ink">Provisioning jobs</h2>
   <ul class="space-y-3 text-sm" id="jobs">
     {
       jobs.map((j) => (
@@ -305,19 +305,19 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
               )
             }
           </div>
-          <p class="mt-1 text-xs text-gray-500">
+          <p class="mt-1 text-xs text-muted">
             {STEPS.map((n) => `${n}: ${stepMark(j.steps.find((s) => s.name === n)?.status ?? 'pending')}`).join(' · ')}
           </p>
           {j.status !== 'done' && j.steps.find((s) => s.error)?.error && <p class="mt-1 text-xs text-red-700">{j.steps.find((s) => s.error)?.error}</p>}
         </li>
       ))
     }
-    {jobs.length === 0 && <li class="text-gray-400">None yet.</li>}
+    {jobs.length === 0 && <li class="text-faint">None yet.</li>}
   </ul>
 
-  <h2 class="mb-3 mt-10 text-sm font-semibold uppercase tracking-widest text-gray-500">Recent platform activity</h2>
-  <ul class="space-y-1 text-xs text-gray-600" id="activity">
+  <h2 class="mb-3 mt-10 font-semibold text-[13px] font-medium text-ink">Recent platform activity</h2>
+  <ul class="space-y-1 text-xs text-muted" id="activity">
     {audit.map((a) => <li>{a.at.slice(0, 19).replace('T', ' ')} · {a.operator} · {a.action}{a.target ? ` · ${a.target}` : ''}</li>)}
-    {audit.length === 0 && <li class="text-gray-400">Nothing yet.</li>}
+    {audit.length === 0 && <li class="text-faint">Nothing yet.</li>}
   </ul>
 </PlatformLayout>

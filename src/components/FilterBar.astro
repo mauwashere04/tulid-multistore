@@ -45,7 +45,7 @@ const { action, selects, search, hidden = {}, active, count, noun = 'result' } =
   {
     search && (
       <label class="flex flex-col gap-1">
-        <span class="text-xs uppercase tracking-widest text-faint">Search</span>
+        <span class="text-[13px] font-medium text-ink">Search</span>
         <input
           type="search"
           name={search.name}
@@ -60,7 +60,7 @@ const { action, selects, search, hidden = {}, active, count, noun = 'result' } =
   {
     selects.map((s) => (
       <label class="flex flex-col gap-1">
-        <span class="text-xs uppercase tracking-widest text-faint">{s.label}</span>
+        <span class="text-[13px] font-medium text-ink">{s.label}</span>
         <select
           name={s.name}
           class="rounded-md border border-line px-2 py-1.5 text-sm"
@@ -88,7 +88,7 @@ const { action, selects, search, hidden = {}, active, count, noun = 'result' } =
     active && (
       <a
         href={action}
-        class="py-1.5 text-xs uppercase tracking-widest text-faint hover:text-brand"
+        class="py-1.5 text-[13px] font-medium text-ink hover:text-brand"
       >
         Clear
       </a>

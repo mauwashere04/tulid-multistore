@@ -284,7 +284,7 @@ const listError = Astro.url.searchParams.get('error');
   <div class="sm:overflow-x-auto">
     <table class="admin-table w-full text-left text-sm">
     <thead>
-      <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
+      <tr class="border-b border-line text-[12px] font-medium text-faint">
         <th class="py-3 pr-4 font-normal">
           <a href={sortHref('order')} class="hover:text-brand">Order #{arrow('order')}</a>
         </th>
@@ -347,7 +347,7 @@ const listError = Astro.url.searchParams.get('error');
             </td>
             <td data-label="Total" class="py-3 pr-4 tabular-nums">{formatPrice(o.amount_total_cents, o.currency)}</td>
             <td data-label="Status" class="py-3 pr-4">
-              <span class="rounded-full bg-white px-2 py-0.5 text-xs uppercase tracking-wide text-gray-500 ring-1 ring-line">
+              <span class="rounded-full bg-white px-2 py-0.5 text-xs uppercase tracking-wide text-muted ring-1 ring-line">
                 {o.status}
               </span>
             </td>
@@ -356,20 +356,20 @@ const listError = Astro.url.searchParams.get('error');
                 class={`rounded-full px-2 py-0.5 text-xs uppercase tracking-wide ring-1 ${
                   o.fulfillment_status === 'fulfilled'
                     ? 'bg-green-50 text-green-700 ring-green-200'
-                    : 'bg-white text-gray-500 ring-line'
+                    : 'bg-white text-muted ring-line'
                 }`}
               >
                 {o.fulfillment_status === 'fulfilled' ? 'Fulfilled' : 'Unfulfilled'}
               </span>
             </td>
-            <td data-label="When" class="py-3 text-gray-500">{formatDate(o.created_at, undefined, timeZone)}</td>
+            <td data-label="When" class="py-3 text-muted">{formatDate(o.created_at, undefined, timeZone)}</td>
           </tr>
         ))
       }
       {
         orders.length === 0 && (
           <tr>
-            <td colspan="7" class="py-8 text-center text-gray-400">
+            <td colspan="7" class="py-8 text-center text-faint">
               {filtered ? 'No orders match these filters.' : 'No orders yet.'}
             </td>
           </tr>

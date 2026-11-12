@@ -1,0 +1,14 @@
+---
+interface Props {
+  message: string;
+  kind?: 'ok' | 'bad';
+}
+
+const { message, kind = 'ok' } = Astro.props;
+---
+
+<div class:list={['toast', kind === 'bad' && 'bad']} role={kind === 'bad' ? 'alert' : 'status'}>
+  <span class="toast-icon" aria-hidden="true">{kind === 'bad' ? '!' : '✓'}</span>
+  <p>{message}</p>
+  <button type="button" class="toast-x" aria-label="Dismiss" onclick="this.parentElement.remove()">Close</button>
+</div>

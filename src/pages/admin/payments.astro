@@ -29,7 +29,7 @@ const rows = results ?? [];
 
 <AdminLayout title="Payments" active="payments">
   <h1 class="mb-6 font-serif text-3xl tracking-tight">Manual payments</h1>
-  <p class="mb-6 max-w-2xl text-sm text-gray-600">
+  <p class="mb-6 max-w-2xl text-sm text-muted">
     GCash and bank transfers stay unpaid until you approve a receipt. Approving twice does not create a second order.
   </p>
   {error === 'receipt' && <p class="mb-4 text-sm text-red-700">That transfer has no receipt yet.</p>}
@@ -37,7 +37,7 @@ const rows = results ?? [];
   {notice === 'already' && <p class="mb-4 text-sm text-green-800">That transfer was already paid.</p>}
   <table class="w-full text-left text-sm">
     <thead>
-      <tr class="border-b text-xs uppercase tracking-widest text-gray-400">
+      <tr class="border-b text-[12px] font-medium text-faint">
         <th class="py-2 pr-3">Rail</th>
         <th class="py-2 pr-3">Amount</th>
         <th class="py-2 pr-3">Receipt</th>
@@ -63,7 +63,7 @@ const rows = results ?? [];
         </tr>
       ))}
       {rows.length === 0 && (
-        <tr><td colspan="5" class="py-6 text-gray-400">No manual transfers.</td></tr>
+        <tr><td colspan="5" class="py-6 text-faint">No manual transfers.</td></tr>
       )}
     </tbody>
   </table>

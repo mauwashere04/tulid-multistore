@@ -31,18 +31,18 @@ const timeZone = Astro.locals.settings?.timeZone ?? getConfig().timeZone;
 <AdminLayout title={email} active="customers">
   <a
     href="/admin/customers"
-    class="text-xs uppercase tracking-widest text-gray-400 hover:text-brand"
+    class="text-[13px] font-medium text-ink hover:text-brand"
   >
     &larr; Back to customers
   </a>
   <h1 class="mt-4 mb-2 font-serif text-3xl tracking-tight break-all">{email}</h1>
-  <p class="mb-8 text-sm text-gray-500">
+  <p class="mb-8 text-sm text-muted">
     {summary.orders} order{summary.orders === 1 ? '' : 's'} · {formatPrice(summary.lifetime_cents)} lifetime
   </p>
 
   <table class="admin-table w-full text-left text-sm">
     <thead>
-      <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
+      <tr class="border-b border-line text-[12px] font-medium text-faint">
         <th class="py-3 pr-4 font-normal">Order</th>
         <th class="py-3 pr-4 font-normal">Total</th>
         <th class="py-3 pr-4 font-normal">Status</th>
@@ -63,7 +63,7 @@ const timeZone = Astro.locals.settings?.timeZone ?? getConfig().timeZone;
             </td>
             <td data-label="Total" class="py-3 pr-4 tabular-nums">{formatPrice(o.amount_total_cents, o.currency)}</td>
             <td data-label="Status" class="py-3 pr-4">{o.status}</td>
-            <td data-label="When" class="py-3 text-gray-500">{formatDate(o.created_at, undefined, timeZone)}</td>
+            <td data-label="When" class="py-3 text-muted">{formatDate(o.created_at, undefined, timeZone)}</td>
           </tr>
         ))
       }
