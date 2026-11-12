@@ -37,7 +37,7 @@ const { model } = Astro.props;
 
 <header class="sticky top-0 z-20 border-b border-line bg-paper">
   <div class="mx-auto flex h-[72px] max-w-[1280px] items-center gap-4 px-[clamp(16px,4vw,40px)] max-[767px]:h-[60px]">
-    <a href="/" aria-label={model.storeName} class="font-serif text-[22px] font-semibold tracking-tight">
+    <a href="/" aria-label={model.storeName} class="inline-flex min-h-11 items-center font-serif text-[22px] font-semibold tracking-tight">
       {
         model.logo ? (
           <img src={model.logo.src} alt={model.logo.alt} class="h-8 max-w-48 object-contain sm:h-10" />
