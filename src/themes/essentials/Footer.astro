@@ -16,20 +16,34 @@ const { model } = Astro.props;
 ---
 
 <footer class="bg-brand text-on-brand">
-  <div
-    class="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-6 gap-y-3 px-[clamp(16px,4vw,40px)] py-10"
-  >
-    <span>&copy; {model.storeName}</span>
+  <div class="mx-auto grid max-w-[1280px] gap-8 px-[clamp(16px,4vw,40px)] py-12 sm:grid-cols-2 lg:grid-cols-4">
+    <div>
+      <p class="font-serif text-[22px] font-semibold">{model.storeName}</p>
+      <p class="mt-2 max-w-[36ch] text-[15px] text-white/80">Goods from {model.storeName}.</p>
+    </div>
+    <div>
+      <p class="mb-2 text-sm font-semibold">Shop</p>
+      <a class="flex min-h-11 items-center underline-offset-[3px] hover:underline" href="/products">All products</a>
+    </div>
     {
       model.footerLinks.length > 0 && (
-        <nav aria-label="Footer" class="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <nav aria-label="Footer">
+          <p class="mb-2 text-sm font-semibold">Help</p>
           {model.footerLinks.map((link) => (
-            <a href={link.href} class="inline-flex min-h-11 items-center underline-offset-[3px] hover:underline">
-              {link.text}
-            </a>
+            <a class="flex min-h-11 items-center underline-offset-[3px] hover:underline" href={link.href}>{link.text}</a>
           ))}
         </nav>
       )
     }
+    <div>
+      <p class="mb-2 text-sm font-semibold">Store</p>
+      {model.account.enabled && (
+        <a class="flex min-h-11 items-center underline-offset-[3px] hover:underline" href={model.account.href}>Account</a>
+      )}
+      <a class="flex min-h-11 items-center underline-offset-[3px] hover:underline" href="/">Home</a>
+    </div>
+  </div>
+  <div class="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-6 px-[clamp(16px,4vw,40px)] pb-8">
+    <span>&copy; {model.storeName}</span>
   </div>
 </footer>

@@ -19,62 +19,53 @@ interface Props {
 }
 
 const { model } = Astro.props;
+const bar = model.announcement ?? { text: 'Shop the full list', href: '/products' };
 ---
 
-{/* Announcement bar. Deliberately NOT fixed: the header below is sticky, so a
-    fixed bar would need the header offset by the bar's height — which varies
-    as the message wraps on narrow screens. Static means it's seen on load,
-    scrolls away, and costs no vertical space on mobile. */}
-{
-  model.announcement && (
-      <div class="bg-brand text-on-brand">
-      <div class="mx-auto max-w-[1280px] px-[clamp(16px,4vw,40px)] py-2 text-center text-[13px]">
-        {model.announcement.href ? (
-          <a href={model.announcement.href} class="underline-offset-2 hover:underline">
-            {model.announcement.text}
-          </a>
-        ) : (
-          model.announcement.text
-        )}
-      </div>
-    </div>
-  )
-}
+<div class="bg-brand text-on-brand">
+  <div class="mx-auto max-w-[1280px] px-[clamp(16px,4vw,40px)] py-2 text-center text-[13px]">
+    {bar.href ? (
+      <a href={bar.href} class="underline-offset-2 hover:underline">{bar.text}</a>
+    ) : (
+      bar.text
+    )}
+  </div>
+</div>
 
 <header class="sticky top-0 z-20 border-b border-line bg-paper">
-  <div class="mx-auto flex h-[72px] max-w-[1280px] items-center gap-6 px-[clamp(16px,4vw,40px)] max-[767px]:h-[60px]">
+  <div class="mx-auto flex h-[72px] max-w-[1280px] items-center gap-4 px-[clamp(16px,4vw,40px)] max-[767px]:h-[60px]">
     <a href="/" aria-label={model.storeName} class="font-serif text-[22px] font-semibold tracking-tight">
       {
         model.logo ? (
-          /* Not lazy: the header logo is above the fold on every page. The
-             store name stays the alt text, so the header still reads the
-             same to a screen reader or when the image fails. */
           <img src={model.logo.src} alt={model.logo.alt} class="h-8 max-w-48 object-contain sm:h-10" />
         ) : (
           <span>{model.storeName}</span>
         )
       }
     </a>
-    <StoreSearch
-      action={model.search.action}
-      query={model.search.query}
-      class="ml-auto hidden flex-1 justify-end sm:flex"
-    />
-    {/* ml-auto pins the whole nav to the right edge of the header row, so it
-        stays flush right no matter how few items a merchant has.
-        min-w-0 is what lets long labels ellipsize instead of overflowing the
-        page: flex items default to min-width:auto, and without it here the
-        shrink stops at this level and the row grows past the viewport —
-        putting min-w-0 only on the links themselves is not enough. */}
-    <nav
-      aria-label="Primary"
-      class="ml-auto flex min-w-0 items-center gap-4 text-xs uppercase tracking-widest text-muted sm:gap-6"
-    >
-      <StoreNav links={model.headerLinks} />
-      {/* Search input is desktop-only; give mobile a link to the search page. */}
-      <a href={model.search.action} class="hover:text-brand sm:hidden">Search</a>
-      {model.cart.enabled && <StoreCartControl href={model.cart.href} />}
-      {model.account.enabled && <StoreAccountControl href={model.account.href} />}
+    <nav aria-label="Primary" class="flex min-w-0 items-center gap-4">
+      {
+        model.headerLinks.length === 0 && (
+          <a href="/products" class="inline-flex min-h-11 items-center px-2 text-[15px] font-medium">Shop all</a>
+        )
+      }
+      <StoreNav
+        links={model.headerLinks}
+        class="hidden min-w-0 items-center gap-4 text-[15px] font-medium min-[768px]:flex"
+        disclosureClass="relative min-[768px]:hidden"
+      />
     </nav>
+    <div class="ml-auto flex items-center">
+      <StoreSearch
+        action={model.search.action}
+        query={model.search.query}
+        class="inline-flex h-11 w-11 items-center justify-center"
+        inputClass="h-11 w-11 cursor-pointer rounded-md border border-line bg-paper bg-center bg-no-repeat p-0 text-transparent placeholder:text-transparent focus:w-48 focus:px-3 focus:text-sm focus:text-ink"
+      />
+      {model.account.enabled && (
+        <StoreAccountControl href={model.account.href} class="inline-flex h-11 min-w-11 items-center justify-center px-2 text-sm" />
+      )}
+      {model.cart.enabled && <StoreCartControl href={model.cart.href} class="inline-flex h-11 min-w-11 items-center justify-center" icon />}
+    </div>
   </div>
 </header>

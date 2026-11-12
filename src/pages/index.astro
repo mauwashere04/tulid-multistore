@@ -6,6 +6,7 @@ import { tenantDb } from '../features/tenant/context';
 import { themeFor } from '../themes/resolve';
 import { loadSections } from '../features/theme/sections';
 import { getConfig } from '../config';
+import { listCategories } from '../features/categories/db';
 
 // A store can point `/` at a page or a single product instead of the catalog.
 // Rewriting rather than duplicating those templates keeps one implementation of
@@ -32,16 +33,63 @@ const sections =
       })
     : [];
 const IndexTemplate = theme.templates.index ?? 'div';
+const homeCategories =
+  theme.id === 'essentials' && sections.length > 0
+    ? (await listCategories(tenantDb())).slice(0, 2)
+    : [];
+const storeName = Astro.locals.settings?.storeName ?? 'This store';
 ---
 
 <Layout>
   {
     sections.length > 0 ? (
+      <div>
       <IndexTemplate>
         {sections.map(({ Component, model }) => (
           <Component model={model} />
         ))}
       </IndexTemplate>
+      {theme.id === 'essentials' && (
+        <div>
+          <section class="border-y border-line" aria-label="Store promises">
+            <div class="grid gap-0 sm:grid-cols-3">
+              <div class="flex items-baseline gap-3 border-line py-5 sm:border-r"><b class="font-serif text-[28px] font-medium">Shop</b><span class="text-sm text-muted">the full list</span></div>
+              <div class="flex items-baseline gap-3 border-line py-5 sm:border-r sm:px-6"><b class="font-serif text-[28px] font-medium">Yours</b><span class="text-sm text-muted">orders stay on this store</span></div>
+              <div class="flex items-baseline gap-3 py-5 sm:px-6"><b class="font-serif text-[28px] font-medium">Secure</b><span class="text-sm text-muted">checkout on this server</span></div>
+            </div>
+          </section>
+          <section class="py-12 md:py-[72px]">
+            <p class="text-xs font-semibold uppercase tracking-[0.12em] text-muted">Collections</p>
+            <h2 class="mt-2 font-serif text-[30px] md:text-[40px]">Shop by category</h2>
+            <div class="mt-6 grid gap-3 md:grid-cols-3">
+              <a class="flex min-h-24 items-center rounded-[10px] border border-line p-4" href="/products">
+                <span><b class="block font-serif text-[22px]">All products</b><span class="text-sm text-muted">{storeName}</span></span>
+              </a>
+              {homeCategories.map((category) => (
+                <a class="flex min-h-24 items-center rounded-[10px] border border-line p-4" href={`/categories/${category.slug}`}>
+                  <b class="font-serif text-[22px]">{category.name}</b>
+                </a>
+              ))}
+            </div>
+          </section>
+          <section class="bg-surface">
+            <div class="grid items-center gap-8 py-12 md:grid-cols-2 md:py-[72px]">
+              <div>
+                <p class="text-xs font-semibold uppercase tracking-[0.12em] text-muted">About</p>
+                <h2 class="mt-2 font-serif text-[32px] md:text-[44px]">{storeName}</h2>
+                <p class="mt-4 max-w-[52ch] text-[17px] text-muted">A short range from {storeName}.</p>
+                <a class="mt-6 inline-flex min-h-12 items-center rounded-md border border-[#8C8780] px-4 font-semibold" href="/products">Shop all products</a>
+              </div>
+              <ol class="list-none border-t border-line">
+                <li class="flex gap-5 border-b border-line py-4"><span class="w-6 text-sm text-faint">01</span><b class="font-serif text-[22px]">Chosen for this store</b></li>
+                <li class="flex gap-5 border-b border-line py-4"><span class="w-6 text-sm text-faint">02</span><b class="font-serif text-[22px]">Sold only here</b></li>
+                <li class="flex gap-5 border-b border-line py-4"><span class="w-6 text-sm text-faint">03</span><b class="font-serif text-[22px]">Checkout on this server</b></li>
+              </ol>
+            </div>
+          </section>
+        </div>
+      )}
+      </div>
     ) : (
       <ProductList />
     )

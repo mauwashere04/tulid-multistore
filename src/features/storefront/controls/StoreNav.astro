@@ -58,7 +58,7 @@ const {
     <details data-nav-disclosure class={disclosureClass}>
       <summary
         aria-label="Menu"
-        class="flex cursor-pointer list-none items-center hover:text-brand"
+        class="flex h-11 w-11 cursor-pointer list-none items-center justify-center hover:text-brand"
       >
         <svg
           width="18"
@@ -76,7 +76,7 @@ const {
         class="absolute right-0 z-40 mt-3 flex min-w-44 flex-col gap-3 border border-line bg-surface p-4 shadow-lg"
       >
         {links.map((link) => (
-          <a href={link.href} class="hover:text-brand">
+          <a href={link.href} class="flex min-h-11 items-center hover:text-brand">
             {link.text}
           </a>
         ))}

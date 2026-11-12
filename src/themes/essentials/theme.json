@@ -1,7 +1,7 @@
 {
   "id": "essentials",
   "name": "Essentials",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "contract": "storefront-1",
   "settings_schema": [
     { "id": "color_brand", "type": "color", "label": "Brand colour", "default": "#1c1c1a", "cssVar": "--color-brand" },
@@ -12,8 +12,8 @@
     { "id": "color_surface", "type": "color", "label": "Panel background", "default": "#f4f3f0", "cssVar": "--color-surface" },
     { "id": "announcement", "type": "text", "label": "Announcement", "default": "" },
     { "id": "footer_text", "type": "text", "label": "Footer text", "default": "" },
-    { "id": "font_body", "type": "font", "label": "Body font", "default": "system-sans", "cssVar": "--font-sans" },
-    { "id": "font_heading", "type": "font", "label": "Heading font", "default": "system-serif", "cssVar": "--font-serif" },
+    { "id": "font_body", "type": "font", "label": "Body font", "default": "inter", "cssVar": "--font-sans" },
+    { "id": "font_heading", "type": "font", "label": "Heading font", "default": "fraunces", "cssVar": "--font-serif" },
     { "id": "radius", "type": "range", "label": "Corner radius", "default": 6, "min": 0, "max": 16, "step": 1, "unit": "px", "cssVar": "--radius-md" },
     { "id": "logo", "type": "image", "label": "Logo", "default": null }
   ],
@@ -53,6 +53,48 @@
     "index": ["hero", "product-grid"]
   },
   "fonts": [
+    {
+      "id": "fraunces",
+      "family": "Fraunces",
+      "stack": "'Fraunces', Georgia, serif",
+      "files": ["fraunces-400.woff2", "fraunces-500.woff2", "fraunces-600.woff2"],
+      "license": "SIL OFL 1.1"
+    },
+    {
+      "id": "inter",
+      "family": "Inter",
+      "stack": "'Inter', system-ui, sans-serif",
+      "files": ["inter-400.woff2", "inter-500.woff2", "inter-600.woff2"],
+      "license": "SIL OFL 1.1"
+    },
+    {
+      "id": "libre-caslon",
+      "family": "Libre Caslon Text",
+      "stack": "'Libre Caslon Text', Georgia, serif",
+      "files": ["libre-caslon-400.woff2"],
+      "license": "SIL OFL 1.1"
+    },
+    {
+      "id": "source-sans-3",
+      "family": "Source Sans 3",
+      "stack": "'Source Sans 3', system-ui, sans-serif",
+      "files": ["source-sans-3-500.woff2"],
+      "license": "SIL OFL 1.1"
+    },
+    {
+      "id": "manrope",
+      "family": "Manrope",
+      "stack": "'Manrope', system-ui, sans-serif",
+      "files": ["manrope-500.woff2", "manrope-600.woff2"],
+      "license": "SIL OFL 1.1"
+    },
+    {
+      "id": "space-grotesk",
+      "family": "Space Grotesk",
+      "stack": "'Space Grotesk', system-ui, sans-serif",
+      "files": ["space-grotesk-500.woff2"],
+      "license": "SIL OFL 1.1"
+    },
     {
       "id": "system-sans",
       "family": "System sans",

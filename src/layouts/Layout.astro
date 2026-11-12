@@ -125,7 +125,11 @@ const shell = buildShellModel({
     <meta name="twitter:description" content={desc} />
     {ogImage && <meta name="twitter:image" content={ogImage} />}
 
-    <ThemeHead cssHref={theme.cssHref} varsCss={themeVarsCss} />
+    <ThemeHead
+      cssHref={theme.cssHref}
+      varsCss={themeVarsCss}
+      fontPreloads={theme.id === 'essentials' ? ['/fonts/store/fraunces-500.woff2', '/fonts/store/inter-400.woff2'] : []}
+    />
 
     {/* Progressive image reveal, site-wide. The marker class is added in <head>,
         before any image markup is parsed, so incomplete images start on their
