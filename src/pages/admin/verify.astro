@@ -60,7 +60,7 @@ const storeName = Astro.locals.settings?.storeName ?? currentTenant().slug;
           <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
             {failure || 'This link is invalid, expired, or already used. Request a new one.'}
           </p>
-          <a href="/admin/login" class="text-sm underline">Back to sign in</a>
+          <a href="/admin/login" class="inline-flex min-h-11 items-center text-sm underline">Back to sign in</a>
         </>
       ) : (
         <form method="POST" action="/admin/verify" class="space-y-4">
