@@ -6,8 +6,18 @@ import EmptyState from '../../components/admin/EmptyState.astro';
 import { tenantDb } from '../../features/tenant/context';
 import { formatPrice } from '../../config';
 import { getStoreSettings, getSetting } from '../../features/settings/db';
-import { TEST_PAYMENT_RAILS } from '../../features/payments/testRails';
 import { adminErrorMessage, adminNoticeMessage } from '../../components/admin/notices';
+import { env } from 'cloudflare:workers';
+import { maskKey, readPaymongoKeys } from '../../features/payments/paymongo';
+import { mediaUrl } from '../../features/media/url';
+
+let paymongoLine = 'Keys are read from the server environment. Test mode only.';
+try {
+  const keys = readPaymongoKeys(env as unknown as { PAYMONGO_SECRET_KEY?: string; PAYMONGO_PUBLIC_KEY?: string; PAYMONGO_WEBHOOK_SECRET?: string });
+  if (keys) paymongoLine = `Public ${maskKey(keys.publicKey)} · Secret ${maskKey(keys.secretKey)}`;
+} catch (err) {
+  paymongoLine = err instanceof Error ? err.message : 'PayMongo live keys are not accepted.';
+}
 
 const tab = Astro.url.searchParams.get('tab') === 'review' ? 'review' : 'methods';
 const error = Astro.url.searchParams.get('error');
@@ -41,8 +51,16 @@ const labels: Record<string, string> = {
   paymongo: 'PayMongo (GCash, Maya, cards)',
   xendit: 'Xendit',
 };
-const errorText = error === 'secret' ? 'The test secret must be 8 to 200 characters.' : adminErrorMessage(error);
+const errorText =
+  error === 'secret'
+    ? 'The test secret must be 8 to 200 characters.'
+    : error === 'live-key'
+      ? 'Live payment keys are not accepted. Use a test key.'
+      : adminErrorMessage(error);
 const noticeText = notice === 'already' ? 'That transfer was already paid.' : notice ? (adminNoticeMessage(notice) ?? 'Saved.') : null;
+const pickedId = Astro.url.searchParams.get('id');
+const picked = rows.find((row) => row.public_id === pickedId) ?? rows.find((row) => row.receipt_key && row.status !== 'settled') ?? rows[0] ?? null;
+const on = (rail: string) => settings.paymentTestMode && settings.enabledPaymentRails.includes(rail);
 ---
 
 <AdminLayout title="Payments" active="payments">
@@ -53,77 +71,164 @@ const noticeText = notice === 'already' ? 'That transfer was already paid.' : no
   {errorText && <Toast kind="bad" message={errorText} />}
   {noticeText && <Toast message={noticeText} />}
   <nav class="head-links" aria-label="Payments">
-    <a href="/admin/payments" aria-selected={tab === 'methods'}>Payment methods</a>
-    <a href="/admin/payments?tab=review" aria-selected={tab === 'review'}>Transfers to review <span class="c">{waiting}</span></a>
+    <a href="/admin/payments" aria-current={tab === 'methods' ? 'page' : undefined}>Payment methods</a>
+    <a href="/admin/payments?tab=review" aria-current={tab === 'review' ? 'page' : undefined}>Transfers to review <span class="c">{waiting}</span></a>
   </nav>
   {
     tab === 'methods' ? (
-      <form method="POST" action="/api/admin/payment-rails" class="card" style="max-width:880px;padding:16px">
-        <label class="flex items-center justify-between gap-3" style="min-height:72px">
-          <span>
-            <span style="display:block;font-weight:600">Test payments</span>
-            <span class="muted">Store-level switch for PayPal, PayMongo, Xendit, and manual transfers.</span>
-          </span>
-          <input type="checkbox" name="payment_test_mode" role="switch" checked={settings.paymentTestMode} />
-        </label>
-        {TEST_PAYMENT_RAILS.map((rail) => (
-          <label class="flex items-center justify-between gap-3" style="min-height:72px;border-top:1px solid #DDDDD8">
-            <span>
-              <span style="display:block;font-weight:600">{labels[rail]}</span>
-              <span class="muted">{settings.paymentTestMode && settings.enabledPaymentRails.includes(rail) ? 'Test mode' : 'Off'}</span>
+      <form method="POST" action="/api/admin/payment-rails" class="pay-hub">
+        <p class="grp">Test payments</p>
+        <section class="card">
+          <label class="rail-row">
+            <span class="mark">TEST</span>
+            <span class="tx"><b>Test payments</b><span>PayMongo, PayPal, Xendit and transfers take test payments only. No money moves.</span></span>
+            <span class="st">
+              <span class:list={['chip', settings.paymentTestMode ? 'warn' : 'neutral']}>{settings.paymentTestMode ? 'Test mode on' : 'Off'}</span>
+              <input type="checkbox" name="payment_test_mode" role="switch" checked={settings.paymentTestMode} aria-label="Test payments on" />
             </span>
-            <input type="checkbox" name={rail} role="switch" checked={settings.enabledPaymentRails.includes(rail)} />
           </label>
-        ))}
-        <label class="field" style="margin-top:16px">
-          <span>Test webhook secret {hasSecret ? '(one is set; leave blank to keep it)' : ''}</span>
-          <input class="input" type="password" name="test_payment_secret" autocomplete="new-password" />
-        </label>
-        <p class="help" style="margin-top:8px;color:#66666E;font-size:12px">
-          PayMongo test keys, when you use them, come from PAYMONGO_SECRET_KEY, PAYMONGO_PUBLIC_KEY, and PAYMONGO_WEBHOOK_SECRET. They are not stored here.
-        </p>
-        <div style="display:flex;justify-content:flex-end;margin-top:16px">
-          <button class="btn primary" type="submit">Save</button>
-        </div>
+          <div class="ex">
+            <label class="field">
+              <span>Test webhook secret {hasSecret ? '(one is set; leave blank to keep it)' : ''}</span>
+              <input class="input" type="password" name="test_payment_secret" autocomplete="new-password" />
+              <span class="help">8 to 200 characters. Signs test webhooks. Live keys (sk_live_ or pk_live_) are rejected.</span>
+            </label>
+          </div>
+        </section>
+        <p class="grp">E-wallets and cards (Philippines)</p>
+        <section class="card">
+          <label class="rail-row">
+            <span class="mark">PM</span>
+            <span class="tx"><b>PayMongo</b><span>GCash, Maya and cards on a secure PayMongo page</span></span>
+            <span class="st">
+              <span class:list={['chip', on('paymongo') ? 'warn' : 'neutral']}>{on('paymongo') ? 'Test mode' : 'Off'}</span>
+              <input type="checkbox" name="paymongo" role="switch" checked={settings.enabledPaymentRails.includes('paymongo')} aria-label="PayMongo on" />
+            </span>
+          </label>
+          <div class="ex">
+            <p>{paymongoLine}</p>
+            <p class="help">GCash, Maya and cards are the checkout options while PayMongo is on. Keys come from PAYMONGO_SECRET_KEY, PAYMONGO_PUBLIC_KEY and PAYMONGO_WEBHOOK_SECRET. Test mode only.</p>
+          </div>
+        </section>
+        <p class="grp">Other online payments</p>
+        <section class="card">
+          {(['paypal', 'xendit'] as const).map((rail) => (
+            <label class="rail-row">
+              <span class="mark">{rail === 'paypal' ? 'PP' : 'XND'}</span>
+              <span class="tx"><b>{labels[rail]}</b><span>{rail === 'paypal' ? 'PayPal accounts on a PayPal page' : 'E-wallets, cards and online banking on a Xendit page'}</span></span>
+              <span class="st">
+                <span class:list={['chip', on(rail) ? 'warn' : 'neutral']}>{on(rail) ? 'Test mode' : 'Off'}</span>
+                <input type="checkbox" name={rail} role="switch" checked={settings.enabledPaymentRails.includes(rail)} aria-label={`${labels[rail]} on`} />
+              </span>
+            </label>
+          ))}
+        </section>
+        <p class="grp">Transfers with receipt</p>
+        <section class="card">
+          {(['gcash', 'bank'] as const).map((rail) => (
+            <label class="rail-row">
+              <span class="mark">{rail === 'gcash' ? 'GC' : 'BANK'}</span>
+              <span class="tx"><b>{labels[rail]}</b><span>The customer uploads a receipt. You approve it here.</span></span>
+              <span class="st">
+                <span class:list={['chip', on(rail) ? 'warn' : 'neutral']}>{on(rail) ? 'Test mode' : 'Off'}</span>
+                <input type="checkbox" name={rail} role="switch" checked={settings.enabledPaymentRails.includes(rail)} aria-label={`${labels[rail]} on`} />
+              </span>
+            </label>
+          ))}
+        </section>
+        <div class="exfoot"><button class="btn primary" type="submit">Save</button></div>
       </form>
     ) : rows.length === 0 ? (
       <EmptyState title="No transfers to review." />
     ) : (
-      <table class="t card">
-        <thead>
-          <tr>
-            <th>Reference</th>
-            <th>Method</th>
-            <th>Customer</th>
-            <th>Receipt</th>
-            <th class="r">Amount</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr>
-              <td class="mono">{row.public_id}</td>
-              <td>{row.backend === 'gcash' ? 'GCash' : 'Bank transfer'}</td>
-              <td>{row.email ?? '—'}</td>
-              <td>
-                <span class:list={['chip', row.status === 'settled' ? 'ok' : row.receipt_key ? 'info' : 'neutral']}>
-                  {row.status === 'settled' ? 'Approved' : row.receipt_key ? 'Ready to review' : 'Waiting for receipt'}
-                </span>
-              </td>
-              <td class="r num">{formatPrice(row.amount_total_cents, row.currency)}</td>
-              <td class="r">
-                {row.status !== 'settled' && row.receipt_key && (
-                  <form method="POST" action="/api/admin/payments">
-                    <input type="hidden" name="public_id" value={row.public_id} />
-                    <button class="btn sm primary" type="submit">Approve and create order</button>
-                  </form>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div class="review">
+        <section class="card table-scroll">
+          <table class="t">
+            <thead>
+              <tr>
+                <th>Reference</th>
+                <th>Method</th>
+                <th>Customer</th>
+                <th>Receipt</th>
+                <th class="r">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr class={picked?.public_id === row.public_id ? 'selected' : undefined}>
+                  <td class="mono"><a href={`/admin/payments?tab=review&id=${row.public_id}`}>{row.public_id}</a></td>
+                  <td>{row.backend === 'gcash' ? 'GCash transfer' : 'Bank transfer'}</td>
+                  <td>{row.email ?? '—'}</td>
+                  <td>
+                    <span class:list={['chip', row.status === 'settled' ? 'ok' : row.receipt_key ? 'info' : 'neutral']}>
+                      {row.status === 'settled' ? 'Approved' : row.receipt_key ? 'Ready to review' : 'Waiting for receipt'}
+                    </span>
+                  </td>
+                  <td class="r num">{formatPrice(row.amount_total_cents, row.currency)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div class="cards">
+            {rows.map((row) => (
+              <a class="mcard" href={`/admin/payments?tab=review&id=${row.public_id}`}>
+                <div>
+                  <div class="l1 mono">{row.public_id}</div>
+                  <div class="l2">{row.backend === 'gcash' ? 'GCash transfer' : 'Bank transfer'} · {row.email ?? '—'}</div>
+                </div>
+                <span class="amt num">{formatPrice(row.amount_total_cents, row.currency)}</span>
+              </a>
+            ))}
+          </div>
+        </section>
+        {picked && (
+          <aside class="card receipt" aria-label={`Transfer ${picked.public_id}`}>
+            <div class="card-h"><h2 class="mono">{picked.public_id}</h2></div>
+            <div class="pad">
+              {picked.receipt_key ? (
+                <a href={mediaUrl(picked.receipt_key)} target="_blank" rel="noopener">
+                  <img src={mediaUrl(picked.receipt_key)} alt="Uploaded receipt" class="receipt-img" />
+                </a>
+              ) : (
+                <p class="muted">Waiting for a receipt.</p>
+              )}
+              <dl class="kvs">
+                <dt>Expected</dt><dd class="num">{formatPrice(picked.amount_total_cents, picked.currency)}</dd>
+                <dt>Customer</dt><dd>{picked.email ?? '—'}</dd>
+                <dt>Submitted</dt><dd>{picked.created_at}</dd>
+              </dl>
+              <p class="help">Check the amount and reference match before approving. Approving twice never creates a second order.</p>
+            </div>
+            <div class="exfoot">
+              {picked.receipt_key && <a class="btn" href={mediaUrl(picked.receipt_key)} target="_blank" rel="noopener">Open full size</a>}
+              {picked.status !== 'settled' && picked.receipt_key && (
+                <form method="POST" action="/api/admin/payments">
+                  <input type="hidden" name="public_id" value={picked.public_id} />
+                  <button class="btn primary" type="submit">Approve and create order</button>
+                </form>
+              )}
+            </div>
+          </aside>
+        )}
+      </div>
     )
   }
 </AdminLayout>
+<style>
+  .pay-hub { max-width: 880px; }
+  .grp { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: #66666E; font-weight: 600; margin: 24px 0 8px; }
+  .rail-row { display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 12px 16px; border-bottom: 1px solid #DDDDD8; }
+  .rail-row:last-child { border-bottom: 0; }
+  .mark { width: 40px; height: 40px; border-radius: 8px; border: 1px solid #DDDDD8; display: grid; place-items: center; font-size: 10px; font-weight: 700; flex: none; background: #F6F6F4; }
+  .tx { min-width: 0; } .tx b { display: block; } .tx span { display: block; font-size: 13px; color: #52525B; }
+  .st { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+  .st input { width: 20px; height: 20px; }
+  .ex, .pad { padding: 16px; }
+  .exfoot { display: flex; justify-content: flex-end; gap: 8px; padding: 16px; }
+  .review { display: grid; grid-template-columns: 1fr 400px; gap: 24px; align-items: start; }
+  .receipt-img { width: 100%; aspect-ratio: 3/4; object-fit: contain; background: #F4F6F5; border: 1px solid #DDDDD8; border-radius: 8px; }
+  .kvs { display: grid; grid-template-columns: 120px 1fr; gap: 8px; margin-top: 12px; }
+  .kvs dt { color: #66666E; }
+  .help { color: #66666E; font-size: 12px; margin-top: 8px; }
+  @media (max-width: 1024px) { .review { grid-template-columns: 1fr; } }
+</style>
