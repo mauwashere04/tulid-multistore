@@ -782,6 +782,7 @@
 
 @media (max-width: 1024px) {
   table.t { display: none; }
+  #supplier-preview table.t { display: table; width: 100%; }
   .cards { display: block; }
   .cards .mcard { display: flex; }
   .table-scroll { overflow-x: auto; }
@@ -837,7 +838,9 @@
   .head-links a { height: 44px; white-space: nowrap; }
   .filters { flex-wrap: wrap; }
   .search { max-width: none; flex-basis: 100%; height: 44px; }
-  .sel { height: 44px; flex: 1; }
+  .sel { flex: 1 1 100%; max-width: 100%; min-width: 0; height: 44px; }
+  .sel select { min-width: 0; width: 100%; }
+  a.link { min-height: 44px; display: inline-flex; align-items: center; }
   .btn { min-height: 44px; }
   .toast-x { min-width: 44px; min-height: 44px; }
   .nav-drawer .nav a { min-height: 44px; height: auto; }
