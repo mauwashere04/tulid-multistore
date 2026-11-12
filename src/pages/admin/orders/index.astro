@@ -305,15 +305,15 @@ const exportHref = queryHref('/admin/orders/export.csv', filterQuery);
   {listErrorText && <Toast kind="bad" message={listErrorText} />}
 
   <nav class="head-links" aria-label="Order lists">
-    <a href="/admin/orders" aria-selected={!onToFulfil && !onPending && !onFulfilled && !onRefunded}>All</a>
-    <a href="/admin/orders?status=paid&fulfillment=unfulfilled" aria-selected={onToFulfil}>
+    <a href="/admin/orders" aria-current={!onToFulfil && !onPending && !onFulfilled && !onRefunded ? 'page' : undefined}>All</a>
+    <a href="/admin/orders?status=paid&fulfillment=unfulfilled" aria-current={onToFulfil ? 'page' : undefined}>
       To fulfil <span class="c">{toFulfilCount}</span>
     </a>
-    <a href="/admin/orders?status=pending" aria-selected={onPending}>
+    <a href="/admin/orders?status=pending" aria-current={onPending ? 'page' : undefined}>
       Payment pending <span class="c">{pendingCount}</span>
     </a>
-    <a href="/admin/orders?fulfillment=fulfilled" aria-selected={onFulfilled}>Fulfilled</a>
-    <a href="/admin/orders?status=refunded" aria-selected={onRefunded}>Refunded</a>
+    <a href="/admin/orders?fulfillment=fulfilled" aria-current={onFulfilled ? 'page' : undefined}>Fulfilled</a>
+    <a href="/admin/orders?status=refunded" aria-current={onRefunded ? 'page' : undefined}>Refunded</a>
   </nav>
 
   <form class="card" method="get" action="/admin/orders" style="margin-bottom:16px">
@@ -501,7 +501,7 @@ const exportHref = queryHref('/admin/orders/export.csv', filterQuery);
   .ph h1 { font-size: 24px; line-height: 32px; font-weight: 600; }
   .ph .sub { color: #52525B; }
   .ph .actions { margin-left: auto; display: flex; gap: 8px; }
-  .search input { border: 0; background: transparent; flex: 1; min-width: 0; font: inherit; color: inherit; height: 32px; }
+  .search input { border: 0; background: transparent; flex: 1; min-width: 0; font: inherit; color: inherit; min-height: 44px; }
   .search input:focus { outline: none; }
   .sel select { border: 0; background: transparent; font: inherit; color: inherit; }
   @media (max-width: 767px) {

@@ -70,10 +70,10 @@ const arrow = (col: string) => (sort === col ? (dir === 'asc' ? ' ↑' : ' ↓')
     </div>
   </header>
   <nav class="head-links" aria-label="Product lists">
-    <a href="/admin/products" aria-selected={!filters.status && !filters.stock}>All <span class="c">{allCount}</span></a>
-    <a href="/admin/products?status=active" aria-selected={filters.status === 'active' && !filters.stock}>Active <span class="c">{activeCount}</span></a>
-    <a href="/admin/products?status=inactive" aria-selected={filters.status === 'inactive'}>Hidden <span class="c">{hiddenCount}</span></a>
-    <a href="/admin/products?stock=low" aria-selected={filters.stock === 'low'}>Low stock <span class="c">{lowCount}</span></a>
+    <a href="/admin/products" aria-current={!filters.status && !filters.stock ? 'page' : undefined}>All <span class="c">{allCount}</span></a>
+    <a href="/admin/products?status=active" aria-current={filters.status === 'active' && !filters.stock ? 'page' : undefined}>Active <span class="c">{activeCount}</span></a>
+    <a href="/admin/products?status=inactive" aria-current={filters.status === 'inactive' ? 'page' : undefined}>Hidden <span class="c">{hiddenCount}</span></a>
+    <a href="/admin/products?stock=low" aria-current={filters.stock === 'low' ? 'page' : undefined}>Low stock <span class="c">{lowCount}</span></a>
     <a href="/admin/categories">Categories</a>
   </nav>
   <form class="card" method="get" action="/admin/products">
