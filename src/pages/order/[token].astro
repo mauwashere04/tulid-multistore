@@ -48,20 +48,31 @@ const PAYMENT_LABELS: Record<string, string> = {
   lightning: 'Lightning',
   opennode: 'Bitcoin',
   demo: 'Demo (no charge)',
+  cod: 'Cash on delivery',
 };
 const paymentLabel = order?.payment_method ? PAYMENT_LABELS[order.payment_method] ?? null : null;
+const codPending = order?.payment_method === 'cod' && order.status === 'pending';
+const codInstructions = Astro.locals.settings?.codInstructions || 'Cash on delivery: pay the rider in cash.';
 // The catalog is at / until the home page is pointed elsewhere.
 const shopHref = catalogPath(Astro.locals.settings?.homePage);
 ---
 
-<Layout title={order ? 'Order confirmed' : 'Confirming your order'}>
+<Layout title={order ? (codPending ? 'Payment due' : 'Order confirmed') : 'Confirming your order'}>
   {
     order ? (
       <Fragment>
-        <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">Thank you! Your order is confirmed.</h1>
+        <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">
+          {codPending ? 'This order is not paid yet.' : 'Thank you! Your order is confirmed.'}
+        </h1>
+        {codPending && (
+          <p class="mb-4 rounded-md border border-line bg-surface px-4 py-3 text-sm">
+            {codInstructions}
+            {' '}Delivery fee {formatPrice(order.cod_fee_cents ?? 0, order.currency)}.
+          </p>
+        )}
         <p class="mb-6 text-sm text-muted">
           Order #{orderRef}
-          {order.email && <Fragment> · a receipt is on its way to {order.email}</Fragment>}
+          {order.email && !codPending && <Fragment> · a receipt is on its way to {order.email}</Fragment>}
         </p>
 
         <div class="overflow-hidden rounded-lg border border-line bg-surface">
@@ -117,7 +128,7 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
           </section>
         )}
         {paymentLabel && (
-          <p class="mt-1 text-sm text-muted">Paid with {paymentLabel}</p>
+          <p class="mt-1 text-sm text-muted">{codPending ? paymentLabel : `Paid with ${paymentLabel}`}</p>
         )}
         {/* Amounts only — the internal note is for the merchant, not the buyer. */}
         {order.refunded_cents > 0 && (

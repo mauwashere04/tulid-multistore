@@ -13,6 +13,7 @@ export function capturedEmails(): readonly EmailMessage[] {
 export function createLocalStubEmail(): EmailProvider {
   return {
     async send(msg: EmailMessage): Promise<void> {
+      console.log(msg.subject, msg.text);
       captured.push(msg);
     },
   };
