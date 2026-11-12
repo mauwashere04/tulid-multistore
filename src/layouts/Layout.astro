@@ -8,6 +8,8 @@ import { EMPTY_MENUS, visibleItems } from '../features/navigation/db';
 import { getEmailProvider } from '../features/email';
 import { buildShellModel } from '../features/storefront/shell';
 import { themeFor } from '../themes/resolve';
+import { themeImageKey } from '../features/theme/installs';
+import { buildThemeVars } from '../features/theme/vars';
 
 interface Props {
   title?: string;
@@ -30,9 +32,13 @@ const config = getConfig();
 const { features } = config;
 // Runtime override (set by the setup wizard) wins over the build-time default.
 const storeName = Astro.locals.settings?.storeName ?? config.storeName;
+// The store's live theme install (database): its colour/font/radius choices become inline CSS variables on top of the
+// theme's static stylesheet, and its logo (a theme/ image) wins over the older Settings logo.
+const install = Astro.locals.theme;
+const themeVarsCss = install ? buildThemeVars(theme.manifest, install.settings) : '';
 // Optional header logo. Falls back to the text store name whenever unset, so
 // the header can never end up empty.
-const logoImageKey = Astro.locals.settings?.logoImageKey ?? null;
+const logoImageKey = themeImageKey(install?.settings.logo) ?? Astro.locals.settings?.logoImageKey ?? null;
 // Loaded by middleware alongside settings (one batched D1 read), so navigation
 // costs no extra round trip on uncached routes like /cart and /checkout.
 // Unavailable targets (draft pages, inactive products, deleted rows) are dropped
@@ -118,7 +124,7 @@ const shell = buildShellModel({
     <meta name="twitter:description" content={desc} />
     {ogImage && <meta name="twitter:image" content={ogImage} />}
 
-    <ThemeHead cssHref={theme.cssHref} />
+    <ThemeHead cssHref={theme.cssHref} varsCss={themeVarsCss} />
 
     {/* Progressive image reveal, site-wide. The marker class is added in <head>,
         before any image markup is parsed, so incomplete images start on their

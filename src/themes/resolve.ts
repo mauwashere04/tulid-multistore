@@ -14,7 +14,10 @@ export function getTheme(id: string | null | undefined): ThemeEntry {
   return (id && Object.hasOwn(THEMES, id) ? THEMES[id] : THEMES[DEFAULT_THEME_ID]) as ThemeEntry;
 }
 
-/** The theme for this request: the store's registered theme id (tenants.json) until a store-specific install says otherwise. */
+/**
+ * The theme for this request: the store's live install (database) when it has one, else the store's default theme
+ * id from the tenant registry (tenants.json), else the default theme.
+ */
 export function themeFor(locals: App.Locals): ThemeEntry {
-  return getTheme(locals.tenant?.themeId);
+  return getTheme(locals.theme?.themeId ?? locals.tenant?.themeId);
 }

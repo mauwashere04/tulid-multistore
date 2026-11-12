@@ -17,3 +17,8 @@ INSERT INTO settings (key, value) VALUES ('time_zone', 'UTC')
   ON CONFLICT(key) DO UPDATE SET value = excluded.value;
 INSERT INTO settings (key, value) VALUES ('setup_complete', '1')
   ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+
+-- tulid M2: gamma is live on Essentials with NO sections, so its home page stays the catalog (the fallback path).
+INSERT INTO theme_installs (id, theme_id, theme_version, name, role, settings_json, sections_json)
+SELECT 'ti_gamma_live', 'essentials', '1.0.0', 'Essentials', 'live', '{}', '[]'
+WHERE NOT EXISTS (SELECT 1 FROM theme_installs WHERE role = 'live');

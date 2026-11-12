@@ -48,6 +48,9 @@ declare namespace App {
     /** Resolved header/footer navigation, batched with settings so uncached
      *  routes (/cart, /checkout, /account) pay no extra round trip. */
     menus?: import('./features/navigation/db').Menus;
+    /** The store's live theme install (theme_installs, role 'live'), read in the same batch as settings and menus.
+     *  Undefined when the store has no install row or the table is not migrated yet. Storefront documents only. */
+    theme?: import('./features/theme/installs').ThemeInstall;
     /** The tenant resolved from the Host header (src/features/tenant/registry.ts). Set for every request that
      *  reaches a page; unknown hosts are answered 404 before any handler runs. Read the tenant's database with
      *  tenantDb() from src/features/tenant/context.ts. */

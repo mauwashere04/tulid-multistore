@@ -23,3 +23,10 @@ INSERT INTO settings (key, value) VALUES ('time_zone', 'UTC')
   ON CONFLICT(key) DO UPDATE SET value = excluded.value;
 INSERT INTO settings (key, value) VALUES ('setup_complete', '1')
   ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+
+-- tulid M2: beta is live on the Essentials Fork (green palette, humanist and slab fonts), with a hero, a product grid
+-- and a text block on the home page.
+INSERT INTO theme_installs (id, theme_id, theme_version, name, role, settings_json, sections_json)
+SELECT 'ti_beta_live', 'essentials-fork', '1.0.0', 'Essentials Fork', 'live', '{}',
+  '[{"id":"s_hero","type":"hero","settings":{"heading":"Beta Store","subheading":"Bells, kettles and a few surprises.","button_label":"Browse the shop","button_href":"/products"}},{"id":"s_grid","type":"product-grid","settings":{"eyebrow":"New in","heading":"Fresh from the workshop","limit":6}},{"id":"s_text","type":"rich-text","settings":{"heading":"About Beta","body":"We make small things well."}}]'
+WHERE NOT EXISTS (SELECT 1 FROM theme_installs WHERE role = 'live');

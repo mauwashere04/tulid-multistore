@@ -19,3 +19,9 @@ INSERT INTO settings (key, value) VALUES ('time_zone', 'UTC')
   ON CONFLICT(key) DO UPDATE SET value = excluded.value;
 INSERT INTO settings (key, value) VALUES ('setup_complete', '1')
   ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+
+-- tulid M2: alpha is live on Essentials, with a hero and a product grid on the home page.
+INSERT INTO theme_installs (id, theme_id, theme_version, name, role, settings_json, sections_json)
+SELECT 'ti_alpha_live', 'essentials', '1.0.0', 'Essentials', 'live', '{}',
+  '[{"id":"s_hero","type":"hero","settings":{"heading":"Alpha Store","subheading":"Heavy things and bright lanterns.","button_label":"Shop now","button_href":"/products"}},{"id":"s_grid","type":"product-grid","settings":{"eyebrow":"Shop","heading":"Featured","limit":6}}]'
+WHERE NOT EXISTS (SELECT 1 FROM theme_installs WHERE role = 'live');

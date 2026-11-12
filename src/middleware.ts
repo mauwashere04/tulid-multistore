@@ -29,6 +29,7 @@ import { ensureDevInstrumentation, resolveHost } from './features/tenant/registr
 import { runWithTenant, tenantDb } from './features/tenant/context';
 import { PLATFORM_COOKIE, resolveOperator } from './features/platform/platformAuth';
 import { PLATFORM_HOST_DEV_PATHS } from './dev-routes/paths';
+import { THEME_LIVE_SQL, toThemeInstall, type ThemeInstallRow } from './features/theme/installs';
 
 /**
  * Admin auth gate. Protects BOTH the admin UI (`/admin/*`) and the admin API
@@ -62,39 +63,61 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
     !path.startsWith('/_') &&
     !path.startsWith('/partials/');
   if (isDocument) {
-    // Storefront documents also need the header/footer menus. Both reads go in
-    // ONE batch so /cart, /checkout, /account, /order, and /pay — which are never
-    // edge-cached — don't pay a second D1 round trip.
+    // Storefront documents also need the header/footer menus and (tulid M2) the store's live theme install. All
+    // three reads go in ONE batch so /cart, /checkout, /account, /order, and /pay — which are never
+    // edge-cached — don't pay a second D1 round trip. The theme install adds a statement to the batch, not a trip.
     const wantsMenus = !path.startsWith('/admin');
     // Settings and menus come from the request's tenant database (picked by Host in onRequest below).
     const settingsDb = tenantDb();
+    const tenantSlug = context.locals.tenant?.slug ?? '';
+    const applySettingsAndMenus = (
+      settings: { results?: unknown[] },
+      menus: { results?: unknown[] },
+    ) => {
+      context.locals.settings = parseStoreSettings(
+        (settings.results ?? []) as Array<{ key: string; value: string }>,
+      );
+      context.locals.menus = groupMenus(
+        (menus.results ?? []) as unknown as MenuItemRow[],
+        context.locals.settings.homePage,
+      );
+    };
     try {
       if (wantsMenus) {
-        const [settings, menus] = await settingsDb.batch<Record<string, string>>([
+        const [settings, menus, themeLive] = await settingsDb.batch<Record<string, string>>([
           settingsDb.prepare(STORE_SETTINGS_SQL),
           settingsDb.prepare(MENU_ITEMS_SQL),
+          settingsDb.prepare(THEME_LIVE_SQL),
         ]);
-        context.locals.settings = parseStoreSettings(
-          (settings.results ?? []) as Array<{ key: string; value: string }>,
-        );
-        context.locals.menus = groupMenus(
-          (menus.results ?? []) as unknown as MenuItemRow[],
-          context.locals.settings.homePage,
-        );
+        applySettingsAndMenus(settings, menus);
+        // Parsed once per change and kept per isolate, keyed by tenant + install id + updated_at.
+        context.locals.theme =
+          toThemeInstall(themeLive.results?.[0] as unknown as ThemeInstallRow | undefined, tenantSlug) ?? undefined;
       } else {
         context.locals.settings = await getStoreSettings(settingsDb);
       }
     } catch {
-      // A batch is all-or-nothing, so a missing `menu_items` table (pre-migration)
-      // would take settings down with it — and losing settings silently
-      // disables the first-run setup funnel below. Retry settings alone.
+      // A batch is all-or-nothing, so a missing table (a tenant database that has not run the newest migration)
+      // would take settings down with it — and losing settings silently disables the first-run setup funnel
+      // below. First retry settings + menus WITHOUT the theme read, so a store that has not been migrated to
+      // theme_installs yet keeps its menus (it simply renders its default theme). Then settings alone.
       // Empty menus render a bare header and a copyright-only footer: degraded
       // but navigable. Losing settings is not.
       try {
-        context.locals.settings = await getStoreSettings(settingsDb);
-        context.locals.menus = EMPTY_MENUS;
+        if (!wantsMenus) throw new Error('no menus wanted');
+        const [settings, menus] = await settingsDb.batch<Record<string, string>>([
+          settingsDb.prepare(STORE_SETTINGS_SQL),
+          settingsDb.prepare(MENU_ITEMS_SQL),
+        ]);
+        applySettingsAndMenus(settings, menus);
+        context.locals.theme = undefined;
       } catch {
-        // Settings table missing too → fall back to build-time defaults.
+        try {
+          context.locals.settings = await getStoreSettings(settingsDb);
+          context.locals.menus = EMPTY_MENUS;
+        } catch {
+          // Settings table missing too → fall back to build-time defaults.
+        }
       }
     }
   }
