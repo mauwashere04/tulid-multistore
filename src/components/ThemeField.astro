@@ -47,7 +47,10 @@ const collectionOptions = [{ value: '', label: 'All products' }, ...categories.m
     <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">
       <span>{field.label}</span>
       {field.type === 'color' && (
-        <input type="color" name={name} value={text || '#000000'} class="h-10 w-20 cursor-pointer rounded-md border border-[#8E918A] p-1" />
+        <span class="flex items-center gap-2 normal-case tracking-normal">
+          <input type="color" value={text || '#000000'} data-css-var={field.cssVar} class="h-11 w-11 cursor-pointer rounded-md border border-[#8E918A] p-1" />
+          <input type="text" name={name} data-hex value={text || '#000000'} data-css-var={field.cssVar} maxlength="7" spellcheck="false" class={`${control} font-mono`} />
+        </span>
       )}
       {field.type === 'font' && (
         <select name={name} class={control}>

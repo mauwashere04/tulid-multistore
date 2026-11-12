@@ -108,15 +108,15 @@ const radiusNow = editing && manifest && radiusField ? Number(displayValue(radiu
                   {install.role === 'draft' && (
                     <>
                       <a href={`/admin/theme?install=${install.id}`} class="btn sm">Customize</a>
-                      <a href={previewHref(install.id)} target="_blank" rel="noopener" class="text-accent hover:underline">Preview</a>
+                      <a href={previewHref(install.id)} target="_blank" rel="noopener" class="row-action">Preview</a>
                       <form method="POST" action="/api/admin/theme">
                         <input type="hidden" name="_action" value="delete_draft" />
                         <input type="hidden" name="install" value={install.id} />
-                        <button type="submit" data-ask="Delete this draft?" data-ask-tone="danger" class="text-red-600 hover:underline">Delete</button>
+                        <button type="submit" data-ask="Delete this draft?" data-ask-tone="danger" class="row-action danger">Delete</button>
                       </form>
                     </>
                   )}
-                  {install.role === 'live' && <a href="/" target="_blank" rel="noopener" class="text-accent hover:underline">View store</a>}
+                  {install.role === 'live' && <a href="/" target="_blank" rel="noopener" class="row-action">View store</a>}
                 </div>
               </td>
             </tr>
@@ -172,13 +172,20 @@ const radiusNow = editing && manifest && radiusField ? Number(displayValue(radiu
               const value = String(displayValue(field, editing.settings[field.id], manifest) ?? '');
               const paperField = manifest.settings_schema.find((item) => item.id === 'color_paper');
               const paper = paperField ? String(displayValue(paperField, editing.settings.color_paper, manifest) ?? '#ffffff') : '#ffffff';
-              const note = field.id === 'color_brand' || field.id === 'color_brand_hover'
+              const mode = field.id === 'color_brand' || field.id === 'color_brand_hover'
+                ? 'button'
+                : field.id === 'color_paper'
+                  ? 'paper'
+                  : field.id === 'color_accent' || field.id === 'color_ink'
+                    ? 'page'
+                    : 'swatch';
+              const note = mode === 'button'
                 ? contrastNote('#ffffff', value, 'Button text')
-                : field.id === 'color_accent' || field.id === 'color_ink'
+                : mode === 'page'
                   ? contrastNote(value, /^#[0-9a-fA-F]{6}$/.test(paper) ? paper : '#ffffff', 'On page')
                   : null;
               return (
-                <div>
+                <div data-contrast={mode} data-css-var={field.cssVar}>
                   <ThemeField field={field} name={settingName(field.id)} value={displayValue(field, editing.settings[field.id], manifest)} manifest={manifest} categories={categories} imageBase={imageBase} />
                   {note && <p class:list={['contrast', note.pass ? 'ok' : 'bad']}>{note.text}</p>}
                 </div>
@@ -313,6 +320,79 @@ const radiusNow = editing && manifest && radiusField ? Number(displayValue(radiu
     // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
     // Drag-and-drop ordering. The order that is saved is the DOM order of the hidden `order` inputs inside each
     // section, so moving the element is all that is needed. Up/Down buttons work without JavaScript.
+    function contrastRatio(a, b) {
+      if (!/^#[0-9a-fA-F]{6}$/.test(a) || !/^#[0-9a-fA-F]{6}$/.test(b)) return null;
+      const lum = (hex) => {
+        const n = parseInt(hex.slice(1), 16);
+        const channel = (shift) => {
+          const s = ((n >> shift) & 255) / 255;
+          return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        };
+        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
+      };
+      const hi = Math.max(lum(a), lum(b));
+      const lo = Math.min(lum(a), lum(b));
+      return (hi + 0.05) / (lo + 0.05);
+    }
+    function paperColor() {
+      const input = document.querySelector('[data-contrast="paper"] [data-hex]');
+      const value = input instanceof HTMLInputElement ? input.value.trim() : '#ffffff';
+      return /^#[0-9a-fA-F]{6}$/.test(value) ? value : '#ffffff';
+    }
+    function paintContrast(block) {
+      const note = block.querySelector('.contrast');
+      if (!(note instanceof HTMLElement)) return;
+      const hex = block.querySelector('[data-hex]');
+      const value = hex instanceof HTMLInputElement ? hex.value.trim() : '';
+      const mode = block.getAttribute('data-contrast');
+      const button = mode === 'button';
+      const ratio = contrastRatio(button ? '#ffffff' : value, button ? value : paperColor());
+      if (ratio == null) return;
+      const pass = ratio >= 4.5;
+      const label = button ? 'Button text' : 'On page';
+      note.textContent = `${pass ? '✓ ' : ''}${label} ${ratio.toFixed(1)}:1 · ${pass ? 'passes' : 'fails'} AA`;
+      note.classList.toggle('ok', pass);
+      note.classList.toggle('bad', !pass);
+    }
+    const previewVars = {};
+    function pushPreview(name, value) {
+      const frame = document.querySelector('[data-frame] iframe');
+      if (!(frame instanceof HTMLIFrameElement) || !frame.contentDocument?.head) return;
+      let style = frame.contentDocument.getElementById('editor-live-vars');
+      if (!style) {
+        style = frame.contentDocument.createElement('style');
+        style.id = 'editor-live-vars';
+        frame.contentDocument.head.appendChild(style);
+      }
+      previewVars[name] = value;
+      style.textContent = `:root{${Object.entries(previewVars).map(([key, item]) => `${key}:${item}`).join(';')}}`;
+    }
+    document.querySelectorAll('[data-contrast]').forEach((block) => {
+      block.addEventListener('input', (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLInputElement) || !(block instanceof HTMLElement)) return;
+        const hex = block.querySelector('[data-hex]');
+        const picker = block.querySelector('input[type="color"]');
+        if (target.type === 'color' && hex instanceof HTMLInputElement) hex.value = target.value;
+        if (target.hasAttribute('data-hex') && picker instanceof HTMLInputElement && /^#[0-9a-fA-F]{6}$/.test(target.value.trim())) {
+          picker.value = target.value.trim();
+        }
+        paintContrast(block);
+        if (block.getAttribute('data-contrast') === 'paper') {
+          document.querySelectorAll('[data-contrast="page"]').forEach((other) => {
+            if (other instanceof HTMLElement) paintContrast(other);
+          });
+        }
+        const cssVar = target.getAttribute('data-css-var') || block.getAttribute('data-css-var');
+        const current = hex instanceof HTMLInputElement ? hex.value.trim() : target.value;
+        if (cssVar && /^#[0-9a-fA-F]{6}$/.test(current)) pushPreview(cssVar, current);
+      });
+    });
+    document.querySelectorAll('input[name="s_radius"]').forEach((input) => {
+      input.addEventListener('change', () => {
+        if (input instanceof HTMLInputElement) pushPreview('--radius-md', `${input.value}px`);
+      });
+    });
     document.querySelectorAll('[data-editor-tab]').forEach((button) => {
       button.addEventListener('click', () => {
         const name = button.getAttribute('data-editor-tab');
@@ -385,4 +465,6 @@ const radiusNow = editing && manifest && radiusField ? Number(displayValue(radiu
   .pair .aa { font-size: 22px; line-height: 28px; }
   .pair small { color: #66666E; font-size: 12px; }
   .radius-card i { width: 28px; height: 16px; border: 2px solid #52525B; border-bottom: 0; border-right: 0; display: block; }
+  .row-action { min-height: 44px; display: inline-flex; align-items: center; color: #0F766E; }
+  .row-action.danger { color: #B42318; }
 </style>
