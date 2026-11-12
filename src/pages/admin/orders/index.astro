@@ -288,9 +288,9 @@ const exportHref = queryHref('/admin/orders/export.csv', filterQuery);
       <details class="menu">
         <summary class="btn">Export</summary>
         <div class="menu-pop">
-          <a href={exportHref}>Orders CSV</a>
-          <a href="/admin/orders/supplier.csv">Supplier file (CSV)</a>
-          <a href="/admin/orders/supplier.xlsx">Supplier file (XLSX)</a>
+          <a href={exportHref} aria-label="Orders CSV">Orders CSV</a>
+          <a href="/admin/orders/supplier.csv" aria-label="Supplier file (CSV)">Supplier file (CSV)</a>
+          <a href="/admin/orders/supplier.xlsx" aria-label="Supplier file (XLSX)">Supplier file (XLSX)</a>
         </div>
       </details>
       {toFulfilCount > 0 && (
@@ -388,13 +388,15 @@ const exportHref = queryHref('/admin/orders/export.csv', filterQuery);
                 return (
                   <tr>
                     <td class="chk">
-                      <input
-                        class="cb order-check"
-                        type="checkbox"
-                        value={order.public_id ?? ''}
-                        data-can-fulfil={order.status === 'paid' && order.fulfillment_status !== 'fulfilled' ? '1' : '0'}
-                        aria-label={`Select order ${ref}`}
-                      />
+                      <label class="check-hit">
+                        <input
+                          class="cb order-check"
+                          type="checkbox"
+                          value={order.public_id ?? ''}
+                          data-can-fulfil={order.status === 'paid' && order.fulfillment_status !== 'fulfilled' ? '1' : '0'}
+                          aria-label={`Select order ${ref}`}
+                        />
+                      </label>
                     </td>
                     <td><a class="mono" href={`/admin/orders/${order.public_id}`}>#{ref}</a></td>
                     <td class="muted">{relativeWhen(order.created_at)}</td>
@@ -416,18 +418,22 @@ const exportHref = queryHref('/admin/orders/export.csv', filterQuery);
               const ref = orderReference(order.public_id, order.id, onCfg);
               const items = itemCounts.get(order.id) ?? 0;
               return (
-                <a class="mcard" href={`/admin/orders/${order.public_id}`}>
-                  <input class="cb order-check" type="checkbox" value={order.public_id ?? ''} aria-label={`Select order ${ref}`} onclick="event.preventDefault(); event.stopPropagation(); this.checked = !this.checked; this.dispatchEvent(new Event('change', { bubbles: true }))" />
-                  <div style="flex:1;min-width:0">
-                    <div class="l1"><span class="mono">#{ref}</span><span class="muted">{relativeWhen(order.created_at)}</span></div>
-                    <div class="l2">{customerName(order.ship_address, order.email)} · {items} {items === 1 ? 'item' : 'items'} · {methodShort(order.payment_method)}</div>
-                    <div class="l3">
-                      <span class:list={['chip', pay.cls]}>{pay.text}</span>
-                      <span class:list={['chip', fulfil.cls]}>{fulfil.text}</span>
+                <div class="mcard">
+                  <label class="check-hit">
+                    <input class="cb order-check" type="checkbox" value={order.public_id ?? ''} aria-label={`Select order ${ref}`} />
+                  </label>
+                  <a href={`/admin/orders/${order.public_id}`} style="flex:1;min-width:0;display:flex;align-items:flex-start;gap:12px">
+                    <div style="flex:1;min-width:0">
+                      <div class="l1"><span class="mono">#{ref}</span><span class="muted">{relativeWhen(order.created_at)}</span></div>
+                      <div class="l2">{customerName(order.ship_address, order.email)} · {items} {items === 1 ? 'item' : 'items'} · {methodShort(order.payment_method)}</div>
+                      <div class="l3">
+                        <span class:list={['chip', pay.cls]}>{pay.text}</span>
+                        <span class:list={['chip', fulfil.cls]}>{fulfil.text}</span>
+                      </div>
                     </div>
-                  </div>
-                  <span class="amt num">{formatPrice(order.amount_total_cents, order.currency)}</span>
-                </a>
+                    <span class="amt num">{formatPrice(order.amount_total_cents, order.currency)}</span>
+                  </a>
+                </div>
               );
             })}
           </div>

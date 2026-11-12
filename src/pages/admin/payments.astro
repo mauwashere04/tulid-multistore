@@ -222,7 +222,9 @@ const on = (rail: string) => settings.paymentTestMode && settings.enabledPayment
   .mark { width: 40px; height: 40px; border-radius: 8px; border: 1px solid #DDDDD8; display: grid; place-items: center; font-size: 10px; font-weight: 700; flex: none; background: #F6F6F4; }
   .tx { min-width: 0; } .tx b { display: block; } .tx span { display: block; font-size: 13px; color: #52525B; }
   .st { margin-left: auto; display: flex; align-items: center; gap: 12px; }
-  .st input { width: 20px; height: 20px; }
+  .rail-row { cursor: pointer; }
+  .st input { width: 44px; height: 44px; }
+  .field input.input { min-height: 44px; }
   .ex, .pad { padding: 16px; }
   .exfoot { display: flex; justify-content: flex-end; gap: 8px; padding: 16px; }
   .review { display: grid; grid-template-columns: 1fr 400px; gap: 24px; align-items: start; }

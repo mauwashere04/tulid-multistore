@@ -764,11 +764,13 @@
     box-shadow: var(--shadow-pop);
     padding: 6px;
   }
+  .check-hit { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; }
+  .check-hit input { width: 44px; height: 44px; margin: 0; }
   .menu-pop a, .menu-pop button {
     display: flex;
     align-items: center;
     width: 100%;
-    min-height: 36px;
+    min-height: 44px;
     padding: 0 10px;
     border: 0;
     background: transparent;
