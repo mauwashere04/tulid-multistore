@@ -35,6 +35,40 @@ if (tenants.length === 0) {
   process.exit(1);
 }
 
+// Three categories per seeded store. Re-runs insert nothing that is already there.
+const CATEGORIES = {
+  alpha: [
+    ['Lanterns', 'lanterns', ['alpha-lantern']],
+    ['Hardware', 'hardware', ['alpha-anvil']],
+    ['Workshop', 'workshop', ['alpha-lantern', 'alpha-anvil']],
+  ],
+  beta: [
+    ['Bells', 'bells', ['beta-bell']],
+    ['Kitchen', 'kitchen', ['beta-kettle']],
+    ['Navigation', 'navigation', ['beta-compass']],
+  ],
+  gamma: [
+    ['Gizmos', 'gizmos', ['gamma-gizmo']],
+    ['Parts', 'parts', ['gamma-sprocket']],
+    ['Featured', 'featured', ['gamma-gizmo', 'gamma-sprocket']],
+  ],
+};
+
+function categoryStatements(rows) {
+  const sql = [];
+  for (const [name, slug, products] of rows) {
+    sql.push(
+      `INSERT INTO categories (name, slug) SELECT '${name}', '${slug}' WHERE NOT EXISTS (SELECT 1 FROM categories WHERE slug = '${slug}')`,
+    );
+    for (const product of products) {
+      sql.push(
+        `INSERT INTO product_categories (product_id, category_id) SELECT p.id, c.id FROM products p JOIN categories c ON c.slug = '${slug}' WHERE p.slug = '${product}' AND NOT EXISTS (SELECT 1 FROM product_categories pc WHERE pc.product_id = p.id AND pc.category_id = c.id)`,
+      );
+    }
+  }
+  return sql;
+}
+
 for (const t of tenants) {
   run('d1', 'migrations', 'apply', t.dbBinding, '--local');
   console.log(`${t.dbBinding} (${t.slug}): migrations applied`);
@@ -42,5 +76,11 @@ for (const t of tenants) {
   if (!migrateOnly && existsSync(join(root, seed))) {
     run('d1', 'execute', t.dbBinding, '--local', `--file=./${seed}`);
     console.log(`${t.dbBinding} (${t.slug}): ${seed} loaded`);
+  }
+  if (!migrateOnly && CATEGORIES[t.slug]) {
+    for (const sql of categoryStatements(CATEGORIES[t.slug])) {
+      run('d1', 'execute', t.dbBinding, '--local', '--command', sql);
+    }
+    console.log(`${t.dbBinding} (${t.slug}): categories seeded`);
   }
 }

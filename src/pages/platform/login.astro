@@ -24,7 +24,7 @@ if (Astro.request.method === 'POST' && !notConfigured) {
   } else {
     if (isPlatformAdmin(email) && !(await recentPlatformLink(email))) {
       const link = await issuePlatformLink(email);
-      const origin = getRegistry().platform?.canonicalOrigin ?? Astro.url.origin;
+      const origin = Astro.url?.origin || getRegistry().platform?.canonicalOrigin;
       const url = `${origin}/platform/verify?token=${encodeURIComponent(link.token)}`;
       if (devCapture()) {
         captureLink({ slug: '_platform', email, kind: 'login', url });

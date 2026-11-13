@@ -62,6 +62,8 @@ export interface ProductDetailOptions {
   /** Absolute origin for SEO URLs. */
   origin: string;
   pathname: string;
+  /** True when `/` renders theme sections instead of the catalog. */
+  homeHasSections?: boolean;
 }
 
 function heroImage(
@@ -225,7 +227,7 @@ export async function loadProductDetail(
           sizes: RELATED_CARD_SIZES,
         }),
       ),
-      backHref: catalogPath(options.settings?.homePage),
+      backHref: catalogPath(options.settings?.homePage, options.homeHasSections),
       error: options.searchParams.get('error'),
     },
     purchase: {

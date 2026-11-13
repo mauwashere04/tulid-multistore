@@ -17,6 +17,7 @@ const loaded = await loadProductDetail(tenantDb(), {
   currency: getConfig().currency,
   origin: publicOrigin(Astro.url.origin, canonicalOrigin()),
   pathname: Astro.url.pathname,
+  homeHasSections: (Astro.locals.theme?.sections.length ?? 0) > 0,
 });
 
 // Status, metadata, JSON-LD, and cache tagging stay with the route: none of

@@ -31,7 +31,9 @@ let warnedNoPurge = false;
  */
 function purgeUnavailable(purger: CachePurger | undefined): boolean {
   if (typeof (purger as { purge?: unknown } | undefined)?.purge === 'function') return false;
-  if (!warnedNoPurge) {
+  // Dev and local workerd have no shared cache. Stay quiet there. A production
+  // runtime that is missing cache.purge still warns once.
+  if (!warnedNoPurge && !import.meta.env.DEV) {
     warnedNoPurge = true;
     console.warn('cache.purge is not available in this runtime (local workerd); skipping cache purges.');
   }

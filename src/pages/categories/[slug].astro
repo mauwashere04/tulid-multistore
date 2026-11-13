@@ -71,8 +71,10 @@ const hrefFor = (p: number) =>
     dir: dir === 'desc' ? undefined : dir,
     page: p > 1 ? p : undefined,
   });
-// The catalog is at / until the home page is pointed elsewhere.
-const shopHref = catalogPath(Astro.locals.settings?.homePage);
+const shopHref = catalogPath(
+  Astro.locals.settings?.homePage,
+  (Astro.locals.theme?.sections.length ?? 0) > 0,
+);
 ---
 
 <Layout title={category.name}>

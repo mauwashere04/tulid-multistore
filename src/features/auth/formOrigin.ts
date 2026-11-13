@@ -29,7 +29,14 @@ function isCapabilityPayPath(pathname: string): boolean {
 export function isForbiddenFormOrigin(request: Request, url: URL): boolean {
   if (SAFE_METHODS.has(request.method)) return false;
 
-  const originMatches = request.headers.get('origin') === url.origin;
+  const origin = request.headers.get('origin');
+  // A same-document form can send Origin: null when a strict referrer policy strips it.
+  // Accept that only when the browser also says the request is same-origin. A real
+  // cross-site POST (any other Sec-Fetch-Site, or a foreign Origin) stays forbidden.
+  const originMissing = origin === null || origin === 'null';
+  if (originMissing && request.headers.get('sec-fetch-site') === 'same-origin') return false;
+
+  const originMatches = origin === url.origin;
   if (!request.headers.has('content-type')) return !originMatches;
   if (!hasFormContentType(request.headers.get('content-type'))) return false;
   if (originMatches) return false;
