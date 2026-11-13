@@ -1,0 +1,59 @@
+---
+import Icon from './Icon.astro';
+
+interface Crumb {
+  label: string;
+  href?: string;
+}
+
+interface Props {
+  crumbs: Crumb[];
+  initials: string;
+  email: string;
+  role: string;
+}
+
+const { crumbs, initials, email, role } = Astro.props;
+---
+
+<header class="top">
+  <nav class="crumbs" aria-label="Breadcrumb">
+    {
+      crumbs.map((crumb, index) => (
+        <>
+          {index > 0 && <span aria-hidden="true">/</span>}
+          {crumb.href && index < crumbs.length - 1 ? (
+            <a href={crumb.href}>{crumb.label}</a>
+          ) : (
+            <b>{crumb.label}</b>
+          )}
+        </>
+      ))
+    }
+  </nav>
+  <form class="cmd" action="/admin/orders" method="get" role="search">
+    <Icon name="search" size={16} />
+    <label class="sr-only" for="admin-search">Search orders, products, settings</label>
+    <input
+      id="admin-search"
+      name="q"
+      type="search"
+      placeholder="Search orders, products, settings…"
+      autocomplete="off"
+    />
+    <kbd>Ctrl K</kbd>
+  </form>
+  <a class="icon-btn" href="/admin/settings" aria-label="Help">
+    <Icon name="help" />
+  </a>
+  <div class="avatar-wrap" data-avatar>
+    <button type="button" class="avatar" aria-haspopup="menu" aria-expanded="false" aria-label={`Account menu for ${email}`}>
+      {initials}
+    </button>
+    <div class="avatar-menu" role="menu" hidden>
+      <p class="avatar-email">{email}</p>
+      <p class="faint">{role}</p>
+      <a role="menuitem" href="/admin/logout">Log out</a>
+    </div>
+  </div>
+</header>

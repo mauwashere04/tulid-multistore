@@ -1,0 +1,583 @@
+---
+import { tenantDb } from '../../../features/tenant/context';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { formatPrice, formatDate, getConfig } from '../../../config';
+import {
+  countOrders,
+  listOrders,
+  getOrder,
+  getOrderByPublicId,
+  findOrderPublicIdByReference,
+  listUnresolvedInventoryExceptions,
+} from '../../../features/orders/db';
+import { orderByClause } from '../../../features/orders/sort';
+import { orderReference } from '../../../features/orders/number';
+import { paginate, queryHref } from '../../../pagination';
+import Pagination from '../../../components/Pagination.astro';
+import { adminErrorMessage } from '../../../components/admin/notices';
+import EmptyState from '../../../components/admin/EmptyState.astro';
+import Toast from '../../../components/admin/Toast.astro';
+import {
+  parseOrderFilters,
+  orderFilterClause,
+  orderFilterParams,
+  hasOrderFilters,
+  ORDER_STATUS_OPTIONS,
+  ORDER_METHOD_OPTIONS,
+} from '../../../features/orders/filter';
+import { listUnmatchedRefundEvents } from '../../../features/refunds/db';
+import {
+  parseOrderOrLegacyPublicId,
+  parsePublicId,
+  truncatePublicId,
+  PUBLIC_ID_TOKEN_LENGTH,
+} from '../../../features/ids/publicId';
+
+// Order lookup: a bare 10-char token, a full ord_<token> (or preserved legacy
+// public ID), or a legacy calculated number via order_reference_aliases. The
+// forms are checked in that order, and a hit redirects straight to the order.
+const rawQuery = Astro.url.searchParams.get('q');
+let lookupError: string | null = null;
+if (rawQuery !== null) {
+  const query = rawQuery.trim().replace(/^#/, '');
+  if (query !== '') {
+    const bareToken = parsePublicId(
+      `ord_${query.toLowerCase()}`,
+      'order',
+    );
+    const candidates = [
+      parseOrderOrLegacyPublicId(query, 'order'),
+      query.length === PUBLIC_ID_TOKEN_LENGTH ? bareToken : null,
+      await findOrderPublicIdByReference(tenantDb(), query),
+    ].filter((c): c is string => c !== null);
+    for (const candidate of candidates) {
+      const found = await getOrderByPublicId(tenantDb(), candidate);
+      if (found) return Astro.redirect(`/admin/orders/${found.public_id}`, 302);
+    }
+    lookupError = `No order matches “${query}”.`;
+  }
+}
+
+const sort = Astro.url.searchParams.get('sort');
+const dir = Astro.url.searchParams.get('dir');
+const filters = parseOrderFilters(Astro.url.searchParams);
+// One clause, both queries — otherwise the pager counts rows the table filtered out.
+const filterClause = orderFilterClause(filters);
+const filtered = hasOrderFilters(filters);
+const filterQuery = orderFilterParams(filters);
+
+const PAGE_SIZE = 50;
+const matchCount = await countOrders(tenantDb(), filterClause);
+const { page, offset, totalPages } = paginate(Astro.url.searchParams, matchCount, PAGE_SIZE);
+const orders = await listOrders(
+  tenantDb(),
+  PAGE_SIZE,
+  orderByClause(sort, dir),
+  offset,
+  filterClause,
+);
+// Sort and pagination links carry the active filters, so paging or re-sorting a
+// filtered list doesn't silently drop back to everything.
+const hrefFor = (p: number) =>
+  queryHref('/admin/orders', { ...filterQuery, sort, dir, page: p > 1 ? p : undefined });
+const onCfg = getConfig().orderNumber;
+const timeZone = Astro.locals.settings?.timeZone ?? getConfig().timeZone;
+
+// Column header → sort by it, toggling direction (default desc on a new column).
+const sortHref = (col: string) =>
+  queryHref('/admin/orders', {
+    ...filterQuery,
+    sort: col,
+    dir: sort === col && dir === 'desc' ? 'asc' : 'desc',
+  });
+const arrow = (col: string) => (sort === col ? (dir === 'asc' ? ' ↑' : ' ↓') : '');
+const dateHref = (date: string | undefined) =>
+  queryHref('/admin/orders', { ...filterQuery, date, from: undefined, to: undefined, page: undefined });
+
+// Refunds a provider reported that no order claims — real money that moved, so
+// they surface here rather than sitting silently in a table.
+const unmatched = await listUnmatchedRefundEvents(tenantDb());
+const inventoryExceptions = await listUnresolvedInventoryExceptions(tenantDb());
+// The conflicting order for each matched event, so the warning can link and
+// label it by public ID + reference (never the row id). Bounded by the queue.
+const conflictOrders = new Map(
+  await Promise.all(
+    unmatched
+      .filter((e) => e.order_id != null)
+      .map(async (e) => [e.order_id!, await getOrder(tenantDb(), e.order_id!)] as const),
+  ),
+);
+const listError = Astro.url.searchParams.get('error');
+const listErrorText = adminErrorMessage(listError);
+const db = tenantDb();
+const toFulfilCount = await countOrders(
+  db,
+  orderFilterClause({ status: 'paid', fulfillment: 'unfulfilled', method: null, review: false, date: null, from: null, to: null }),
+);
+const pendingCount = await countOrders(
+  db,
+  orderFilterClause({ status: 'pending', fulfillment: null, method: null, review: false, date: null, from: null, to: null }),
+);
+const itemCountRows = orders.length
+  ? await db
+      .prepare(
+        `SELECT order_id, COALESCE(SUM(quantity), 0) AS n FROM order_items WHERE order_id IN (${orders.map(() => '?').join(',')}) GROUP BY order_id`,
+      )
+      .bind(...orders.map((order) => order.id))
+      .all<{ order_id: number; n: number }>()
+  : { results: [] as { order_id: number; n: number }[] };
+const itemCounts = new Map((itemCountRows.results ?? []).map((row) => [row.order_id, row.n]));
+
+const METHOD_SHORT: Record<string, string> = {
+  stripe: 'Card',
+  lightning: 'Lightning',
+  opennode: 'Bitcoin',
+  paypal: 'PayPal',
+  gcash: 'GCash',
+  bank: 'Bank transfer',
+  paymongo: 'PayMongo',
+  xendit: 'Xendit',
+  cod: 'COD',
+  demo: 'Demo',
+};
+function methodShort(method: string | null): string {
+  if (!method) return 'Card';
+  return METHOD_SHORT[method] ?? method;
+}
+function customerName(address: string | null, email: string | null): string {
+  if (address) {
+    try {
+      const parsed = JSON.parse(address) as { name?: string };
+      if (parsed.name) return parsed.name;
+    } catch {
+      /* keep the email */
+    }
+  }
+  return email ?? '—';
+}
+function relativeWhen(iso: string): string {
+  const date = new Date(iso.includes('T') ? iso : `${iso.replace(' ', 'T')}Z`);
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const day = fmt.format(date);
+  const today = fmt.format(new Date());
+  const yesterday = fmt.format(new Date(Date.now() - 86_400_000));
+  if (day === today) return 'Today';
+  if (day === yesterday) return 'Yesterday';
+  return formatDate(iso, undefined, timeZone);
+}
+function payChip(status: string, refunded: number, total: number): { cls: string; text: string } {
+  if (refunded > 0) return { cls: 'neutral', text: refunded >= total ? 'Refunded' : 'Partly refunded' };
+  if (status === 'paid') return { cls: 'ok', text: 'Paid' };
+  if (status === 'pending') return { cls: 'info', text: 'Pending' };
+  if (status === 'failed' || status === 'expired') return { cls: 'bad', text: status === 'failed' ? 'Failed' : 'Expired' };
+  return { cls: 'neutral', text: status };
+}
+function fulfilChip(status: string, fulfillment: string): { cls: string; text: string } {
+  if (fulfillment === 'fulfilled') return { cls: 'ok', text: 'Fulfilled' };
+  if (status !== 'paid') return { cls: 'neutral', text: 'Not started' };
+  return { cls: 'warn', text: 'Unfulfilled' };
+}
+const onToFulfil = filters.status === 'paid' && filters.fulfillment === 'unfulfilled' && !filters.method && !filters.review;
+const onPending = filters.status === 'pending' && !filters.fulfillment && !filters.method && !filters.review;
+const onFulfilled = filters.fulfillment === 'fulfilled' && !filters.status && !filters.method && !filters.review;
+const onRefunded = filters.status === 'refunded' && !filters.fulfillment && !filters.method && !filters.review;
+const exportHref = queryHref('/admin/orders/export.csv', filterQuery);
+---
+
+<AdminLayout title="Orders" active="orders">
+  {
+    inventoryExceptions.length > 0 && (
+      <section id="inventory-exceptions" class="mb-8 rounded-lg border border-red-300 bg-red-50 px-5 py-4">
+        <h2 class="text-sm font-medium text-red-900">{inventoryExceptions.length} inventory exception{inventoryExceptions.length === 1 ? '' : 's'} need attention</h2>
+        <p class="mt-1 text-xs text-red-800">These paid orders arrived after their stock holds ended. Open each order to reconcile the oversold quantity.</p>
+        <ul class="mt-3 space-y-2 text-sm text-red-900">
+          {inventoryExceptions.map((entry) => (
+            <li>
+              <a class="font-medium underline" href={`/admin/orders/${entry.order_public_id}`}>
+                Order #{orderReference(entry.order_public_id, entry.order_id, onCfg)}
+              </a>{' '}
+              — {entry.shortfall_qty} unit{entry.shortfall_qty === 1 ? '' : 's'} oversold
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
+  {
+    listError && (
+      <p class="mb-6 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        {listError}
+      </p>
+    )
+  }
+  {
+    unmatched.length > 0 && (
+      <section class="mb-8 rounded-lg border border-amber-200 bg-amber-50 px-5 py-4">
+        <h2 class="text-sm font-medium text-amber-900">
+          {unmatched.length} refund{unmatched.length === 1 ? '' : 's'} need{unmatched.length === 1 ? 's' : ''} attention
+        </h2>
+        <p class="mt-1 text-xs text-amber-800">
+          Your payment provider reported these refunds but they could not be applied. Nothing was
+          counted against your revenue yet.
+        </p>
+        <ul class="mt-3 space-y-2">
+          {unmatched.map((e) => (
+            <li class="flex flex-wrap items-center gap-3 text-xs text-amber-900">
+              <span class="font-mono">{e.provider_payment_id ?? '—'}</span>
+              <span class="tabular-nums">
+                {formatPrice(e.cumulative_refunded_cents, e.currency ?? undefined)}
+              </span>
+              <span>{formatDate(e.created_at, undefined, timeZone)}</span>
+              {/* Two different problems wear the same badge otherwise. An
+                  uncorrelated event can still be matched, so it gets Retry. A
+                  conflicting one already found its order, so retrying would
+                  only reproduce the conflict — it needs a person. */}
+              {e.order_id && conflictOrders.get(e.order_id) ? (
+                <Fragment>
+                  <span>
+                    Conflicts with{' '}
+                    <a
+                      href={`/admin/orders/${conflictOrders.get(e.order_id)!.public_id}`}
+                      class="underline"
+                    >
+                      order #{orderReference(
+                        conflictOrders.get(e.order_id)!.public_id,
+                        e.order_id,
+                        onCfg,
+                      )}
+                    </a>
+                    {e.last_error ? ` — ${e.last_error.replace(/_/g, ' ')}` : ''}
+                  </span>
+                  <form method="POST" action="/api/admin/refunds">
+                    <input type="hidden" name="_action" value="dismiss_refund_event" />
+                    <input type="hidden" name="event_id" value={e.provider_event_id} />
+                    <button
+                      type="submit"
+                      class="rounded-md border border-amber-300 bg-white px-3 py-1 font-medium uppercase tracking-wider hover:bg-amber-100"
+                    >
+                      Dismiss
+                    </button>
+                  </form>
+                </Fragment>
+              ) : (
+                <Fragment>
+                  <span>No order records this payment</span>
+                  <form method="POST" action="/api/admin/refunds">
+                    <input type="hidden" name="_action" value="retry_refund_event" />
+                    <input type="hidden" name="event_id" value={e.provider_event_id} />
+                    <button
+                      type="submit"
+                      class="rounded-md border border-amber-300 bg-white px-3 py-1 font-medium uppercase tracking-wider hover:bg-amber-100"
+                    >
+                      Retry
+                    </button>
+                  </form>
+                </Fragment>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
+  <header class="ph">
+    <div>
+      <h1>Orders</h1>
+      <p class="sub">{matchCount === 1 ? '1 order' : `${matchCount} orders`}</p>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" id="open-export">Export</button>
+      <dialog id="export-dialog" class="admin-dialog" aria-labelledby="export-h">
+        <form method="get" action="/admin/orders/export-file" class="stack" style="gap:12px;padding:16px;min-width:280px">
+          <h2 id="export-h" style="font-size:18px;font-weight:600">Export orders</h2>
+          <fieldset>
+            <legend>Orders</legend>
+            <label><input type="radio" name="scope" value="page" checked /> Current page</label>
+            <label><input type="radio" name="scope" value="all" /> All orders</label>
+            <label><input type="radio" name="scope" value="selected" /> Selected</label>
+            <label><input type="radio" name="scope" value="filtered" /> Matching filters</label>
+          </fieldset>
+          <fieldset>
+            <legend>Format</legend>
+            <label><input type="radio" name="format" value="csv" checked /> CSV</label>
+            <label><input type="radio" name="format" value="xlsx" /> Excel</label>
+          </fieldset>
+          <fieldset>
+            <legend>Suppliers</legend>
+            <label><input type="radio" name="split" value="" checked /> One file</label>
+            <label><input type="radio" name="split" value="zip" /> One file per supplier, zipped</label>
+            <label><input type="radio" name="split" value="sheets" /> One sheet per supplier</label>
+          </fieldset>
+          <input type="hidden" name="ids" id="export-ids" value="" />
+          <input type="hidden" name="page_ids" value={orders.map((order) => order.public_id).filter(Boolean).join(',')} />
+          {filters.status && <input type="hidden" name="status" value={filters.status} />}
+          {filters.fulfillment && <input type="hidden" name="fulfillment" value={filters.fulfillment} />}
+          {filters.method && <input type="hidden" name="method" value={filters.method} />}
+          {filters.date && <input type="hidden" name="date" value={filters.date} />}
+          {filters.from && <input type="hidden" name="from" value={filters.from} />}
+          {filters.to && <input type="hidden" name="to" value={filters.to} />}
+          <div style="display:flex;gap:8px;justify-content:flex-end">
+            <button type="button" class="btn" id="close-export">Cancel</button>
+            <button type="submit" class="btn primary">Export</button>
+          </div>
+        </form>
+      </dialog>
+      {toFulfilCount > 0 && (
+        <a class="btn primary" href="/admin/orders?status=paid&fulfillment=unfulfilled">
+          Fulfil {toFulfilCount} {toFulfilCount === 1 ? 'order' : 'orders'}
+        </a>
+      )}
+    </div>
+  </header>
+
+  {lookupError && <Toast kind="bad" message={lookupError} />}
+  {listErrorText && <Toast kind="bad" message={listErrorText} />}
+
+  <nav class="head-links" aria-label="Order lists">
+    <a href="/admin/orders" aria-current={!onToFulfil && !onPending && !onFulfilled && !onRefunded ? 'page' : undefined}>All</a>
+    <a href="/admin/orders?status=paid&fulfillment=unfulfilled" aria-current={onToFulfil ? 'page' : undefined}>
+      To fulfil <span class="c">{toFulfilCount}</span>
+    </a>
+    <a href="/admin/orders?status=pending" aria-current={onPending ? 'page' : undefined}>
+      Payment pending <span class="c">{pendingCount}</span>
+    </a>
+    <a href="/admin/orders?fulfillment=fulfilled" aria-current={onFulfilled ? 'page' : undefined}>Fulfilled</a>
+    <a href="/admin/orders?status=refunded" aria-current={onRefunded ? 'page' : undefined}>Refunded</a>
+  </nav>
+
+  <form class="card" method="get" action="/admin/orders" style="margin-bottom:16px">
+    {sort && <input type="hidden" name="sort" value={sort} />}
+    {dir && <input type="hidden" name="dir" value={dir} />}
+    <div class="head-links" aria-label="Order date" style="margin:0;border:0;padding:8px 12px 0">
+      <a href={dateHref(undefined)} aria-current={!filters.date ? 'page' : undefined}>All time</a>
+      <a href={dateHref('today')} aria-current={filters.date === 'today' ? 'page' : undefined}>Today</a>
+      <a href={dateHref('7')} aria-current={filters.date === '7' ? 'page' : undefined}>Last 7 days</a>
+      <a href={dateHref('30')} aria-current={filters.date === '30' ? 'page' : undefined}>Last 30 days</a>
+    </div>
+    <div class="filters">
+      <label class="search">
+        <span class="sr-only">Search</span>
+        <input type="search" name="q" value={rawQuery ?? ''} placeholder="Order number, customer or email" />
+      </label>
+      <label class="sel">
+        <span>Payment</span>
+        <select name="status" onchange="this.form.requestSubmit()">
+          <option value="">Any</option>
+          {ORDER_STATUS_OPTIONS.map((option) => (
+            <option value={option.value} selected={filters.status === option.value}>{option.label}</option>
+          ))}
+        </select>
+      </label>
+      <label class="sel">
+        <span>Method</span>
+        <select name="method" onchange="this.form.requestSubmit()">
+          <option value="">Any</option>
+          {ORDER_METHOD_OPTIONS.map((option) => (
+            <option value={option.value} selected={filters.method === option.value}>{option.label}</option>
+          ))}
+        </select>
+      </label>
+      <label class="sel">
+        <span>Fulfillment</span>
+        <select name="fulfillment" onchange="this.form.requestSubmit()">
+          <option value="">Any</option>
+          <option value="unfulfilled" selected={filters.fulfillment === 'unfulfilled'}>Unfulfilled</option>
+          <option value="fulfilled" selected={filters.fulfillment === 'fulfilled'}>Fulfilled</option>
+        </select>
+      </label>
+    </div>
+    <div class="filters">
+      <label class="sel">
+        <span>From</span>
+        <input type="date" name="from" value={filters.from ?? ''} />
+      </label>
+      <label class="sel">
+        <span>To</span>
+        <input type="date" name="to" value={filters.to ?? ''} />
+      </label>
+      <button class="btn sm" type="submit" name="date" value="custom">Apply dates</button>
+      {filters.from && filters.to && filters.from > filters.to && (
+        <p role="alert" class="text-sm" style="flex-basis:100%;color:#9B1C1C">The end date is before the start date.</p>
+      )}
+      {filters.date && <input type="hidden" name="date" value={filters.date} />}
+    </div>
+    <div class="bulk" id="order-bulk" role="status" hidden>
+      <span id="order-bulk-count">0 selected</span>
+      <button type="button" class="btn sm primary" id="order-bulk-fulfil">Mark fulfilled</button>
+      <a class="btn sm" id="order-bulk-export" href={exportHref}>Export selected</a>
+      <button type="button" class="btn sm ghost" id="order-bulk-clear">Clear</button>
+    </div>
+    {
+      orders.length === 0 ? (
+        <EmptyState
+          title={filtered || rawQuery ? 'No orders match these filters.' : 'No orders yet.'}
+          actionHref={filtered || rawQuery ? '/admin/orders' : undefined}
+          actionLabel={filtered || rawQuery ? 'Clear filters' : undefined}
+        />
+      ) : (
+        <>
+          <div class="table-scroll">
+          <table class="t">
+            <thead>
+              <tr>
+                <th class="chk"><input class="cb" type="checkbox" id="order-all" aria-label="Select all orders" /></th>
+                <th><a href={sortHref('order')}>Order{arrow('order')}</a></th>
+                <th><a href={sortHref('when')}>Date{arrow('when')}</a></th>
+                <th><a href={sortHref('email')}>Customer{arrow('email')}</a></th>
+                <th>Payment</th>
+                <th><a href={sortHref('fulfillment')}>Fulfillment{arrow('fulfillment')}</a></th>
+                <th>Method</th>
+                <th class="r">Items</th>
+                <th class="r"><a href={sortHref('total')}>Total{arrow('total')}</a></th>
+              </tr>
+            </thead>
+            <tbody>
+              {orders.map((order) => {
+                const pay = payChip(order.status, order.refunded_cents, order.amount_total_cents);
+                const fulfil = fulfilChip(order.status, order.fulfillment_status);
+                const ref = orderReference(order.public_id, order.id, onCfg);
+                return (
+                  <tr>
+                    <td class="chk">
+                      <label class="check-hit">
+                        <input
+                          class="cb order-check"
+                          type="checkbox"
+                          value={order.public_id ?? ''}
+                          data-can-fulfil={order.status === 'paid' && order.fulfillment_status !== 'fulfilled' ? '1' : '0'}
+                          aria-label={`Select order ${ref}`}
+                        />
+                      </label>
+                    </td>
+                    <td><a class="mono" href={`/admin/orders/${order.public_id}`}>#{ref}</a></td>
+                    <td class="muted">{relativeWhen(order.created_at)}</td>
+                    <td>{customerName(order.ship_address, order.email)}</td>
+                    <td><span class:list={['chip', pay.cls]}>{pay.text}</span></td>
+                    <td><span class:list={['chip', fulfil.cls]}>{fulfil.text}</span></td>
+                    <td>{methodShort(order.payment_method)}</td>
+                    <td class="r num">{itemCounts.get(order.id) ?? 0}</td>
+                    <td class="r num">{formatPrice(order.amount_total_cents, order.currency)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          </div>
+          <div class="cards">
+            {orders.map((order) => {
+              const pay = payChip(order.status, order.refunded_cents, order.amount_total_cents);
+              const fulfil = fulfilChip(order.status, order.fulfillment_status);
+              const ref = orderReference(order.public_id, order.id, onCfg);
+              const items = itemCounts.get(order.id) ?? 0;
+              return (
+                <div class="mcard">
+                  <label class="check-hit">
+                    <input class="cb order-check" type="checkbox" value={order.public_id ?? ''} aria-label={`Select order ${ref}`} />
+                  </label>
+                  <a href={`/admin/orders/${order.public_id}`} style="flex:1;min-width:0;display:flex;align-items:flex-start;gap:12px">
+                    <div style="flex:1;min-width:0">
+                      <div class="l1"><span class="mono">#{ref}</span><span class="muted">{relativeWhen(order.created_at)}</span></div>
+                      <div class="l2">{customerName(order.ship_address, order.email)} · {items} {items === 1 ? 'item' : 'items'} · {methodShort(order.payment_method)}</div>
+                      <div class="l3">
+                        <span class:list={['chip', pay.cls]}>{pay.text}</span>
+                        <span class:list={['chip', fulfil.cls]}>{fulfil.text}</span>
+                      </div>
+                    </div>
+                    <span class="amt num">{formatPrice(order.amount_total_cents, order.currency)}</span>
+                  </a>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )
+    }
+    <div class="pager">
+      <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} />
+    </div>
+  </form>
+  <script>
+    const checks = () => Array.from(document.querySelectorAll('.order-check')).filter((el) => el instanceof HTMLInputElement);
+    const bar = document.getElementById('order-bulk');
+    const count = document.getElementById('order-bulk-count');
+    const all = document.getElementById('order-all');
+    const selected = () => checks().filter((box) => box.checked);
+    function paint() {
+      const boxes = checks();
+      const picked = selected();
+      if (bar instanceof HTMLElement) bar.hidden = picked.length === 0;
+      if (count) count.textContent = `${picked.length} selected`;
+      if (all instanceof HTMLInputElement) {
+        all.checked = picked.length > 0 && picked.length === boxes.length;
+        all.indeterminate = picked.length > 0 && picked.length < boxes.length;
+      }
+      const exportLink = document.getElementById('order-bulk-export');
+      if (exportLink instanceof HTMLAnchorElement) {
+        const ids = picked.map((box) => box.value).filter(Boolean).join(',');
+        const url = new URL(exportLink.href, window.location.origin);
+        if (ids) url.searchParams.set('ids', ids);
+        else url.searchParams.delete('ids');
+        exportLink.href = url.pathname + url.search;
+      }
+    }
+    document.addEventListener('change', (event) => {
+      const target = event.target;
+      if (target instanceof HTMLInputElement && target.classList.contains('order-check')) paint();
+    });
+    all?.addEventListener('change', () => {
+      if (!(all instanceof HTMLInputElement)) return;
+      for (const box of checks()) box.checked = all.checked;
+      paint();
+    });
+    document.getElementById('order-bulk-clear')?.addEventListener('click', () => {
+      for (const box of checks()) box.checked = false;
+      paint();
+    });
+    document.getElementById('order-bulk-fulfil')?.addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      if (!(button instanceof HTMLButtonElement) || button.disabled) return;
+      const ids = selected().filter((box) => box.dataset.canFulfil === '1').map((box) => box.value);
+      if (ids.length === 0) return;
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      button.textContent = 'Saving…';
+      for (const id of ids) {
+        await fetch(`/api/admin/orders/${encodeURIComponent(id)}`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ _action: 'fulfill' }),
+        });
+      }
+      window.location.reload();
+    });
+    const exportDialog = document.getElementById('export-dialog');
+    document.getElementById('open-export')?.addEventListener('click', () => {
+      const field = document.getElementById('export-ids');
+      if (field instanceof HTMLInputElement) field.value = selected().map((box) => box.value).filter(Boolean).join(',');
+      if (exportDialog instanceof HTMLDialogElement) exportDialog.showModal();
+    });
+    document.getElementById('close-export')?.addEventListener('click', () => {
+      if (exportDialog instanceof HTMLDialogElement) exportDialog.close();
+    });
+  </script>
+</AdminLayout>
+
+<style>
+  .ph { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
+  .ph h1 { font-size: 24px; line-height: 32px; font-weight: 600; }
+  .ph .sub { color: #52525B; }
+  .ph .actions { margin-left: auto; display: flex; gap: 8px; }
+  .search input { border: 0; background: transparent; flex: 1; min-width: 0; font: inherit; color: inherit; min-height: 44px; }
+  .search input:focus { outline: none; }
+  .sel select { border: 0; background: transparent; font: inherit; color: inherit; }
+  #export-dialog { margin: auto; max-width: calc(100vw - 24px); }
+  #export-dialog label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+  #export-dialog fieldset { border: 0; padding: 0; margin: 0; }
+  @media (max-width: 767px) {
+    .ph { flex-wrap: wrap; }
+    .ph .actions { width: 100%; }
+    .ph .actions .btn, .ph .actions summary { flex: 1; min-height: 44px; }
+  }
+</style>
+

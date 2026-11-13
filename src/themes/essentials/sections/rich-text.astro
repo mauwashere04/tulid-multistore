@@ -1,0 +1,19 @@
+---
+import type { RichTextSectionModel } from '../../../features/storefront/models';
+
+/** A block of merchant text. `model.html` is already rendered and sanitized upstream; this only frames it. */
+interface Props {
+  model: RichTextSectionModel;
+}
+
+const { model } = Astro.props;
+---
+
+<section class="bg-surface px-[clamp(16px,4vw,40px)] py-12 md:py-[72px]" data-section="rich-text">
+  <div class="mx-auto grid max-w-[1280px] gap-8 md:grid-cols-2">
+    <div class="markdown-content">
+      {model.heading && <h2 class="font-serif text-[40px] leading-tight max-[767px]:text-[30px]">{model.heading}</h2>}
+      <Fragment set:html={model.html} />
+    </div>
+  </div>
+</section>

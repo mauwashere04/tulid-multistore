@@ -1,0 +1,136 @@
+---
+import '../styles/admin.css';
+import ConfirmDialog from '../components/admin/ConfirmDialog.astro';
+
+interface Props {
+  draftName: string;
+  liveName: string;
+  previewHref: string;
+  host: string;
+}
+const { draftName, liveName, previewHref, host } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{`Theme · ${draftName} · storepier`}</title>
+    <link rel="preload" href="/fonts/admin/ibm-plex-sans-500.woff2" as="font" type="font/woff2" crossorigin />
+  </head>
+  <body>
+    <header class="editor-top">
+      <a class="btn ghost" href="/admin/theme">← Exit</a>
+      <div class="editor-name">
+        <strong>{draftName}</strong>
+        <span class="chip warn">Draft</span>
+        <span class="muted">Live: {liveName}</span>
+      </div>
+      <div class="devices" role="group" aria-label="Preview width">
+        <button type="button" data-device="1280" aria-pressed="true">Desktop</button>
+        <button type="button" data-device="768" aria-pressed="false">Tablet</button>
+        <button type="button" data-device="390" aria-pressed="false">Mobile</button>
+      </div>
+      <a class="btn" href={previewHref} target="_blank" rel="noopener">Open preview in new tab</a>
+      <button class="btn" type="submit" form="theme-editor" name="_op" value="save">Save draft</button>
+      <button class="btn primary" type="submit" form="theme-editor" name="_op" value="publish" data-ask-title={`Publish “${draftName}”?`} data-ask={`Customers will see this theme immediately on ${host}. The current live theme is kept as a draft, so you can publish it again to go back.`}>Publish</button>
+    </header>
+    <div class="editor-body">
+      <slot />
+    </div>
+    <ConfirmDialog />
+    <script>
+      const stage = document.querySelector('[data-stage]');
+      const frame = document.querySelector('[data-frame] iframe');
+      const widthLabel = document.querySelector('[data-width-label]');
+      function apply(width: number) {
+        if (!(frame instanceof HTMLElement) || !(stage instanceof HTMLElement)) return;
+        const pad = 48;
+        const available = Math.max(stage.clientWidth - pad, 320);
+        const scale = Math.min(1, available / width);
+        frame.style.width = width + 'px';
+        frame.style.transform = `scale(${scale})`;
+        frame.style.transformOrigin = 'top center';
+        if (widthLabel) widthLabel.textContent = String(width);
+      }
+      document.querySelectorAll('[data-device]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const width = Number(button.getAttribute('data-device'));
+          document.querySelectorAll('[data-device]').forEach((other) => {
+            if (other instanceof HTMLElement) other.setAttribute('aria-pressed', other === button ? 'true' : 'false');
+          });
+          apply(width);
+        });
+      });
+      apply(1280);
+      window.addEventListener('resize', () => {
+        const current = document.querySelector('[data-device][aria-pressed="true"]');
+        apply(Number(current?.getAttribute('data-device') ?? 1280));
+      });
+      const askDialog = document.getElementById('admin-confirm');
+      const askBody = document.getElementById('admin-confirm-body');
+      const askTitle = document.getElementById('admin-confirm-title');
+      const askOk = document.getElementById('admin-confirm-ok');
+      function adminAsk(message: string, title: string): Promise<boolean> {
+        if (!(askDialog instanceof HTMLDialogElement) || !(askBody instanceof HTMLElement)) return Promise.resolve(false);
+        askBody.textContent = message;
+        if (askTitle) askTitle.textContent = title || 'Please confirm';
+        if (askOk instanceof HTMLButtonElement) {
+          askOk.classList.add('primary');
+          askOk.classList.remove('danger');
+        }
+        askDialog.showModal();
+        return new Promise((resolve) => {
+          askDialog.addEventListener('close', () => resolve(askDialog.returnValue === 'ok'), { once: true });
+        });
+      }
+      document.addEventListener('click', (event) => {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        const el = target.closest('[data-ask]');
+        if (!(el instanceof HTMLElement) || el.dataset.asked === '1') {
+          if (el instanceof HTMLElement) delete el.dataset.asked;
+          return;
+        }
+        const message = el.getAttribute('data-ask');
+        if (!message) return;
+        event.preventDefault();
+        void adminAsk(message, el.getAttribute('data-ask-title') || '').then((ok) => {
+          if (!ok) return;
+          el.dataset.asked = '1';
+          el.click();
+        });
+      }, true);
+    </script>
+  </body>
+</html>
+<style is:global>
+  .editor-top { height:56px; display:flex; align-items:center; gap:8px; padding:0 16px; background:#fff; border-bottom:1px solid #DDDDD8; position:sticky; top:0; z-index:20; }
+  .editor-name { display:flex; align-items:center; gap:8px; min-width:0; }
+  .editor-name .muted { color:#66666E; font-size:13px; }
+  .devices { display:flex; border:1px solid #CFCFC9; border-radius:6px; overflow:hidden; }
+  .devices button { height:32px; padding:0 10px; border:0; background:#fff; font:inherit; }
+  .devices button[aria-pressed="true"] { background:#E7F2F0; color:#115E59; font-weight:600; }
+  .editor-body { display:grid; grid-template-columns:368px 1fr; min-height:calc(100vh - 56px); }
+  .editor-panel { background:#fff; border-right:1px solid #DDDDD8; display:flex; flex-direction:column; min-height:calc(100vh - 56px); }
+  .editor-tabs { display:flex; border-bottom:1px solid #DDDDD8; }
+  .editor-tabs button { flex:1; height:40px; border:0; background:#fff; border-bottom:2px solid transparent; font:inherit; font-weight:500; }
+  .editor-tabs button[aria-selected="true"] { border-bottom-color:#0F766E; font-weight:600; }
+  .editor-panel .panel { padding:16px; overflow:auto; flex:1; }
+  .editor-foot { padding:12px 16px; border-top:1px solid #DDDDD8; font-size:13px; color:#52525B; }
+  .editor-stage { background:#E9E9E5; padding:20px 24px; min-width:0; }
+  .stage-meta { font-size:13px; color:#52525B; margin-bottom:12px; }
+  .browser { background:#fff; border:1px solid #DDDDD8; border-radius:10px; overflow:hidden; box-shadow:0 1px 2px rgba(24,24,27,.06); }
+  .browser .url { height:36px; display:flex; align-items:center; padding:0 12px; border-bottom:1px solid #DDDDD8; color:#66666E; font-size:13px; }
+  .frame-wrap { display:flex; justify-content:center; overflow:hidden; }
+  .frame-wrap iframe { border:0; height:720px; background:#fff; }
+  @media (max-width:1023px) {
+    .editor-body { grid-template-columns:1fr; }
+    .editor-panel { min-height:60vh; }
+  }
+  @media (max-width:767px) {
+    .editor-stage { display:none; }
+    .editor-top .devices, .editor-top .btn:not(.primary):not(.ghost) { display:none; }
+  }
+</style>

@@ -1,0 +1,52 @@
+---
+import type { StorefrontShellModel } from '../../features/storefront/models';
+
+/**
+ * STORE-OWNED. Edit freely — this file belongs to your store.
+ *
+ * Footer links come from the merchant's navigation menu, already filtered to
+ * targets that are actually publishable, so nothing here can render a dead
+ * link. Like the header, this renders on every page.
+ */
+interface Props {
+  model: StorefrontShellModel;
+}
+
+const { model } = Astro.props;
+---
+
+<footer class="bg-brand text-on-brand">
+  <div class="mx-auto grid max-w-[1280px] gap-8 px-[clamp(16px,4vw,40px)] py-12 sm:grid-cols-2 lg:grid-cols-4">
+    <div>
+      <p class="font-serif text-[22px] font-semibold">{model.storeName}</p>
+      <p class="mt-2 max-w-[36ch] text-[15px] text-white/80">Goods from {model.storeName}.</p>
+    </div>
+    <div>
+      <p class="mb-2 text-sm font-semibold">Shop</p>
+      <a class="flex min-h-11 items-center underline-offset-[3px] hover:underline" href="/products">All products</a>
+    </div>
+    {
+      model.footerLinks.length > 0 && (
+        <nav aria-label="Footer">
+          <p class="mb-2 text-sm font-semibold">Help</p>
+          {model.footerLinks.map((link) => (
+            <a class="flex min-h-11 items-center underline-offset-[3px] hover:underline" href={link.href}>{link.text}</a>
+          ))}
+        </nav>
+      )
+    }
+    <div>
+      <p class="mb-2 text-sm font-semibold">Store</p>
+      {model.account.enabled && (
+        <a class="flex min-h-11 items-center underline-offset-[3px] hover:underline" href={model.account.href}>Account</a>
+      )}
+      <a class="flex min-h-11 items-center underline-offset-[3px] hover:underline" href="/">Home</a>
+    </div>
+  </div>
+  <div class="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-6 px-[clamp(16px,4vw,40px)] pb-8">
+    <span>&copy; {model.storeName}</span>
+    {model.legalLinks.map((link) => (
+      <a class="inline-flex min-h-11 items-center underline-offset-[3px] hover:underline" href={link.href}>{link.text}</a>
+    ))}
+  </div>
+</footer>

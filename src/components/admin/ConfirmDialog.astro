@@ -1,0 +1,18 @@
+---
+/** One shared confirm dialog. Pages set data-ask on a form or button; the layout script opens this. */
+---
+
+<dialog id="admin-confirm" class="admin-dialog" aria-labelledby="admin-confirm-title">
+  <form method="dialog">
+    <header>
+      <h2 id="admin-confirm-title">Please confirm</h2>
+    </header>
+    <div class="body">
+      <p id="admin-confirm-body"></p>
+    </div>
+    <footer>
+      <button type="submit" class="btn" value="cancel">Cancel</button>
+      <button type="submit" class="btn primary" id="admin-confirm-ok" value="ok">Confirm</button>
+    </footer>
+  </form>
+</dialog>

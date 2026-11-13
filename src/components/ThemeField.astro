@@ -1,0 +1,96 @@
+---
+import type { SettingField, ThemeManifest } from '../themes/types';
+import type { ThemeSettingValue } from '../features/theme/installs';
+import { mediaUrl } from '../features/media/url';
+import { removeName } from '../features/theme/editor';
+
+/**
+ * One input of the Admin → Theme editor, generated from a manifest schema field (settings_schema or a section's
+ * schema). `name` is the form field name (see features/theme/editor.ts) and `value` is the already-validated value to
+ * show. Server-rendered; the route validates every submitted value again against the same schema.
+ */
+interface Props {
+  field: SettingField;
+  name: string;
+  value: ThemeSettingValue;
+  manifest: ThemeManifest;
+  categories: { slug: string; name: string }[];
+  imageBase: string;
+  invalid?: boolean;
+  invalidMessage?: string;
+}
+
+const { field, name, value, manifest, categories, imageBase, invalid = false, invalidMessage = '' } = Astro.props;
+const invalidId = invalid ? `${name}-error` : undefined;
+const control = 'w-full rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal';
+const text = typeof value === 'string' ? value : '';
+const collectionOptions = [{ value: '', label: 'All products' }, ...categories.map((c) => ({ value: c.slug, label: c.name }))];
+---
+
+{
+  field.type === 'image' ? (
+    <div class="flex flex-col gap-2 text-[13px] font-medium text-ink">
+      <span>{field.label}</span>
+      {typeof value === 'string' && value !== '' && (
+        <div class="flex items-center gap-3 normal-case tracking-normal">
+          <img src={mediaUrl(value, imageBase)} alt="" class="h-12 w-auto max-w-40 rounded border border-line object-contain" />
+          <label class="flex items-center gap-2 text-xs text-muted">
+            <input type="checkbox" name={removeName(name)} /> Remove
+          </label>
+        </div>
+      )}
+      <input type="file" name={name} accept="image/jpeg,image/png,image/webp,image/gif" class="text-sm normal-case tracking-normal" />
+    </div>
+  ) : field.type === 'toggle' ? (
+    <label class="flex items-center gap-2 text-[13px] font-medium text-ink">
+      <input type="checkbox" name={name} checked={value === true} />
+      <span>{field.label}</span>
+    </label>
+  ) : field.type === 'menu' ? null : (
+    <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">
+      <span>{field.label}</span>
+      {field.type === 'color' && (
+        <span class="flex items-center gap-2 normal-case tracking-normal">
+          <input type="color" value={text || '#000000'} data-css-var={field.cssVar} class="h-11 w-11 cursor-pointer rounded-md border border-[#8E918A] p-1" />
+          <input type="text" name={name} data-hex value={text || '#000000'} data-css-var={field.cssVar} maxlength="7" spellcheck="false" class={`${control} font-mono`} />
+        </span>
+      )}
+      {field.type === 'font' && (
+        <select name={name} class={control}>
+          {manifest.fonts.map((font) => (
+            <option value={font.id} selected={font.id === value}>
+              {font.family}
+            </option>
+          ))}
+        </select>
+      )}
+      {field.type === 'range' && (
+        <span class="flex items-center gap-2 normal-case tracking-normal">
+          <input type="number" name={name} value={typeof value === 'number' ? value : typeof field.default === 'number' ? field.default : undefined} min={field.min} max={field.max} step={field.step ?? 1} class={`${control} w-28`} />
+          {field.unit && <span class="text-muted">{field.unit}</span>}
+        </span>
+      )}
+      {field.type === 'text' && <input type="text" name={name} value={text} maxlength="200" class={control} aria-invalid={invalid ? 'true' : undefined} aria-describedby={invalidId} />}
+      {invalid && invalidMessage && <span id={invalidId} class="text-sm font-normal normal-case tracking-normal text-red-700">{invalidMessage}</span>}
+      {field.type === 'richtext' && <textarea name={name} rows="6" maxlength="5000" class={control}>{text}</textarea>}
+      {field.type === 'select' && field.source === 'collections' && (
+        <select name={name} class={control}>
+          {collectionOptions.map((option) => (
+            <option value={option.value} selected={option.value === value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      )}
+      {field.type === 'select' && field.source !== 'collections' && (
+        <select name={name} class={control}>
+          {(field.options ?? []).map((option) => (
+            <option value={option.value} selected={option.value === value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      )}
+    </label>
+  )
+}

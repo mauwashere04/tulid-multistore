@@ -1,0 +1,83 @@
+---
+export const prerender = false;
+import Layout from '../../layouts/Layout.astro';
+import { currentTenant } from '../../features/tenant/context';
+import { consumeLink, readLink } from '../../features/auth/links';
+import { startUserSession } from '../../features/auth/adminSession';
+import { acceptInvite, getUserByEmail, touchLogin } from '../../features/auth/users';
+import { audit } from '../../features/auth/audit';
+import { getStoreSettings } from '../../features/settings/db';
+import { tenantDb } from '../../features/tenant/context';
+
+// Landing page for emailed sign-in and invitation links.
+//   GET  /admin/verify?token=...  shows a confirmation button only. Mail scanners and link previewers fetch
+//                                 GET URLs, so a GET must not spend the single-use link.
+//   POST /admin/verify            spends the link and starts a host-only session.
+const secure = Astro.url.protocol === 'https:';
+let token = Astro.url.searchParams.get('token');
+let failure = '';
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  token = String(form.get('token') ?? '');
+  const payload = await consumeLink(token);
+  if (!payload) {
+    failure = 'This link is invalid, expired, or already used. Request a new one.';
+  } else if (payload.k === 'login') {
+    const user = await getUserByEmail(payload.e);
+    if (!user || user.status !== 'active') {
+      failure = 'This account cannot sign in.';
+      await audit(null, 'login_failed', payload.e, 'no active user', Astro.request);
+    } else {
+      await startUserSession(Astro.cookies, user, secure);
+      await touchLogin(user.id);
+      await audit(user, 'login', user.email, undefined, Astro.request);
+      return Astro.redirect('/admin', 303);
+    }
+  } else {
+    // Invitation. The signed payload carries the role the issuer was allowed to grant.
+    const user = await acceptInvite(payload.e, payload.r ?? 'staff');
+    await startUserSession(Astro.cookies, user, secure);
+    await touchLogin(user.id);
+    await audit(user, 'invite_accepted', user.email, { role: user.role }, Astro.request);
+    const settings = await getStoreSettings(tenantDb());
+    return Astro.redirect(user.role === 'owner' && !settings.setupComplete ? '/admin/setup' : '/admin', 303);
+  }
+}
+
+// Preview for the confirmation page: signature and expiry only, nothing is spent.
+const preview = failure ? null : await readLink(token);
+const storeName = Astro.locals.settings?.storeName ?? currentTenant().slug;
+---
+
+<Layout title="Admin sign in">
+  <div class="mx-auto max-w-sm py-10">
+    <h1 class="mb-6 text-2xl font-bold">{preview?.k === 'invite' ? 'Accept your invitation' : 'Sign in'}</h1>
+
+    {
+      failure || !preview ? (
+        <>
+          <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {failure || 'This link is invalid, expired, or already used. Request a new one.'}
+          </p>
+          <a href="/admin/login" class="inline-flex min-h-11 items-center text-sm underline">Back to sign in</a>
+        </>
+      ) : (
+        <form method="POST" action="/admin/verify" class="space-y-4">
+          <input type="hidden" name="token" value={token ?? ''} />
+          <p class="text-sm text-muted">
+            {preview.k === 'invite'
+              ? `Join ${storeName} as ${preview.r ?? 'staff'} using ${preview.e}.`
+              : `Continue to the ${storeName} admin as ${preview.e}.`}
+          </p>
+          <button
+            type="submit"
+            class="w-full rounded-md bg-brand px-4 py-2.5 font-medium text-white hover:bg-brand-hover"
+          >
+            {preview.k === 'invite' ? 'Accept invitation' : 'Continue'}
+          </button>
+        </form>
+      )
+    }
+  </div>
+</Layout>

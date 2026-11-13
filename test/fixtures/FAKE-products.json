@@ -1,0 +1,31 @@
+{
+  "products": [
+    {
+      "id": 900001,
+      "title": "FAKE Canvas Tote",
+      "handle": "fake-canvas-tote",
+      "body_html": "<p>A <strong>fake</strong> tote.</p>",
+      "status": "active",
+      "variants": [
+        { "price": "24.00", "sku": "FAKE-TOTE", "inventory_quantity": 12 }
+      ],
+      "images": [
+        { "src": "fixture:FAKE-swatch.png", "alt": "FAKE swatch" }
+      ]
+    },
+    {
+      "id": 900002,
+      "title": "FAKE Mug",
+      "handle": "fake-mug",
+      "body_html": "Speckled.",
+      "status": "draft",
+      "variants": [
+        { "price": "12.50", "sku": "FAKE-MUG", "inventory_quantity": 3 },
+        { "price": "14.00", "sku": "FAKE-MUG-LG", "inventory_quantity": 1 }
+      ],
+      "images": [
+        { "src": "https://cdn.shopify.com/s/files/FAKE-remote.png" }
+      ]
+    }
+  ]
+}

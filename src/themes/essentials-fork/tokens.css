@@ -1,0 +1,63 @@
+/*
+ * ── Essentials Fork: design tokens ───────────────────────────────────────
+ * A fork of Essentials with its own palette, fonts and corner radius. This is the file to edit to restyle the
+ * theme: colours, fonts, radii. Per-store choices made in Admin → Theme are layered on top of these at runtime as
+ * inline CSS custom properties, so these values are the DEFAULTS a new store starts from.
+ *
+ * Tailwind v4 turns each --color-* into utilities (bg-brand, text-accent, …) and uses --font-sans / --radius-* as
+ * global defaults. Keep the defaults in theme.json (settings_schema) in step with the values here.
+ */
+@theme {
+  /* Primary brand: solid buttons, primary actions, focus ring */
+  --color-brand: #14532d;
+  --color-brand-hover: #166534;
+
+  /* Body text */
+  --color-ink: #1c1917;
+
+  /* Accent: text links */
+  --color-accent: #0f766e;
+
+  /* Surfaces: a pale green-grey page and hairline rules */
+  --color-paper: #f3f7f1;
+  --color-line: #d3dfce;
+
+  /* Raised panels: cards, form wells, the checkout summary */
+  --color-surface: #ffffff;
+
+  /* Secondary and tertiary text; both clear 4.5:1 on `surface` */
+  --color-muted: #4b5563;
+  --color-faint: #6b7280;
+
+  /* Label colour on a `brand` fill */
+  --color-on-brand: #ffffff;
+
+  /* Typography: a humanist sans for body text and a slab serif for display (system fonts, nothing to download) */
+  --font-sans: 'Trebuchet MS', 'Gill Sans', 'Segoe UI', Verdana,
+    Geneva, sans-serif;
+  --font-serif: Rockwell, 'Roboto Slab', 'Courier New',
+    Courier, serif;
+
+  /* Corner radius: rounder than Essentials */
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+}
+
+/* Page container: a slightly narrower centred column than Essentials. */
+:root {
+  --page-max: 68rem;
+  --page-pad-x: 1.5rem;
+  --page-pad-y: 3rem;
+}
+
+/* Content-page prose scale. Ordinary custom properties, outside @theme; the core `.markdown-content` rules read them
+   and carry today's value as the final fallback. */
+:root {
+  --prose-measure: 46rem;
+  --prose-leading: 1.75;
+  --prose-h1-size: 2.25rem;
+  --prose-h1-tracking: -0.02em;
+  --prose-h2-size: 1.5rem;
+  --prose-h2-tracking: -0.01em;
+  --prose-h3-size: 1.125rem;
+}

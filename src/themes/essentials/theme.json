@@ -1,0 +1,134 @@
+{
+  "id": "essentials",
+  "name": "Essentials",
+  "version": "1.1.1",
+  "contract": "storefront-1",
+  "settings_schema": [
+    { "id": "color_brand", "type": "color", "label": "Brand colour", "default": "#1c1c1a", "cssVar": "--color-brand" },
+    { "id": "color_brand_hover", "type": "color", "label": "Brand hover colour", "default": "#3a3a36", "cssVar": "--color-brand-hover" },
+    { "id": "color_accent", "type": "color", "label": "Link colour", "default": "#1d4ed8", "cssVar": "--color-accent" },
+    { "id": "color_ink", "type": "color", "label": "Text colour", "default": "#1c1c1a", "cssVar": "--color-ink" },
+    { "id": "color_paper", "type": "color", "label": "Page background", "default": "#ffffff", "cssVar": "--color-paper" },
+    { "id": "color_surface", "type": "color", "label": "Panel background", "default": "#f4f3f0", "cssVar": "--color-surface" },
+    { "id": "announcement_enabled", "type": "toggle", "label": "Show announcement", "default": true },
+    { "id": "announcement", "type": "text", "label": "Announcement", "default": "Free shipping on larger orders" },
+    { "id": "announcement_link", "type": "text", "label": "Announcement link", "default": "" },
+    { "id": "promise_1_enabled", "type": "toggle", "label": "Show promise 1", "default": true },
+    { "id": "promise_1_title", "type": "text", "label": "Promise 1", "default": "30-day" },
+    { "id": "promise_1_detail", "type": "text", "label": "Promise 1 detail", "default": "returns on unused items" },
+    { "id": "promise_1_link", "type": "text", "label": "Promise 1 link", "default": "" },
+    { "id": "promise_2_enabled", "type": "toggle", "label": "Show promise 2", "default": true },
+    { "id": "promise_2_title", "type": "text", "label": "Promise 2", "default": "2–4 days" },
+    { "id": "promise_2_detail", "type": "text", "label": "Promise 2 detail", "default": "delivery within the country" },
+    { "id": "promise_2_link", "type": "text", "label": "Promise 2 link", "default": "" },
+    { "id": "promise_3_enabled", "type": "toggle", "label": "Show promise 3", "default": true },
+    { "id": "promise_3_title", "type": "text", "label": "Promise 3", "default": "Secure" },
+    { "id": "promise_3_detail", "type": "text", "label": "Promise 3 detail", "default": "card checkout" },
+    { "id": "promise_3_link", "type": "text", "label": "Promise 3 link", "default": "" },
+    { "id": "footer_text", "type": "text", "label": "Footer text", "default": "" },
+    { "id": "font_body", "type": "font", "label": "Body font", "default": "inter", "cssVar": "--font-sans" },
+    { "id": "font_heading", "type": "font", "label": "Heading font", "default": "fraunces", "cssVar": "--font-serif" },
+    { "id": "radius", "type": "range", "label": "Corner radius", "default": 6, "min": 0, "max": 16, "step": 1, "unit": "px", "cssVar": "--radius-md" },
+    { "id": "logo", "type": "image", "label": "Logo", "default": null }
+  ],
+  "sections": {
+    "hero": {
+      "label": "Hero banner",
+      "schema": [
+        { "id": "eyebrow", "type": "text", "label": "Eyebrow", "default": "" },
+        { "id": "heading", "type": "text", "label": "Heading", "default": "Welcome" },
+        { "id": "subheading", "type": "text", "label": "Subheading", "default": "" },
+        { "id": "image", "type": "image", "label": "Image", "default": null },
+        { "id": "collection", "type": "select", "label": "Collection", "default": "", "source": "collections" },
+        { "id": "button_label", "type": "text", "label": "Button label", "default": "Shop now" },
+        { "id": "button_href", "type": "text", "label": "Button link", "default": "/products" },
+        { "id": "button2_label", "type": "text", "label": "Second button label", "default": "" },
+        { "id": "button2_href", "type": "text", "label": "Second button link", "default": "" }
+      ]
+    },
+    "product-grid": {
+      "label": "Product grid",
+      "schema": [
+        { "id": "eyebrow", "type": "text", "label": "Small label", "default": "Shop" },
+        { "id": "heading", "type": "text", "label": "Heading", "default": "Featured products" },
+        { "id": "collection", "type": "select", "label": "Collection", "default": "", "source": "collections" },
+        { "id": "limit", "type": "range", "label": "How many products", "default": 6, "min": 2, "max": 12, "step": 1 }
+      ]
+    },
+    "rich-text": {
+      "label": "Text block",
+      "schema": [
+        { "id": "heading", "type": "text", "label": "Heading", "default": "About us" },
+        { "id": "body", "type": "richtext", "label": "Text (Markdown)", "default": "Tell your story here." }
+      ]
+    }
+  },
+  "templates": {
+    "index": ["hero", "product-grid"]
+  },
+  "fonts": [
+    {
+      "id": "fraunces",
+      "family": "Fraunces",
+      "stack": "'Fraunces', Georgia, serif",
+      "files": ["fraunces-400.woff2", "fraunces-500.woff2", "fraunces-600.woff2"],
+      "license": "SIL OFL 1.1"
+    },
+    {
+      "id": "inter",
+      "family": "Inter",
+      "stack": "'Inter', system-ui, sans-serif",
+      "files": ["inter-400.woff2", "inter-500.woff2", "inter-600.woff2"],
+      "license": "SIL OFL 1.1"
+    },
+    {
+      "id": "libre-caslon",
+      "family": "Libre Caslon Text",
+      "stack": "'Libre Caslon Text', Georgia, serif",
+      "files": ["libre-caslon-400.woff2"],
+      "license": "SIL OFL 1.1"
+    },
+    {
+      "id": "source-sans-3",
+      "family": "Source Sans 3",
+      "stack": "'Source Sans 3', system-ui, sans-serif",
+      "files": ["source-sans-3-500.woff2"],
+      "license": "SIL OFL 1.1"
+    },
+    {
+      "id": "manrope",
+      "family": "Manrope",
+      "stack": "'Manrope', system-ui, sans-serif",
+      "files": ["manrope-500.woff2", "manrope-600.woff2"],
+      "license": "SIL OFL 1.1"
+    },
+    {
+      "id": "space-grotesk",
+      "family": "Space Grotesk",
+      "stack": "'Space Grotesk', system-ui, sans-serif",
+      "files": ["space-grotesk-500.woff2"],
+      "license": "SIL OFL 1.1"
+    },
+    {
+      "id": "system-sans",
+      "family": "System sans",
+      "stack": "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+      "files": [],
+      "license": "System fonts; nothing is bundled"
+    },
+    {
+      "id": "system-serif",
+      "family": "System serif",
+      "stack": "'Hoefler Text', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif",
+      "files": [],
+      "license": "System fonts; nothing is bundled"
+    },
+    {
+      "id": "system-mono",
+      "family": "System mono",
+      "stack": "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace",
+      "files": [],
+      "license": "System fonts; nothing is bundled"
+    }
+  ]
+}

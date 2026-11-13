@@ -1,0 +1,35 @@
+---
+/**
+ * The header cart link and its live count badge.
+ *
+ * Owns two hooks the document shell's enhancement script depends on:
+ * `data-cart-open` (intercepted to open the drawer instead of navigating) and
+ * `data-cart-count-label` (where the badge text is written). The script fails
+ * soft when they are missing, so losing them breaks the drawer silently —
+ * which is why they live here and not in an editable file.
+ *
+ * The drawer markup itself stays in the document shell, beside that script.
+ */
+interface Props {
+  href: string;
+  class?: string;
+  /** Icon button for themes that don't show the word Cart. The count badge stays. */
+  icon?: boolean;
+}
+
+const { href, class: className = 'inline-flex items-center hover:text-brand', icon = false } = Astro.props;
+---
+
+<a href={href} data-cart-open class={className} aria-label={icon ? 'Cart' : undefined}>
+  {icon ? (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 7h14l-1 13H6z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/></svg>
+  ) : (
+    'Cart'
+  )}
+  <span
+    data-cart-count-label
+    class="inline-block min-w-[4ch] tabular-nums"
+    aria-live="polite"
+    aria-atomic="true"
+  />
+</a>

@@ -1,0 +1,84 @@
+---
+import Icon from './Icon.astro';
+import StoreSwitcher from './StoreSwitcher.astro';
+import { NAV_GROUP_LABEL, type AdminNavItem } from './nav';
+
+interface Props {
+  items: AdminNavItem[];
+  storeName: string;
+  host: string;
+  logoUrl: string | null;
+  initials: string;
+  platformOrigin: string;
+}
+
+const { items, storeName, host, logoUrl, initials, platformOrigin } = Astro.props;
+const main = items.filter((item) => item.group === 'main');
+const online = items.filter((item) => item.group === 'online');
+const ops = items.filter((item) => item.group === 'ops');
+const foot = items.filter((item) => item.group === 'foot');
+---
+
+<a class="brand" href="/admin">
+  <i class="mark" aria-hidden="true"></i>
+  storepier
+</a>
+<StoreSwitcher
+  storeName={storeName}
+  host={host}
+  logoUrl={logoUrl}
+  initials={initials}
+  platformOrigin={platformOrigin}
+/>
+<nav class="nav" aria-label="Store admin">
+  {
+    main.map((item) => (
+      <a href={item.href} aria-current={item.current ? 'page' : undefined}>
+        <Icon name={item.icon} />
+        <span>{item.label}</span>
+        {item.count != null && item.count > 0 && <span class="count num">{item.count}</span>}
+      </a>
+    ))
+  }
+  {
+    online.length > 0 && (
+      <>
+        <div class="nav-group">{NAV_GROUP_LABEL.online}</div>
+        {online.map((item) => (
+          <a href={item.href} aria-current={item.current ? 'page' : undefined}>
+            <Icon name={item.icon} />
+            <span>{item.label}</span>
+          </a>
+        ))}
+      </>
+    )
+  }
+  {
+    ops.length > 0 && (
+      <>
+        <div class="nav-group">{NAV_GROUP_LABEL.ops}</div>
+        {ops.map((item) => (
+          <a href={item.href} aria-current={item.current ? 'page' : undefined}>
+            <Icon name={item.icon} />
+            <span>{item.label}</span>
+            {item.count != null && item.count > 0 && <span class="count num">{item.count}</span>}
+          </a>
+        ))}
+      </>
+    )
+  }
+</nav>
+<nav class="nav foot" aria-label="Store settings">
+  {
+    foot.map((item) => (
+      <a
+        href={item.href}
+        aria-current={item.current ? 'page' : undefined}
+        {...(item.external ? { target: '_blank', rel: 'noopener' } : {})}
+      >
+        <Icon name={item.icon} />
+        <span>{item.label}</span>
+      </a>
+    ))
+  }
+</nav>

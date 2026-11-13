@@ -1,0 +1,73 @@
+---
+export const prerender = false;
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import Toast from '../../components/admin/Toast.astro';
+import { tenantDb } from '../../features/tenant/context';
+import { getStoreSettings } from '../../features/settings/db';
+import { adminErrorMessage, adminNoticeMessage } from '../../components/admin/notices';
+
+const settings = await getStoreSettings(tenantDb());
+const store = settings.storeName || 'this store';
+const email = settings.emailNotifyTo || settings.emailFrom || 'the store email';
+const templates: Record<string, { title: string; body: string }> = {
+  privacy: {
+    title: 'Privacy policy',
+    body: `${store} collects the name, email and shipping address you enter at checkout so the order can be delivered. Card payments are handled by PayMongo and are not stored on this store. Cash on delivery is paid in cash to the rider. Questions: ${email}. This is a starting template. Edit it before you rely on it.`,
+  },
+  terms: {
+    title: 'Terms of service',
+    body: `Orders from ${store} are for the items listed at the price shown, in Philippine pesos. Contact ${email} about an order. This is a starting template. Edit it before you rely on it.`,
+  },
+  'refund-policy': {
+    title: 'Refund policy',
+    body: `Unused items can be returned within 30 days. Contact ${email} before sending anything back. Refunds go back the way you paid. Cash on delivery refunds are arranged with the store. This is a starting template.`,
+  },
+  'shipping-policy': {
+    title: 'Shipping policy',
+    body: `Delivery within the country usually takes 2–4 days. Cash on delivery: pay the rider in cash. Questions: ${email}. This is a starting template.`,
+  },
+};
+const slugs = Object.keys(templates);
+const { results } = await tenantDb()
+  .prepare(`SELECT slug, title, body_markdown, published FROM pages WHERE slug IN (${slugs.map(() => '?').join(',')})`)
+  .bind(...slugs)
+  .all<{ slug: string; title: string; body_markdown: string | null; published: number }>();
+const bySlug = new Map((results ?? []).map((row) => [row.slug, row]));
+const error = Astro.url.searchParams.get('error');
+const notice = Astro.url.searchParams.get('notice');
+---
+
+<AdminLayout title="Policies" active="policies">
+  <header class="mb-4">
+    <h1 class="text-2xl font-semibold">Policies</h1>
+    <p class="text-muted">Privacy, terms, refunds and shipping. The footer links a policy only after it has text and is published.</p>
+  </header>
+  {error && <Toast kind="bad" message={adminErrorMessage(error) ?? 'Could not save that policy.'} />}
+  {notice && <Toast message={adminNoticeMessage(notice) ?? 'Saved.'} />}
+  <div class="stack" style="display:grid;gap:16px">
+    {slugs.map((slug) => {
+      const saved = bySlug.get(slug);
+      const template = templates[slug];
+      const filled = !!(saved?.body_markdown ?? '').trim();
+      return (
+        <form method="POST" action="/api/admin/policies" class="card p-4">
+          <input type="hidden" name="slug" value={slug} />
+          <label class="field">
+            <span>Title</span>
+            <input class="input" name="title" required value={saved?.title || template.title} />
+          </label>
+          <label class="field">
+            <span>Policy</span>
+            <textarea class="input" name="body" rows="6">{saved?.body_markdown ?? template.body}</textarea>
+          </label>
+          {!filled && <p class="text-sm text-muted">Not published yet. The text above is a template with this store’s name. Save it, or clear it to keep the footer link off.</p>}
+          <label style="display:flex;align-items:center;gap:8px;min-height:44px">
+            <input type="checkbox" name="published" role="switch" checked={saved ? saved.published === 1 : false} aria-label="Published" />
+            <span>Published</span>
+          </label>
+          <button class="btn primary" type="submit" style="margin-top:8px">Save</button>
+        </form>
+      );
+    })}
+  </div>
+</AdminLayout>

@@ -1,0 +1,134 @@
+---
+import Layout from '../layouts/Layout.astro';
+import ProductList from '../features/products/ProductList.astro';
+import { resolveHomePath } from '../features/settings/home';
+import { tenantDb } from '../features/tenant/context';
+import { themeFor } from '../themes/resolve';
+import { loadSections, safeHref } from '../features/theme/sections';
+import { getConfig } from '../config';
+import { listCategories } from '../features/categories/db';
+import { themeText } from '../features/theme/text';
+
+// A store can point `/` at a page or a single product instead of the catalog.
+// Rewriting rather than duplicating those templates keeps one implementation of
+// each, and it makes the canonical URL resolve to the real page — so the same
+// content served at `/` and at `/pages/<slug>` is not two indexable copies.
+// Anything unresolvable (never set, unpublished, deleted, deactivated) falls
+// through to the catalog: a 404 homepage would be edge-cached for everyone.
+const homePath = await resolveHomePath(tenantDb(), Astro.locals.settings?.homePage);
+if (homePath) return Astro.rewrite(homePath);
+
+// tulid M2: when the store's live theme install has home-page sections, render them (in the stored order) through
+// the theme's compiled section components. A store with no sections keeps the catalog home page. The full catalog,
+// with sorting and pagination, is always at /products.
+const theme = themeFor(Astro.locals);
+const install = Astro.locals.theme;
+const sections =
+  install && install.sections.length > 0
+    ? await loadSections(theme, install.sections, {
+        db: tenantDb(),
+        imageBaseUrl: getConfig().images.baseUrl,
+        currency: getConfig().currency,
+        responseHeaders: Astro.response.headers,
+        delivery: Astro.locals.settings?.imageDelivery,
+      })
+    : [];
+const IndexTemplate = theme.templates.index ?? 'div';
+const homeCategories =
+  theme.id === 'essentials' && sections.length > 0
+    ? (await listCategories(tenantDb())).slice(0, 2)
+    : [];
+const storeName = Astro.locals.settings?.storeName ?? 'This store';
+const promise = [1, 2, 3].flatMap((n) => {
+  const enabled = !install?.settings || install.settings[`promise_${n}_enabled`] !== false;
+  if (!enabled) return [];
+  const title = themeText(install?.settings, theme.manifest, `promise_${n}_title`);
+  if (!title) return [];
+  return [{
+    title,
+    detail: themeText(install?.settings, theme.manifest, `promise_${n}_detail`),
+    href: safeHref(themeText(install?.settings, theme.manifest, `promise_${n}_link`, 200)),
+  }];
+});
+---
+
+<Layout>
+  {
+    sections.length > 0 ? (
+      <div>
+      <IndexTemplate>
+        {sections.map(({ Component, model }) => (
+          <Component model={model} />
+        ))}
+      </IndexTemplate>
+      {theme.id === 'essentials' && (
+        <div>
+          {promise.length > 0 && (
+            <section class="border-y border-line" aria-label="Store promises">
+              <div class="grid gap-0 sm:grid-cols-3">
+                {promise.map((item, index) => (
+                  <div class:list={['flex items-baseline gap-3 py-5', index < promise.length - 1 && 'border-line sm:border-r sm:px-6', index === 0 && 'sm:px-0']}>
+                    {item.href ? (
+                      <a href={item.href}><b class="font-serif text-[28px] font-medium">{item.title}</b>{item.detail && <span class="text-sm text-muted"> {item.detail}</span>}</a>
+                    ) : (
+                      <span><b class="font-serif text-[28px] font-medium">{item.title}</b>{item.detail && <span class="text-sm text-muted"> {item.detail}</span>}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+          <section class="py-12 md:py-[72px]">
+            <p class="text-xs font-semibold uppercase tracking-[0.12em] text-muted">Collections</p>
+            <h2 class="mt-2 font-serif text-[30px] md:text-[40px]">Shop by category</h2>
+            <div class="mt-6 grid gap-3 md:grid-cols-3">
+              <a class="flex min-h-24 items-center rounded-[10px] border border-line p-4" href="/products">
+                <span><b class="block font-serif text-[22px]">All products</b><span class="text-sm text-muted">{storeName}</span></span>
+              </a>
+              {homeCategories.map((category) => (
+                <a class="flex min-h-24 items-center rounded-[10px] border border-line p-4" href={`/categories/${category.slug}`}>
+                  <b class="font-serif text-[22px]">{category.name}</b>
+                </a>
+              ))}
+            </div>
+          </section>
+          <section class="bg-surface">
+            <div class="grid items-center gap-8 py-12 md:grid-cols-2 md:py-[72px]">
+              <div>
+                <p class="text-xs font-semibold uppercase tracking-[0.12em] text-muted">About</p>
+                <h2 class="mt-2 font-serif text-[32px] md:text-[44px]">{storeName}</h2>
+                <p class="mt-4 max-w-[52ch] text-[17px] text-muted">A short range from {storeName}.</p>
+                <a class="mt-6 inline-flex min-h-12 items-center rounded-md border border-[#8C8780] px-4 font-semibold" href="/products">Shop all products</a>
+              </div>
+              <ol class="list-none border-t border-line">
+                <li class="flex gap-5 border-b border-line py-4"><span class="w-6 text-sm text-faint">01</span><b class="font-serif text-[22px]">Chosen for this store</b></li>
+                <li class="flex gap-5 border-b border-line py-4"><span class="w-6 text-sm text-faint">02</span><b class="font-serif text-[22px]">Sold only here</b></li>
+                <li class="flex gap-5 border-b border-line py-4"><span class="w-6 text-sm text-faint">03</span><b class="font-serif text-[22px]">Checkout on this server</b></li>
+              </ol>
+            </div>
+          </section>
+        </div>
+      )}
+      </div>
+    ) : (
+      <div>
+        {theme.id === 'essentials' && promise.length > 0 && (
+          <section class="border-b border-line" aria-label="Store promises">
+            <div class="grid gap-0 sm:grid-cols-3">
+              {promise.map((item, index) => (
+                <div class:list={['flex items-baseline gap-3 py-5', index < promise.length - 1 && 'border-line sm:border-r sm:px-6', index === 0 && 'sm:px-0']}>
+                  {item.href ? (
+                    <a href={item.href}><b class="font-serif text-[28px] font-medium">{item.title}</b>{item.detail && <span class="text-sm text-muted"> {item.detail}</span>}</a>
+                  ) : (
+                    <span><b class="font-serif text-[28px] font-medium">{item.title}</b>{item.detail && <span class="text-sm text-muted"> {item.detail}</span>}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+        <ProductList />
+      </div>
+    )
+  }
+</Layout>

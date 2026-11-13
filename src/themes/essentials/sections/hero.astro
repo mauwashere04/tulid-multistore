@@ -1,0 +1,67 @@
+---
+import type { HeroSectionModel } from '../../../features/storefront/models';
+import StoreImage from '../../../features/storefront/controls/StoreImage.astro';
+
+interface Props {
+  model: HeroSectionModel;
+}
+const { model } = Astro.props;
+---
+
+<section class="hero" data-section="hero">
+  <div class="hero-copy">
+    {model.eyebrow && <p class="eyebrow">{model.eyebrow}</p>}
+    <h1>{model.heading}</h1>
+    {model.subheading && <p class="sub">{model.subheading}</p>}
+    <div class="hero-actions">
+      {model.buttonLabel && model.buttonHref && <a class="btn" href={model.buttonHref}>{model.buttonLabel}</a>}
+      {model.button2Label && model.button2Href && <a class="btn second" href={model.button2Href}>{model.button2Label}</a>}
+    </div>
+  </div>
+  <div class="hero-media">
+    {
+      model.image ? (
+        <StoreImage image={model.image} class="hero-photo" />
+      ) : (
+        <div class="mosaic">
+          {model.tiles.slice(0, 3).map((tile) => (
+            <a href={tile.href}>
+              <StoreImage image={tile.image} class="tile-img" />
+              <span>{tile.name}</span>
+              <strong>{tile.formattedPrice}</strong>
+            </a>
+          ))}
+        </div>
+      )
+    }
+  </div>
+</section>
+
+<style>
+  .hero {
+    display: grid;
+    grid-template-columns: 5fr 7fr;
+    gap: 32px;
+    align-items: end;
+    padding: 48px 0 64px;
+  }
+  .eyebrow { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; color: var(--color-muted); margin-bottom: 12px; }
+  h1 { font-family: var(--font-serif); font-size: clamp(44px, 5.6vw, 80px); line-height: 1.08; font-weight: 500; letter-spacing: -0.02em; }
+  .sub { margin-top: 16px; max-width: 30ch; font-size: 18px; color: var(--color-muted); }
+  .hero-actions { display: flex; gap: 8px; margin-top: 24px; }
+  .btn { display: inline-flex; align-items: center; min-height: 48px; padding: 0 18px; border-radius: var(--radius-md, 6px); background: var(--color-brand); color: var(--color-on-brand); font-weight: 600; }
+  .btn.second { background: transparent; color: var(--color-ink); border: 1px solid var(--color-input, #8C8780); }
+  .hero-photo, .tile-img { width: 100%; height: 100%; object-fit: cover; border-radius: 10px; }
+  .mosaic { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .mosaic a { display: flex; flex-direction: column; gap: 4px; background: var(--color-surface); border-radius: 10px; overflow: hidden; min-height: 180px; }
+  .mosaic a:first-child { grid-row: span 2; }
+  .mosaic span { padding: 0 10px; font-weight: 500; }
+  .mosaic strong { padding: 0 10px 10px; }
+  @media (max-width: 767px) {
+    .hero { grid-template-columns: 1fr; padding: 20px 0 40px; align-items: start; }
+    .hero-actions { flex-direction: column; }
+    .hero-actions .btn { width: 100%; justify-content: center; }
+    .hero-media { order: 1; }
+    .hero-copy { order: 0; }
+  }
+</style>

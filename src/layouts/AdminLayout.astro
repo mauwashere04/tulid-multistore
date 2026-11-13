@@ -1,0 +1,493 @@
+---
+import { tenantDb } from '../features/tenant/context';
+import { getConfig } from '../config';
+import { paymentsInDemoMode } from '../features/payments';
+import { shippingFor } from '../features/shipping/effective';
+import { countUnresolvedInventoryExceptions } from '../features/orders/db';
+import { can, capabilityFor } from '../features/auth/roles';
+import { getRegistry } from '../features/tenant/registry';
+import { mediaUrl } from '../features/media/url';
+import AdminSidebar from '../components/admin/AdminSidebar.astro';
+import AdminTopbar from '../components/admin/AdminTopbar.astro';
+import ConfirmDialog from '../components/admin/ConfirmDialog.astro';
+import Icon from '../components/admin/Icon.astro';
+import type { AdminNavItem } from '../components/admin/nav';
+// Admin's OWN stylesheet — never global.css, which carries the active
+// storefront set's tokens and base-layer rules. A dark set would otherwise
+// restyle every authenticated Admin page (see src/styles/admin.css).
+import '../styles/admin.css';
+
+type Section =
+  | 'dashboard'
+  | 'products'
+  | 'orders'
+  | 'customers'
+  | 'categories'
+  | 'media'
+  | 'pages'
+  | 'navigation'
+  | 'shipping'
+  | 'stock'
+  | 'users'
+  | 'theme'
+  | 'payments'
+  | 'rails'
+  | 'supplier'
+  | 'settings'
+  | 'policies';
+
+interface Props {
+  title?: string;
+  active?: Section;
+}
+
+const { title, active = 'dashboard' } = Astro.props;
+const config = getConfig();
+const storeName = Astro.locals.settings?.storeName || config.storeName;
+const showSetupNudge =
+  !Astro.locals.settings?.setupComplete && Astro.url.pathname !== '/admin/setup';
+const admin = Astro.locals.admin;
+const pageTitle = title ? `${title} · ${storeName} · storepier` : `${storeName} · storepier`;
+const shippingIssue = shippingFor(Astro.locals.settings).issue;
+const db = tenantDb();
+const inventoryExceptionCount = await countUnresolvedInventoryExceptions(db);
+const unfulfilledCount =
+  (
+    await db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM orders WHERE status = 'paid' AND fulfillment_status = 'unfulfilled'`,
+      )
+      .first<{ n: number }>()
+  )?.n ?? 0;
+const reviewCount =
+  (
+    await db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM pending_payments
+         WHERE backend IN ('gcash', 'bank') AND status = 'pending' AND receipt_key IS NOT NULL`,
+      )
+      .first<{ n: number }>()
+  )?.n ?? 0;
+
+const currentKey =
+  active === 'categories' ? 'products' : active === 'rails' ? 'payments' : active;
+
+const allNav: AdminNavItem[] = [
+  { key: 'dashboard', label: 'Home', href: '/admin', icon: 'home', group: 'main' },
+  { key: 'orders', label: 'Orders', href: '/admin/orders', icon: 'orders', group: 'main', count: unfulfilledCount },
+  { key: 'products', label: 'Products', href: '/admin/products', icon: 'products', group: 'main' },
+  { key: 'customers', label: 'Customers', href: '/admin/customers', icon: 'customers', group: 'main' },
+  { key: 'theme', label: 'Theme', href: '/admin/theme', icon: 'theme', group: 'online' },
+  { key: 'pages', label: 'Pages', href: '/admin/pages', icon: 'pages', group: 'online' },
+  { key: 'navigation', label: 'Navigation', href: '/admin/navigation', icon: 'nav', group: 'online' },
+  { key: 'media', label: 'Media', href: '/admin/media', icon: 'media', group: 'online' },
+  { key: 'stock', label: 'Stock', href: '/admin/stock', icon: 'stock', group: 'ops' },
+  { key: 'shipping', label: 'Shipping', href: '/admin/shipping', icon: 'ship', group: 'ops' },
+  { key: 'payments', label: 'Payments', href: '/admin/payments', icon: 'pay', group: 'ops', count: reviewCount },
+  { key: 'supplier', label: 'Supplier export', href: '/admin/orders/supplier', icon: 'export', group: 'ops' },
+  { key: 'policies', label: 'Policies', href: '/admin/policies', icon: 'pages', group: 'foot' },
+  { key: 'settings', label: 'Settings', href: '/admin/settings', icon: 'settings', group: 'foot' },
+  { key: 'users', label: 'Users & access', href: '/admin/users', icon: 'users', group: 'foot' },
+];
+const nav = allNav
+  .filter((item) => can(admin?.role, capabilityFor(item.href)))
+  .map((item) => ({ ...item, current: item.key === currentKey }));
+nav.push({
+  key: 'view',
+  label: 'View store',
+  href: '/',
+  icon: 'ext',
+  group: 'foot',
+  external: true,
+  current: false,
+});
+
+const section = nav.find((item) => item.current);
+const leaf = active === 'dashboard' ? 'Home' : (title ?? section?.label ?? 'Home');
+const crumbs =
+  section && leaf !== section.label
+    ? [
+        { label: section.label, href: section.href },
+        { label: leaf },
+      ]
+    : [{ label: leaf }];
+
+const logoValue = Astro.locals.theme?.settings?.logo;
+const logoUrl = typeof logoValue === 'string' && logoValue ? mediaUrl(logoValue) : null;
+function initialsFrom(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'ST';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+const storeInitials = initialsFrom(storeName);
+const email = admin?.email ?? '';
+const role = admin?.role ?? '';
+const userInitials = email ? initialsFrom(email.split('@')[0].replace(/[._-]+/g, ' ')) : 'ME';
+const platformOrigin = getRegistry().platform?.canonicalOrigin ?? '';
+const host = Astro.url.host;
+const sidebarProps = {
+  items: nav,
+  storeName,
+  host,
+  logoUrl,
+  initials: storeInitials,
+  platformOrigin,
+};
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preload" href="/fonts/admin/ibm-plex-sans-400.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/admin/ibm-plex-sans-500.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/admin/ibm-plex-sans-600.woff2" as="font" type="font/woff2" crossorigin />
+    <title>{pageTitle}</title>
+  </head>
+  <body class="min-h-screen bg-paper text-ink antialiased">
+    <div class="shell">
+      <aside class="side">
+        <AdminSidebar {...sidebarProps} />
+      </aside>
+      <div class="main">
+        <AdminTopbar crumbs={crumbs} initials={userInitials} email={email || 'Signed in'} role={role} />
+        <div class="mtop">
+          <button type="button" class="menu" id="admin-menu-btn" aria-label="Open menu">
+            <Icon name="nav" size={22} />
+          </button>
+          <button type="button" class="st" id="admin-mobile-switcher" aria-label={`Switch store: ${storeName}`}>
+            {
+              logoUrl ? (
+                <img class="logo" src={logoUrl} alt="" width="28" height="28" />
+              ) : (
+                <span class="logo" aria-hidden="true">{storeInitials}</span>
+              )
+            }
+            <span class="name">{storeName}</span>
+            <Icon name="chev" size={16} />
+          </button>
+          <div class="r">
+            <button type="button" class="menu" id="admin-search-btn" aria-label="Search">
+              <Icon name="search" size={20} />
+            </button>
+            <div class="avatar-wrap" data-avatar>
+              <button type="button" class="avatar" aria-haspopup="menu" aria-expanded="false" aria-label={`Account menu for ${email}`}>
+                {userInitials}
+              </button>
+              <div class="avatar-menu" role="menu" hidden>
+                <p class="avatar-email">{email || 'Signed in'}</p>
+                <p class="faint">{role}</p>
+                <a role="menuitem" href="/admin/logout">Log out</a>
+              </div>
+            </div>
+          </div>
+        </div>
+        <form class="mobile-search" id="admin-mobile-search" action="/admin/orders" method="get" role="search" hidden>
+          <label class="sr-only" for="admin-search-mobile">Search orders, products, settings</label>
+          <input id="admin-search-mobile" name="q" type="search" placeholder="Search orders, products, settings…" autocomplete="off" />
+        </form>
+        <div class="page">
+          <div class="banner-stack">
+            {
+              showSetupNudge && (
+                <div class="banner">
+                  <Icon name="info" />
+                  <p>
+                    <strong>Finish setting up your store.</strong> Store name, payment status, and more.
+                  </p>
+                  <a class="btn sm" href="/admin/setup">Finish setup</a>
+                </div>
+              )
+            }
+            {
+              Astro.locals.settings && paymentsInDemoMode(Astro.locals.settings) && (
+                <div class="banner warn">
+                  <Icon name="alert" />
+                  <p>
+                    <strong>No real payment method configured.</strong> Only Demo checkout can take orders right now. They're recorded and tagged demo.
+                  </p>
+                  <a class="btn sm" href="/admin/payment-rails">Set up payments</a>
+                </div>
+              )
+            }
+            {
+              shippingIssue && (
+                <div class="banner bad">
+                  <Icon name="alert" />
+                  <p>
+                    <strong>Shipping checkout is blocked by invalid configuration:</strong> {shippingIssue.reason}
+                  </p>
+                  <a class="btn sm" href="/admin/shipping">Fix shipping</a>
+                </div>
+              )
+            }
+            {
+              inventoryExceptionCount > 0 && (
+                <div class="banner bad">
+                  <Icon name="alert" />
+                  <p>
+                    <strong>Inventory needs attention.</strong>{' '}
+                    {inventoryExceptionCount === 1
+                      ? '1 paid order line arrived'
+                      : `${inventoryExceptionCount} paid order lines arrived`}{' '}
+                    after its stock hold ended and could not be fully deducted.
+                  </p>
+                  <a class="btn sm" href="/admin/orders#inventory-exceptions">Review</a>
+                </div>
+              )
+            }
+          </div>
+          <slot />
+        </div>
+      </div>
+    </div>
+
+    <dialog id="admin-nav-drawer" class="nav-drawer" aria-label="Store admin">
+      <div class="side">
+        <AdminSidebar {...sidebarProps} />
+      </div>
+    </dialog>
+
+    <noscript>
+      <nav class="noscript-nav" aria-label="Store admin">
+        {nav.map((item) => <a href={item.href}>{item.label}</a>)}
+      </nav>
+    </noscript>
+
+    <ConfirmDialog />
+
+    <script>
+      const menuBtn = document.getElementById('admin-menu-btn');
+      const drawer = document.getElementById('admin-nav-drawer');
+      if (menuBtn instanceof HTMLButtonElement && drawer instanceof HTMLDialogElement) {
+        menuBtn.addEventListener('click', () => {
+          drawer.showModal();
+          const focusable = drawer.querySelector('a, button');
+          if (focusable instanceof HTMLElement) focusable.focus();
+        });
+        drawer.addEventListener('close', () => {
+          closeSwitchers();
+          menuBtn.focus();
+        });
+        drawer.addEventListener('click', (event) => {
+          if (event.target === drawer) drawer.close();
+        });
+      }
+
+      const searchBtn = document.getElementById('admin-search-btn');
+      const mobileSearch = document.getElementById('admin-mobile-search');
+      searchBtn?.addEventListener('click', () => {
+        if (!(mobileSearch instanceof HTMLElement)) return;
+        mobileSearch.hidden = !mobileSearch.hidden;
+        if (!mobileSearch.hidden) mobileSearch.querySelector('input')?.focus();
+      });
+
+      document.addEventListener('keydown', (event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+          event.preventDefault();
+          const desktop = document.getElementById('admin-search');
+          if (desktop instanceof HTMLInputElement && desktop.offsetParent !== null) {
+            desktop.focus();
+            return;
+          }
+          if (mobileSearch instanceof HTMLElement) {
+            mobileSearch.hidden = false;
+            mobileSearch.querySelector('input')?.focus();
+          }
+        }
+      });
+
+      function closeSwitchers(except?: Element) {
+        document.querySelectorAll('[data-switcher]').forEach((wrap) => {
+          if (except && wrap === except) return;
+          const pop = wrap.querySelector('.pop');
+          const button = wrap.querySelector('.switcher');
+          if (pop instanceof HTMLElement) pop.hidden = true;
+          if (button instanceof HTMLButtonElement) button.setAttribute('aria-expanded', 'false');
+        });
+      }
+
+      document.querySelectorAll('[data-switcher]').forEach((wrap) => {
+        const button = wrap.querySelector('.switcher');
+        const pop = wrap.querySelector('.pop');
+        if (!(button instanceof HTMLButtonElement) || !(pop instanceof HTMLElement)) return;
+        const options = () => Array.from(pop.querySelectorAll('[role="option"]'));
+        let index = 0;
+        const open = () => {
+          closeSwitchers(wrap);
+          pop.hidden = false;
+          button.setAttribute('aria-expanded', 'true');
+          index = 0;
+          const first = options()[0];
+          if (first instanceof HTMLElement) first.focus();
+        };
+        const close = (returnFocus: boolean) => {
+          pop.hidden = true;
+          button.setAttribute('aria-expanded', 'false');
+          if (returnFocus) button.focus();
+        };
+        button.addEventListener('click', () => {
+          if (pop.hidden) open();
+          else close(false);
+        });
+        button.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown') {
+            event.preventDefault();
+            open();
+          }
+        });
+        pop.addEventListener('keydown', (event) => {
+          const list = options();
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            close(true);
+          } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            if (list.length === 0) return;
+            index = event.key === 'ArrowDown' ? (index + 1) % list.length : (index - 1 + list.length) % list.length;
+            const next = list[index];
+            if (next instanceof HTMLElement) next.focus();
+          }
+        });
+      });
+
+      const mobileSwitcher = document.getElementById('admin-mobile-switcher');
+      mobileSwitcher?.addEventListener('click', () => {
+        if (!(drawer instanceof HTMLDialogElement) || !(menuBtn instanceof HTMLButtonElement)) return;
+        if (!drawer.open) drawer.showModal();
+        const trigger = drawer.querySelector('[data-switcher] .switcher');
+        if (trigger instanceof HTMLButtonElement) trigger.click();
+      });
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        document.querySelectorAll('[data-switcher]').forEach((wrap) => {
+          const pop = wrap.querySelector('.pop');
+          const button = wrap.querySelector('.switcher');
+          if (pop instanceof HTMLElement && !pop.hidden && button instanceof HTMLButtonElement) {
+            pop.hidden = true;
+            button.setAttribute('aria-expanded', 'false');
+            button.focus();
+          }
+        });
+        document.querySelectorAll('[data-avatar]').forEach((wrap) => {
+          const menu = wrap.querySelector('.avatar-menu');
+          const button = wrap.querySelector('.avatar');
+          if (menu instanceof HTMLElement && !menu.hidden && button instanceof HTMLButtonElement) {
+            menu.hidden = true;
+            button.setAttribute('aria-expanded', 'false');
+            button.focus();
+          }
+        });
+      });
+
+      document.addEventListener('click', (event) => {
+        const target = event.target;
+        if (!(target instanceof Node)) return;
+        document.querySelectorAll('[data-switcher]').forEach((wrap) => {
+          if (!wrap.contains(target)) {
+            const pop = wrap.querySelector('.pop');
+            const button = wrap.querySelector('.switcher');
+            if (pop instanceof HTMLElement) pop.hidden = true;
+            if (button instanceof HTMLButtonElement) button.setAttribute('aria-expanded', 'false');
+          }
+        });
+        document.querySelectorAll('[data-avatar]').forEach((wrap) => {
+          if (!wrap.contains(target)) {
+            const menu = wrap.querySelector('.avatar-menu');
+            const button = wrap.querySelector('.avatar');
+            if (menu instanceof HTMLElement) menu.hidden = true;
+            if (button instanceof HTMLButtonElement) button.setAttribute('aria-expanded', 'false');
+          }
+        });
+      });
+
+      document.querySelectorAll('[data-avatar] .avatar').forEach((button) => {
+        if (!(button instanceof HTMLButtonElement)) return;
+        const menu = button.parentElement?.querySelector('.avatar-menu');
+        button.addEventListener('click', () => {
+          if (!(menu instanceof HTMLElement)) return;
+          menu.hidden = !menu.hidden;
+          button.setAttribute('aria-expanded', menu.hidden ? 'false' : 'true');
+        });
+      });
+      const askDialog = document.getElementById('admin-confirm');
+      const askBody = document.getElementById('admin-confirm-body');
+      const askOk = document.getElementById('admin-confirm-ok');
+      function adminAsk(message: string, tone?: string): Promise<boolean> {
+        if (!(askDialog instanceof HTMLDialogElement) || !(askBody instanceof HTMLElement)) {
+          return Promise.resolve(false);
+        }
+        askBody.textContent = message;
+        if (askOk instanceof HTMLButtonElement) {
+          askOk.classList.toggle('danger', tone === 'danger');
+          askOk.classList.toggle('primary', tone !== 'danger');
+        }
+        askDialog.showModal();
+        return new Promise((resolve) => {
+          const onClose = () => {
+            askDialog.removeEventListener('close', onClose);
+            resolve(askDialog.returnValue === 'ok');
+          };
+          askDialog.addEventListener('close', onClose);
+        });
+      }
+      (window as unknown as { adminAsk: typeof adminAsk }).adminAsk = adminAsk;
+
+      document.addEventListener(
+        'submit',
+        (event) => {
+          const form = event.target;
+          if (!(form instanceof HTMLFormElement)) return;
+          const message = form.getAttribute('data-ask');
+          if (!message || form.dataset.asked === '1') return;
+          event.preventDefault();
+          const trigger = event.submitter instanceof HTMLElement ? event.submitter : form;
+          void adminAsk(message, form.getAttribute('data-ask-tone') ?? undefined).then((ok) => {
+            if (!ok) {
+              trigger.focus();
+              return;
+            }
+            form.dataset.asked = '1';
+            const submitter = event.submitter;
+            if (submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement) form.requestSubmit(submitter);
+            else form.requestSubmit();
+          });
+        },
+        true,
+      );
+
+      document.addEventListener(
+        'click',
+        (event) => {
+          const target = event.target;
+          if (!(target instanceof Element)) return;
+          const el = target.closest('[data-ask]');
+          if (!(el instanceof HTMLElement) || el instanceof HTMLFormElement) return;
+          if (el.dataset.asked === '1') {
+            delete el.dataset.asked;
+            return;
+          }
+          const message = el.getAttribute('data-ask');
+          if (!message) return;
+          event.preventDefault();
+          event.stopPropagation();
+          void adminAsk(message, el.getAttribute('data-ask-tone') ?? undefined).then((ok) => {
+            if (!ok) {
+              el.focus();
+              return;
+            }
+            el.dataset.asked = '1';
+            el.click();
+          });
+        },
+        true,
+      );
+    </script>
+  </body>
+</html>

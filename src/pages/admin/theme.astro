@@ -1,0 +1,495 @@
+---
+export const prerender = false;
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import EditorLayout from '../../layouts/EditorLayout.astro';
+import Toast from '../../components/admin/Toast.astro';
+import { adminErrorMessage } from '../../components/admin/notices';
+import ThemeField from '../../components/ThemeField.astro';
+import { formatDate, getConfig } from '../../config';
+import { tenantDb } from '../../features/tenant/context';
+import { listCategories } from '../../features/categories/db';
+import { listInstalls } from '../../features/theme/db';
+import { displayValue, sectionFieldName, settingName } from '../../features/theme/editor';
+import { contrastRatio } from '../../features/theme/contrast';
+import { MAX_SECTIONS } from '../../features/theme/installs';
+import { THEMES } from '../../themes/registry';
+import { getTheme } from '../../themes/resolve';
+
+// Admin → Theme (tulid M2). Owner and platform only (the gate enforces the `theme` capability). The form is generated
+// from the selected theme's manifest: the theme-wide settings (colours, fonts, corner radius, logo) and, per section,
+// that section's own fields. Only a DRAFT is edited; customers keep seeing the live install until it is published.
+const db = tenantDb();
+const installs = await listInstalls(db);
+const live = installs.find((install) => install.role === 'live');
+const wanted = Astro.url.searchParams.get('install');
+const editing = wanted ? installs.find((install) => install.id === wanted && install.role === 'draft') ?? null : null;
+const entry = editing ? getTheme(editing.themeId) : null;
+const manifest = entry?.manifest ?? null;
+const categories = (await listCategories(db)).map((category) => ({ slug: category.slug, name: category.name }));
+const imageBase = getConfig().images.baseUrl;
+const themeChoices = Object.values(THEMES).map((theme) => ({ id: theme.id, name: theme.manifest.name }));
+const notice = Astro.url.searchParams.get('notice');
+const error = Astro.url.searchParams.get('error');
+const saved = Astro.url.searchParams.get('saved') === '1';
+const errorText = adminErrorMessage(error);
+const invalidLabels = new Set(
+  (error ?? '')
+    .split(/(?<=\.)\s+/)
+    .map((part) => part.match(/^(.*) was not valid and was left unchanged\.?$/)?.[1] ?? '')
+    .filter(Boolean),
+);
+const fieldError = (label: string) => (invalidLabels.has(label) ? `${label} was not valid and was left unchanged.` : '');
+// The timestamp makes every preview link unique, so a cached copy of the same URL can never stand in for it.
+const previewHref = (id: string) => `/?preview_install=${encodeURIComponent(id)}&t=${Date.now()}`;
+const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
+const CARD_FIELDS = new Set(['font_body', 'font_heading', 'radius']);
+const FONT_PAIRS = [
+  { id: 'fraunces|inter', label: 'Fraunces + Inter', heading: 'Fraunces', body: 'Inter' },
+  { id: 'libre-caslon|source-sans-3', label: 'Caslon + Source Sans', heading: 'Libre Caslon Text', body: 'Source Sans 3' },
+  { id: 'manrope|manrope', label: 'Manrope', heading: 'Manrope', body: 'Manrope' },
+  { id: 'space-grotesk|inter', label: 'Space Grotesk + Inter', heading: 'Space Grotesk', body: 'Inter' },
+];
+const RADIUS_CARDS = [
+  { value: 0, label: 'Sharp' },
+  { value: 6, label: 'Soft' },
+  { value: 12, label: 'Round' },
+];
+const contrastNote = (foreground: string, background: string, label: string) => {
+  const ratio = contrastRatio(foreground, background);
+  if (ratio == null) return null;
+  const pass = ratio >= 4.5;
+  return { pass, text: `${pass ? '✓ ' : ''}${label} ${ratio.toFixed(1)}:1 · ${pass ? 'passes' : 'fails'} AA` };
+};
+const fontHeadingNow = editing && manifest
+  ? String(displayValue(manifest.settings_schema.find((field) => field.id === 'font_heading') ?? manifest.settings_schema[0], editing.settings.font_heading, manifest) ?? '')
+  : '';
+const fontBodyNow = editing && manifest
+  ? String(displayValue(manifest.settings_schema.find((field) => field.id === 'font_body') ?? manifest.settings_schema[0], editing.settings.font_body, manifest) ?? '')
+  : '';
+const radiusField = manifest?.settings_schema.find((field) => field.id === 'radius');
+const radiusNow = editing && manifest && radiusField ? Number(displayValue(radiusField, editing.settings.radius, manifest)) : NaN;
+const fontStack = (id: string) => manifest?.fonts.find((font) => font.id === id)?.stack ?? '';
+---
+
+{!editing && (
+<AdminLayout title="Theme" active="theme">
+  <header class="ph">
+    <div>
+      <h1>Theme</h1>
+      <p class="sub">Customers see the live theme until you publish a draft.</p>
+    </div>
+    <div class="actions">
+      <form method="POST" action="/api/admin/theme">
+        <input type="hidden" name="_action" value="create_draft" />
+        <button type="submit" class="btn primary">New draft from live theme</button>
+      </form>
+    </div>
+  </header>
+  {notice && <Toast message={notice} />}
+  {errorText && <Toast kind="bad" message={errorText} />}
+
+  <p class="mb-6 max-w-2xl text-sm text-muted">
+    Customers see the <strong>live</strong> theme. Changes are made on a <strong>draft</strong>: preview it on your own
+    store address, then publish it. Publishing switches over in one step, and the previous live theme stays as a draft
+    so you can publish it again to go back.
+  </p>
+
+  <div class="mb-10 sm:overflow-x-auto">
+    <table class="admin-table w-full text-left text-sm sm:min-w-[40rem]">
+      <thead>
+        <tr class="border-b border-line text-[12px] font-medium text-faint">
+          <th class="py-3 pr-4 font-normal">Name</th>
+          <th class="py-3 pr-4 font-normal">Theme</th>
+          <th class="py-3 pr-4 font-normal">Status</th>
+          <th class="py-3 pr-4 font-normal">Updated</th>
+          <th class="py-3 text-right font-normal">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          installs.map((install) => (
+            <tr class="border-b border-line">
+              <td class="py-3 pr-4 font-medium">{install.name}</td>
+              <td data-label="Theme" class="py-3 pr-4">{themeName(install.themeId)} {install.themeVersion}</td>
+              <td data-label="Status" class="py-3 pr-4"><span class:list={['chip', install.role === 'live' ? 'ok' : 'warn']}>{install.role === 'live' ? 'Live' : 'Draft'}</span></td>
+              <td data-label="Updated" class="py-3 pr-4">{formatDate(install.updatedAt)}</td>
+              <td data-label="" class="py-3 text-right">
+                <div class="flex flex-wrap justify-end gap-4 text-xs uppercase tracking-widest">
+                  {install.role === 'draft' && (
+                    <>
+                      <a href={`/admin/theme?install=${install.id}`} class="btn sm">Customize</a>
+                      <a href={previewHref(install.id)} target="_blank" rel="noopener" class="row-action">Preview</a>
+                      <form method="POST" action="/api/admin/theme">
+                        <input type="hidden" name="_action" value="delete_draft" />
+                        <input type="hidden" name="install" value={install.id} />
+                        <button type="submit" data-ask="Delete this draft?" data-ask-tone="danger" class="row-action danger">Delete</button>
+                      </form>
+                    </>
+                  )}
+                  {install.role === 'live' && <a href="/" target="_blank" rel="noopener" class="row-action">View store</a>}
+                </div>
+              </td>
+            </tr>
+          ))
+        }
+        {installs.length === 0 && (
+          <tr><td colspan="5" class="py-8 text-center text-faint">No theme install yet. This store shows its default theme. Create a draft to customise it.</td></tr>
+        )}
+      </tbody>
+    </table>
+  </div>
+</AdminLayout>
+)}
+
+{
+  editing && entry && manifest && (
+    <EditorLayout draftName={editing.name} liveName={live?.name ?? 'Default'} previewHref={previewHref(editing.id)} host={Astro.url.host}>
+      {saved && !errorText && <Toast message="Saved." />}
+      {errorText && <Toast kind="bad" message={errorText} />}
+      <form id="theme-editor" method="POST" action="/api/admin/theme" enctype="multipart/form-data" class="editor-panel" data-theme-form>
+        <input type="hidden" name="_action" value="save" />
+        <input type="hidden" name="install" value={editing.id} />
+        {/* Pressing Enter in a text field submits with the FIRST submit button. Make that a plain save, not the
+            Up/Down/Remove of the first section. */}
+        <button type="submit" name="_op" value="save" tabindex="-1" aria-hidden="true" class="sr-only">Save</button>
+        <div class="editor-tabs" role="tablist" aria-label="Editor">
+          <button type="button" role="tab" data-editor-tab="brand" aria-selected="true">Brand</button>
+          <button type="button" role="tab" data-editor-tab="home" aria-selected="false">Home page</button>
+          <button type="button" role="tab" data-editor-tab="theme" aria-selected="false">Theme</button>
+        </div>
+
+        <fieldset class="space-y-4 panel" data-editor-panel="theme" hidden>
+          <legend class="mb-3 font-semibold text-[13px] font-medium text-ink">Theme</legend>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">
+              <span>Name</span>
+              <input type="text" name="name" value={editing.name} maxlength="60" class="w-full rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal" />
+            </label>
+            <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">
+              <span>Theme</span>
+              <select name="theme_id" class="w-full rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal">
+                {themeChoices.map((choice) => (
+                  <option value={choice.id} selected={choice.id === entry.id}>{choice.name}</option>
+                ))}
+              </select>
+              <span class="normal-case tracking-normal text-muted">Changing the theme takes effect after you save; settings with the same name carry over.</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="space-y-4 panel" data-editor-panel="brand">
+          <legend class="mb-3 font-semibold text-[13px] font-medium text-ink">Brand</legend>
+          <div class="grid gap-4 sm:grid-cols-2">
+            {manifest.settings_schema.filter((field) => field.type === 'color').map((field) => {
+              const value = String(displayValue(field, editing.settings[field.id], manifest) ?? '');
+              const paperField = manifest.settings_schema.find((item) => item.id === 'color_paper');
+              const paper = paperField ? String(displayValue(paperField, editing.settings.color_paper, manifest) ?? '#ffffff') : '#ffffff';
+              const mode = field.id === 'color_brand' || field.id === 'color_brand_hover'
+                ? 'button'
+                : field.id === 'color_paper'
+                  ? 'paper'
+                  : field.id === 'color_accent' || field.id === 'color_ink'
+                    ? 'page'
+                    : 'swatch';
+              const note = mode === 'button'
+                ? contrastNote('#ffffff', value, 'Button text')
+                : mode === 'page'
+                  ? contrastNote(value, /^#[0-9a-fA-F]{6}$/.test(paper) ? paper : '#ffffff', 'On page')
+                  : null;
+              return (
+                <div data-contrast={mode} data-css-var={field.cssVar}>
+                  <ThemeField field={field} name={settingName(field.id)} value={displayValue(field, editing.settings[field.id], manifest)} manifest={manifest} categories={categories} imageBase={imageBase} />
+                  {note && <p class:list={['contrast', note.pass ? 'ok' : 'bad']}>{note.text}</p>}
+                </div>
+              );
+            })}
+          </div>
+          <div class="pair-grid" role="radiogroup" aria-label="Font pair">
+            {FONT_PAIRS.map((pair) => {
+              const [headingId, bodyId] = pair.id.split('|');
+              const selected = fontHeadingNow === headingId && fontBodyNow === bodyId;
+              return (
+                <label class="pair">
+                  <input type="radio" name="font_pair" value={pair.id} checked={selected} data-serif={fontStack(headingId)} data-sans={fontStack(bodyId)} />
+                  <span class="aa"><span style={`font-family: '${pair.heading}', serif`}>Aa</span> <span style={`font-family: '${pair.body}', sans-serif`}>Aa</span></span>
+                  <small>{pair.label}</small>
+                </label>
+              );
+            })}
+          </div>
+          <div class="radius-grid" role="radiogroup" aria-label="Corner radius">
+            {RADIUS_CARDS.map((card) => (
+              <label class="radius-card">
+                <input type="radio" name={settingName('radius')} value={card.value} checked={radiusNow === card.value} />
+                <i style={`border-top-left-radius: ${card.value}px`}></i>
+                {card.label}
+              </label>
+            ))}
+          </div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            {manifest.settings_schema.filter((field) => field.type !== 'color' && !CARD_FIELDS.has(field.id)).map((field) => (
+              <ThemeField
+                field={field}
+                name={settingName(field.id)}
+                value={displayValue(field, editing.settings[field.id], manifest)}
+                manifest={manifest}
+                categories={categories}
+                imageBase={imageBase}
+                invalid={invalidLabels.has(field.label)}
+                invalidMessage={fieldError(field.label)}
+              />
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset class="space-y-4 panel" data-editor-panel="home" hidden>
+          <legend class="mb-3 font-semibold text-[13px] font-medium text-ink">Home page</legend>
+          <p class="text-sm text-muted">
+            Drag a section by its handle, or use Up and Down. With no sections, the home page shows the product catalog.
+          </p>
+          <ol class="space-y-3" data-sections>
+            {
+              editing.sections.map((section, index) => {
+                const def = manifest.sections[section.type];
+                if (!def) return null;
+                return (
+                  <li class="rounded-md border border-line bg-white p-4" data-section-item>
+                    <input type="hidden" name="order" value={section.id} />
+                    <input type="hidden" name={`type_${section.id}`} value={section.type} />
+                    <div class="mb-3 flex items-center justify-between gap-3">
+                      <span class="flex items-center gap-3">
+                        <button type="button" data-drag-handle aria-label={`Drag ${def.label}`} class="cursor-grab select-none px-1 text-lg leading-none text-faint">&#8942;&#8942;</button>
+                        <strong class="text-sm">{def.label}</strong>
+                      </span>
+                      <span class="flex gap-4 text-xs uppercase tracking-widest">
+                        <button type="submit" name="_op" value={`up:${section.id}`} disabled={index === 0} class="text-accent hover:underline disabled:text-faint disabled:no-underline">Up</button>
+                        <button type="submit" name="_op" value={`down:${section.id}`} disabled={index === editing.sections.length - 1} class="text-accent hover:underline disabled:text-faint disabled:no-underline">Down</button>
+                        <button type="submit" name="_op" value={`remove:${section.id}`} class="text-red-600 hover:underline">Remove</button>
+                      </span>
+                    </div>
+                    <div class="grid gap-4 sm:grid-cols-2">
+                      {def.schema.map((field) => (
+                        <ThemeField
+                          field={field}
+                          name={sectionFieldName(section.id, field.id)}
+                          value={displayValue(field, section.settings[field.id], manifest)}
+                          manifest={manifest}
+                          categories={categories}
+                          imageBase={imageBase}
+                          invalid={invalidLabels.has(`${def.label}: ${field.label}`)}
+                          invalidMessage={fieldError(`${def.label}: ${field.label}`)}
+                        />
+                      ))}
+                    </div>
+                  </li>
+                );
+              })
+            }
+          </ol>
+          {editing.sections.length === 0 && <p class="text-sm text-faint">No sections yet.</p>}
+          {
+            editing.sections.length < MAX_SECTIONS && (
+              <div class="flex flex-wrap items-end gap-3">
+                <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">
+                  <span>Add a section</span>
+                  <select name="add_type" class="rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal">
+                    {Object.entries(manifest.sections).map(([type, def]) => (
+                      <option value={type}>{def.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <button type="submit" name="_op" value="add" class="rounded-md border border-[#8E918A] px-4 py-2 text-xs font-medium uppercase tracking-wider hover:border-brand">
+                  Add
+                </button>
+              </div>
+            )
+          }
+        </fieldset>
+
+        <fieldset class="space-y-2">
+          <legend class="mb-3 font-semibold text-[13px] font-medium text-ink">Menus</legend>
+          <p class="text-sm text-muted">
+            The header and footer menus are edited in <a href="/admin/navigation" class="text-accent hover:underline">Navigation</a>.
+            They are shared by every theme and apply as soon as you save them there, not when you publish.
+          </p>
+        </fieldset>
+
+        <div class="editor-foot">
+          <span class="chip neutral">Draft only</span>
+          <p>Customers see the live theme until you publish.</p>
+        </div>
+      </form>
+      <div class="editor-stage" data-stage>
+        <p class="stage-meta">Previewing draft · Home · <span data-width-label>1280</span>px</p>
+        <div class="browser">
+          <div class="url">{Astro.url.host}</div>
+          <div class="frame-wrap" data-frame>
+            <iframe src={previewHref(editing.id)} title="Storefront preview"></iframe>
+          </div>
+        </div>
+      </div>
+    </EditorLayout>
+  )
+}
+
+  <script>
+    // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
+    // Drag-and-drop ordering. The order that is saved is the DOM order of the hidden `order` inputs inside each
+    // section, so moving the element is all that is needed. Up/Down buttons work without JavaScript.
+    function contrastRatio(a, b) {
+      if (!/^#[0-9a-fA-F]{6}$/.test(a) || !/^#[0-9a-fA-F]{6}$/.test(b)) return null;
+      const lum = (hex) => {
+        const n = parseInt(hex.slice(1), 16);
+        const channel = (shift) => {
+          const s = ((n >> shift) & 255) / 255;
+          return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        };
+        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
+      };
+      const hi = Math.max(lum(a), lum(b));
+      const lo = Math.min(lum(a), lum(b));
+      return (hi + 0.05) / (lo + 0.05);
+    }
+    function paperColor() {
+      const input = document.querySelector('[data-contrast="paper"] [data-hex]');
+      const value = input instanceof HTMLInputElement ? input.value.trim() : '#ffffff';
+      return /^#[0-9a-fA-F]{6}$/.test(value) ? value : '#ffffff';
+    }
+    function paintContrast(block) {
+      const note = block.querySelector('.contrast');
+      if (!(note instanceof HTMLElement)) return;
+      const hex = block.querySelector('[data-hex]');
+      const value = hex instanceof HTMLInputElement ? hex.value.trim() : '';
+      const mode = block.getAttribute('data-contrast');
+      const button = mode === 'button';
+      const ratio = contrastRatio(button ? '#ffffff' : value, button ? value : paperColor());
+      if (ratio == null) return;
+      const pass = ratio >= 4.5;
+      const label = button ? 'Button text' : 'On page';
+      note.textContent = `${pass ? '✓ ' : ''}${label} ${ratio.toFixed(1)}:1 · ${pass ? 'passes' : 'fails'} AA`;
+      note.classList.toggle('ok', pass);
+      note.classList.toggle('bad', !pass);
+    }
+    const previewVars = {};
+    function pushPreview(name, value) {
+      const frame = document.querySelector('[data-frame] iframe');
+      if (!(frame instanceof HTMLIFrameElement) || !frame.contentDocument?.head) return;
+      let style = frame.contentDocument.getElementById('editor-live-vars');
+      if (!style) {
+        style = frame.contentDocument.createElement('style');
+        style.id = 'editor-live-vars';
+        frame.contentDocument.head.appendChild(style);
+      }
+      previewVars[name] = value;
+      style.textContent = `:root{${Object.entries(previewVars).map(([key, item]) => `${key}:${item}`).join(';')}}`;
+    }
+    document.querySelectorAll('[data-contrast]').forEach((block) => {
+      block.addEventListener('input', (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLInputElement) || !(block instanceof HTMLElement)) return;
+        const hex = block.querySelector('[data-hex]');
+        const picker = block.querySelector('input[type="color"]');
+        if (target.type === 'color' && hex instanceof HTMLInputElement) hex.value = target.value;
+        if (target.hasAttribute('data-hex') && picker instanceof HTMLInputElement && /^#[0-9a-fA-F]{6}$/.test(target.value.trim())) {
+          picker.value = target.value.trim();
+        }
+        paintContrast(block);
+        if (block.getAttribute('data-contrast') === 'paper') {
+          document.querySelectorAll('[data-contrast="page"]').forEach((other) => {
+            if (other instanceof HTMLElement) paintContrast(other);
+          });
+        }
+        const cssVar = target.getAttribute('data-css-var') || block.getAttribute('data-css-var');
+        const current = hex instanceof HTMLInputElement ? hex.value.trim() : target.value;
+        if (cssVar && /^#[0-9a-fA-F]{6}$/.test(current)) pushPreview(cssVar, current);
+      });
+    });
+    document.querySelectorAll('input[name="s_radius"]').forEach((input) => {
+      input.addEventListener('change', () => {
+        if (input instanceof HTMLInputElement) pushPreview('--radius-md', `${input.value}px`);
+      });
+    });
+    document.querySelectorAll('input[name="font_pair"]').forEach((input) => {
+      input.addEventListener('change', () => {
+        if (!(input instanceof HTMLInputElement) || !input.checked) return;
+        const serif = input.getAttribute('data-serif');
+        const sans = input.getAttribute('data-sans');
+        if (serif) pushPreview('--font-serif', serif);
+        if (sans) pushPreview('--font-sans', sans);
+      });
+    });
+    document.querySelectorAll('[data-editor-tab]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const name = button.getAttribute('data-editor-tab');
+        document.querySelectorAll('[data-editor-tab]').forEach((other) => {
+          if (other instanceof HTMLElement) other.setAttribute('aria-selected', other === button ? 'true' : 'false');
+        });
+        document.querySelectorAll('[data-editor-panel]').forEach((panel) => {
+          if (panel instanceof HTMLElement) panel.hidden = panel.getAttribute('data-editor-panel') !== name;
+        });
+      });
+    });
+    const list = document.querySelector('[data-sections]');
+    if (list) {
+      let dragged = null;
+      for (const handle of list.querySelectorAll('[data-drag-handle]')) {
+        const item = handle.closest('li');
+        // Only draggable while the handle is held, so text inside the fields can still be selected.
+        handle.addEventListener('mousedown', () => {
+          item.draggable = true;
+        });
+      }
+      list.addEventListener('dragstart', (event) => {
+        const item = event.target.closest?.('li[data-section-item]');
+        if (!item) return;
+        dragged = item;
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', '');
+        item.classList.add('opacity-50');
+      });
+      list.addEventListener('dragover', (event) => {
+        if (!dragged) return;
+        event.preventDefault();
+        const over = event.target.closest?.('li[data-section-item]');
+        if (!over || over === dragged) return;
+        const box = over.getBoundingClientRect();
+        const after = event.clientY > box.top + box.height / 2;
+        over.parentNode.insertBefore(dragged, after ? over.nextSibling : over);
+      });
+      list.addEventListener('dragend', () => {
+        if (!dragged) return;
+        dragged.classList.remove('opacity-50');
+        dragged.draggable = false;
+        dragged = null;
+      });
+    }
+  </script>
+<style>
+  .contrast { margin-top: 4px; font-size: 12px; font-weight: 500; }
+  .contrast.ok { color: #0F766E; }
+  .contrast.bad { color: #B42318; }
+  .pair-grid, .radius-grid { display: grid; gap: 8px; margin-top: 16px; }
+  .pair-grid { grid-template-columns: 1fr 1fr; }
+  .radius-grid { grid-template-columns: repeat(3, 1fr); }
+  .pair, .radius-card {
+    position: relative;
+    border: 1px solid #8E918A;
+    border-radius: 8px;
+    background: #fff;
+    cursor: pointer;
+    min-height: 72px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+  }
+  .radius-card { min-height: 56px; align-items: center; font-size: 12px; color: #52525B; }
+  .pair input, .radius-card input { position: absolute; opacity: 0; inset: 0; }
+  .pair:has(input:checked), .radius-card:has(input:checked) { border: 2px solid #0F766E; background: #E7F2F0; padding: 9px 11px; }
+  .pair .aa { font-size: 22px; line-height: 28px; }
+  .pair small { color: #66666E; font-size: 12px; }
+  .radius-card i { width: 28px; height: 16px; border: 2px solid #52525B; border-bottom: 0; border-right: 0; display: block; }
+  .row-action { min-height: 44px; display: inline-flex; align-items: center; color: #0F766E; }
+  .row-action.danger { color: #B42318; }
+</style>

@@ -1,0 +1,33 @@
+---
+import type { HeroSectionModel } from '../../../features/storefront/models';
+import StoreImage from '../../../features/storefront/controls/StoreImage.astro';
+
+/** Hero banner: a heading, an optional line of text, an optional background image and an optional button. */
+interface Props {
+  model: HeroSectionModel;
+}
+
+const { model } = Astro.props;
+---
+
+<section class="relative isolate overflow-hidden rounded-lg bg-surface ring-1 ring-line" data-section="hero">
+  {
+    model.image && (
+      <StoreImage image={model.image} class="absolute inset-0 -z-10 h-full w-full object-cover opacity-30" />
+    )
+  }
+  <div class="mx-auto max-w-3xl px-6 py-20 text-center sm:py-28">
+    <h1 class="font-serif text-4xl tracking-tight sm:text-6xl">{model.heading}</h1>
+    {model.subheading && <p class="mt-4 text-lg text-muted">{model.subheading}</p>}
+    {
+      model.buttonLabel && model.buttonHref && (
+        <a
+          href={model.buttonHref}
+          class="mt-8 inline-block rounded-md bg-brand px-6 py-3 text-sm font-medium text-on-brand transition-colors hover:bg-brand-hover"
+        >
+          {model.buttonLabel}
+        </a>
+      )
+    }
+  </div>
+</section>

@@ -1,0 +1,48 @@
+---
+export const prerender = false;
+import PlatformLayout from '../../layouts/PlatformLayout.astro';
+import { consumePlatformLink, isPlatformAdmin, readPlatformLink, startMemberSession, startOperatorSession } from '../../features/platform/platformAuth';
+import { platformAudit } from '../../features/platform/actions';
+
+// GET shows a confirmation button only (mail scanners fetch GET URLs); POST spends the link and starts the session.
+const secure = Astro.url.protocol === 'https:';
+let token = Astro.url.searchParams.get('token');
+let failure = '';
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  token = String(form.get('token') ?? '');
+  const email = await consumePlatformLink(token);
+  if (!email) {
+    failure = 'This link is invalid, expired, or already used. Request a new one.';
+  } else {
+    if (isPlatformAdmin(email)) await startOperatorSession(Astro.cookies, email, secure);
+    else await startMemberSession(Astro.cookies, email, secure);
+    await platformAudit(email, 'login', null);
+    return Astro.redirect('/platform', 303);
+  }
+}
+const preview = failure ? null : await readPlatformLink(token);
+---
+
+<PlatformLayout title="Sign in">
+  <div class="mx-auto max-w-sm py-10">
+    <h1 class="mb-6 text-2xl font-bold">Sign in</h1>
+    {
+      failure || !preview ? (
+        <>
+          <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {failure || 'This link is invalid, expired, or already used. Request a new one.'}
+          </p>
+          <a href="/platform/login" class="text-sm underline">Back to sign in</a>
+        </>
+      ) : (
+        <form method="POST" action="/platform/verify" class="space-y-4">
+          <input type="hidden" name="token" value={token ?? ''} />
+          <p class="text-sm text-muted">Continue to the platform dashboard as {preview.email}.</p>
+          <button type="submit" class="w-full rounded-md bg-brand px-4 py-2.5 font-medium text-white hover:bg-brand-hover">Continue</button>
+        </form>
+      )
+    }
+  </div>
+</PlatformLayout>

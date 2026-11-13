@@ -1,0 +1,67 @@
+---
+export const prerender = false;
+import Layout from '../../../../layouts/Layout.astro';
+import { tenantDb } from '../../../../features/tenant/context';
+import { getPendingByPublicId } from '../../../../features/payments/lightning/pending';
+import { getPaymentProvider } from '../../../../features/payments';
+import { getStoreSettings } from '../../../../features/settings/db';
+import { recordPaidWebhookOrder } from '../../../../features/orders/recordWebhook';
+import { isWebhookTestRail } from '../../../../features/payments/testRails';
+import { signTestWebhook } from '../../../../features/payments/testRails';
+import { getSetting } from '../../../../features/settings/db';
+import { formatPrice } from '../../../../config';
+
+const method = Astro.params.method ?? '';
+const publicId = Astro.params.publicId ?? '';
+if (!isWebhookTestRail(method)) return new Response('Not found', { status: 404 });
+const pending = await getPendingByPublicId(tenantDb(), publicId);
+if (!pending || pending.backend !== method) return new Response('Not found', { status: 404 });
+
+let error = '';
+if (Astro.request.method === 'POST' && pending.status !== 'settled') {
+  const secret = await getSetting(tenantDb(), 'test_payment_secret');
+  if (!secret) {
+    error = 'This store has no test payment secret.';
+  } else {
+    const body = JSON.stringify({
+      id: `evt_${crypto.randomUUID()}`,
+      session_id: publicId,
+      status: 'COMPLETED',
+    });
+    const headers = new Headers({ 'x-test-signature': await signTestWebhook(secret, body) });
+    try {
+      const provider = await getPaymentProvider(method);
+      const result = await provider.verifyWebhook(body, headers);
+      const settings = await getStoreSettings(tenantDb());
+      await recordPaidWebhookOrder(result, Astro.url.origin, method, settings);
+      return Astro.redirect(`/order/${publicId}`, 303);
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Payment could not be recorded.';
+    }
+  }
+}
+const paid = pending.status === 'settled';
+---
+
+<Layout title={`Test ${method} checkout`}>
+  <div class="mx-auto max-w-md py-10">
+    <p class="mb-2 text-xs uppercase tracking-widest text-gray-500">Test mode · no money moves</p>
+    <h1 class="mb-4 font-serif text-3xl tracking-tight">{method}</h1>
+    <p class="mb-6 text-sm text-gray-600">
+      Sandbox checkout for {formatPrice(pending.amount_total_cents, pending.currency)}. Completing this sends a signed
+      test webhook. A second completion does not create a second order.
+    </p>
+    {error && <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+    {
+      paid ? (
+        <a href={`/order/${publicId}`} class="text-accent underline">View the order</a>
+      ) : (
+        <form method="POST">
+          <button type="submit" class="rounded-md bg-brand px-4 py-2.5 font-medium text-white">
+            Complete test payment
+          </button>
+        </form>
+      )
+    }
+  </div>
+</Layout>

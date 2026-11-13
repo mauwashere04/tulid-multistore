@@ -1,0 +1,12 @@
+{
+  "articles": [
+    {
+      "id": 700001,
+      "title": "FAKE Note",
+      "handle": "fake-note",
+      "blog_handle": "news",
+      "body_html": "<p>A fake blog post.</p>",
+      "published": true
+    }
+  ]
+}

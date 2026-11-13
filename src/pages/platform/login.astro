@@ -1,0 +1,66 @@
+---
+export const prerender = false;
+import { env } from 'cloudflare:workers';
+import PlatformLayout from '../../layouts/PlatformLayout.astro';
+import { authConfigured } from '../../features/auth/derive';
+import { captureLink, devCapture } from '../../features/auth/delivery';
+import { PLATFORM_COOKIE, issuePlatformLink, recentPlatformLink, resolveOperator } from '../../features/platform/platformAuth';
+import { platformAudit } from '../../features/platform/actions';
+import { getRegistry } from '../../features/tenant/registry';
+
+// Operator sign-in: an emailed single-use link, like the store admins. The form answers the same way for every
+// address, so it cannot be used to learn who the operators are.
+if ((await resolveOperator(Astro.cookies.get(PLATFORM_COOKIE)?.value)).status === 'ok') return Astro.redirect('/platform', 303);
+
+let sent = false;
+let error = '';
+const notConfigured = !authConfigured();
+
+if (Astro.request.method === 'POST' && !notConfigured) {
+  const form = await Astro.request.formData();
+  const email = String(form.get('email') ?? '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    error = 'Enter a valid email address.';
+  } else {
+    if (!(await recentPlatformLink(email))) {
+      const link = await issuePlatformLink(email);
+      const origin = getRegistry().platform?.canonicalOrigin ?? Astro.url.origin;
+      const url = `${origin}/platform/verify?token=${encodeURIComponent(link.token)}`;
+      if (devCapture()) {
+        captureLink({ slug: '_platform', email, kind: 'login', url });
+      } else {
+        // No production email transport exists for operator mail yet (OPEN risk in M1-RESULTS.md). Log that a link
+        // could not be delivered, never the link.
+        console.error(JSON.stringify({ event: 'platform_link_undeliverable', reason: 'no platform email transport' }));
+      }
+      await platformAudit(email, 'login_link_issued', null);
+    }
+    sent = true;
+  }
+}
+const providerNote = (env as unknown as { PLATFORM_ADMINS?: string }).PLATFORM_ADMINS ? '' : 'PLATFORM_ADMINS is not set, so nobody can sign in.';
+---
+
+<PlatformLayout title="Sign in">
+  <div class="mx-auto max-w-sm py-10">
+    <h1 class="mb-6 text-2xl font-bold">Platform sign in</h1>
+    {notConfigured && <p class="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">AUTH_SECRET is missing on this server.</p>}
+    {providerNote && <p class="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{providerNote}</p>}
+    {error && <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+    {
+      sent ? (
+        <p class="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">
+          If that address can sign in, a link is on its way. It works once and expires in 10 minutes.
+        </p>
+      ) : (
+        <form method="POST" action="/platform/login" class="space-y-4">
+          <label class="block text-sm">
+            <span class="mb-1 block font-medium">Operator email</span>
+            <input type="email" name="email" required autofocus autocomplete="email" class="w-full rounded-md border border-gray-200 px-3 py-2" />
+          </label>
+          <button type="submit" class="w-full rounded-md bg-brand px-4 py-2.5 font-medium text-white hover:bg-brand-hover">Email me a sign-in link</button>
+        </form>
+      )
+    }
+  </div>
+</PlatformLayout>

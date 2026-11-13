@@ -1,0 +1,58 @@
+/*
+ * Essentials: the stylesheet entry for this package.
+ *
+ * scripts/theme-assets.mjs compiles it (Tailwind, with the shared base and override layers) into the immutable static
+ * asset /_themes/essentials/<version>/theme.css. The file is built at deploy time and served by the asset layer, so
+ * it is not part of the Worker bundle. Per-store colour and font choices are layered on top at runtime as inline CSS
+ * custom properties; the tokens below are the defaults those choices override.
+ *
+ * Bump `version` in theme.json whenever this package's CSS changes: the URL carries the version and is cached forever.
+ */
+@import "../tokens.css";
+
+form[role="search"] input[type="search"] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' fill='none' stroke='%231c1c1a' stroke-width='1.6'%3E%3Ccircle cx='11' cy='11' r='6'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
+}
+
+/* Phone tap targets on the order page and the rest of the storefront. */
+@media (max-width: 767px) {
+  header > div > a[href="/"] {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  header form[role="search"],
+  header form[role="search"] input[type="search"],
+  header a[data-cart-open] {
+    box-sizing: border-box;
+    min-height: 44px;
+    min-width: 44px;
+  }
+  header form[role="search"] input[type="search"],
+  header a[data-cart-open] {
+    height: 44px;
+    width: 44px;
+  }
+  header form[role="search"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  header a[data-cart-open] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+@font-face { font-family: 'Fraunces'; font-style: normal; font-weight: 400; font-display: swap; src: url('/fonts/store/fraunces-400.woff2') format('woff2'); }
+@font-face { font-family: 'Fraunces'; font-style: normal; font-weight: 500; font-display: swap; src: url('/fonts/store/fraunces-500.woff2') format('woff2'); }
+@font-face { font-family: 'Fraunces'; font-style: normal; font-weight: 600; font-display: swap; src: url('/fonts/store/fraunces-600.woff2') format('woff2'); }
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 400; font-display: swap; src: url('/fonts/store/inter-400.woff2') format('woff2'); }
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 500; font-display: swap; src: url('/fonts/store/inter-500.woff2') format('woff2'); }
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 600; font-display: swap; src: url('/fonts/store/inter-600.woff2') format('woff2'); }
+@font-face { font-family: 'Libre Caslon Text'; font-style: normal; font-weight: 400; font-display: swap; src: url('/fonts/store/libre-caslon-400.woff2') format('woff2'); }
+@font-face { font-family: 'Source Sans 3'; font-style: normal; font-weight: 500; font-display: swap; src: url('/fonts/store/source-sans-3-500.woff2') format('woff2'); }
+@font-face { font-family: 'Manrope'; font-style: normal; font-weight: 500; font-display: swap; src: url('/fonts/store/manrope-500.woff2') format('woff2'); }
+@font-face { font-family: 'Manrope'; font-style: normal; font-weight: 600; font-display: swap; src: url('/fonts/store/manrope-600.woff2') format('woff2'); }
+@font-face { font-family: 'Space Grotesk'; font-style: normal; font-weight: 500; font-display: swap; src: url('/fonts/store/space-grotesk-500.woff2') format('woff2'); }

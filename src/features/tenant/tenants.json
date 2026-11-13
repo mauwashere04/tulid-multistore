@@ -1,0 +1,48 @@
+{
+  "platform": {
+    "hostnames": ["platform.localhost"],
+    "canonicalOrigin": "http://platform.localhost:8787"
+  },
+  "tenants": [
+    {
+      "slug": "alpha",
+      "hostnames": ["alpha.localhost"],
+      "dbBinding": "DB_ALPHA",
+      "canonicalOrigin": "http://alpha.localhost:8787",
+      "currency": "usd",
+      "themeId": "essentials",
+      "status": "active",
+      "createdAt": "2026-11-12"
+    },
+    {
+      "slug": "beta",
+      "hostnames": ["beta.localhost"],
+      "dbBinding": "DB_BETA",
+      "canonicalOrigin": "http://beta.localhost:8787",
+      "currency": "eur",
+      "themeId": "essentials-fork",
+      "status": "active",
+      "createdAt": "2026-11-12"
+    },
+    {
+      "slug": "gamma",
+      "hostnames": ["gamma.localhost"],
+      "dbBinding": "DB_GAMMA",
+      "canonicalOrigin": "http://gamma.localhost:8787",
+      "currency": "usd",
+      "themeId": "essentials",
+      "status": "active",
+      "createdAt": "2026-11-12"
+    },
+    {
+      "slug": "delta",
+      "hostnames": ["delta.localhost"],
+      "dbBinding": "DB_DELTA",
+      "canonicalOrigin": "http://delta.localhost:8787",
+      "currency": "usd",
+      "themeId": "essentials",
+      "status": "active",
+      "createdAt": "2026-11-12"
+    }
+  ]
+}

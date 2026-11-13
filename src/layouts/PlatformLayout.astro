@@ -1,0 +1,40 @@
+---
+// Chrome for the platform dashboard (platform hostname only). Uses the admin stylesheet and nothing tenant-aware:
+// there is no tenant scope on this host, so no store settings, menus or currency are read here.
+import '../styles/admin.css';
+
+interface Props {
+  title?: string;
+}
+const { title } = Astro.props;
+const operator = Astro.locals.platformAdmin;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>{title ? `${title} · storepier` : 'storepier'}</title>
+  </head>
+  <body class="min-h-screen bg-paper text-ink antialiased">
+    <div class="mx-auto max-w-6xl px-6 py-8">
+      <header class="mb-8 flex items-center justify-between border-b border-line pb-4">
+        <a href="/platform" class="brand" style="margin:0"><i class="mark" aria-hidden="true"></i>storepier</a>
+        {
+          operator && (
+            <form method="POST" action="/platform/logout" class="flex items-center gap-3 text-[13px] font-medium text-muted">
+              <span>{operator}</span>
+              <button type="submit" class="btn sm">Sign out</button>
+            </form>
+          )
+        }
+      </header>
+      <main>
+        <slot />
+      </main>
+    </div>
+  </body>
+</html>

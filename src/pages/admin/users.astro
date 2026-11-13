@@ -1,0 +1,121 @@
+---
+export const prerender = false;
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { formatDate } from '../../config';
+import { listUsers } from '../../features/auth/users';
+import { listPendingInvites } from '../../features/auth/links';
+
+// Who can sign in to this store. Owners manage staff; the platform operator manages everyone. Sign-in is by
+// emailed link, so "inviting" a person and "adding" them are the same step.
+const admin = Astro.locals.admin!;
+const isPlatform = admin.role === 'platform';
+const users = await listUsers();
+const invites = await listPendingInvites();
+const notice = Astro.url.searchParams.get('notice');
+const error = Astro.url.searchParams.get('error');
+const manageable = (role: string) => isPlatform || role === 'staff';
+---
+
+<AdminLayout title="Users" active="users">
+  <div class="mb-8 flex items-center justify-between">
+    <h1 class="font-serif text-3xl tracking-tight">Users</h1>
+  </div>
+
+  {notice && <p class="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p>}
+  {error && <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+
+  <form method="POST" action="/api/admin/users" class="mb-10 flex flex-wrap items-end gap-3">
+    <input type="hidden" name="_action" value="invite" />
+    <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">
+      Email
+      <input type="email" name="email" required class="w-72 rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal" />
+    </label>
+    <label class="flex flex-col gap-1 text-[13px] font-medium text-ink">
+      Role
+      <select name="role" class="rounded-md border border-[#8E918A] px-3 py-2 text-sm normal-case tracking-normal">
+        <option value="staff">Staff (orders and stock)</option>
+        {isPlatform && <option value="owner">Owner</option>}
+      </select>
+    </label>
+    <button type="submit" class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">
+      Send invitation
+    </button>
+  </form>
+
+  <div class="sm:overflow-x-auto">
+    <table class="admin-table w-full text-left text-sm sm:min-w-[40rem]">
+      <thead>
+        <tr class="border-b border-line text-[12px] font-medium text-faint">
+          <th class="py-3 pr-4 font-normal">Email</th>
+          <th class="py-3 pr-4 font-normal">Role</th>
+          <th class="py-3 pr-4 font-normal">Status</th>
+          <th class="py-3 pr-4 font-normal">Last sign-in</th>
+          <th class="py-3 text-right font-normal">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          users.map((u) => (
+            <tr class="border-b border-line">
+              <td class="py-3 pr-4 font-medium">{u.email}</td>
+              <td data-label="Role" class="py-3 pr-4">{u.role}</td>
+              <td data-label="Status" class="py-3 pr-4">{u.status}</td>
+              <td data-label="Last sign-in" class="py-3 pr-4">{u.last_login_at ? formatDate(u.last_login_at) : '—'}</td>
+              <td data-label="" class="py-3 text-right">
+                <div class="flex flex-wrap justify-end gap-3 text-xs uppercase tracking-widest">
+                  {(manageable(u.role) || u.id === admin.id) && (
+                    <form method="POST" action="/api/admin/users">
+                      <input type="hidden" name="_action" value="revoke_sessions" />
+                      <input type="hidden" name="user_id" value={u.id} />
+                      <button type="submit" class="text-muted hover:text-brand">Sign out everywhere</button>
+                    </form>
+                  )}
+                  {manageable(u.role) && u.id !== admin.id && (
+                    <form method="POST" action="/api/admin/users">
+                      <input type="hidden" name="_action" value={u.status === 'active' ? 'disable' : 'enable'} />
+                      <input type="hidden" name="user_id" value={u.id} />
+                      <button type="submit" class="text-red-600 hover:underline">{u.status === 'active' ? 'Disable' : 'Enable'}</button>
+                    </form>
+                  )}
+                  {isPlatform && u.role !== 'platform' && (
+                    <form method="POST" action="/api/admin/users" class="flex items-center gap-2">
+                      <input type="hidden" name="_action" value="set_role" />
+                      <input type="hidden" name="user_id" value={u.id} />
+                      <select name="role" class="rounded border border-[#8E918A] px-1 py-0.5 normal-case tracking-normal">
+                        <option value="staff" selected={u.role === 'staff'}>staff</option>
+                        <option value="owner" selected={u.role === 'owner'}>owner</option>
+                      </select>
+                      <button type="submit" class="text-accent hover:underline">Set role</button>
+                    </form>
+                  )}
+                </div>
+              </td>
+            </tr>
+          ))
+        }
+        {users.length === 0 && (
+          <tr><td colspan="5" class="py-8 text-center text-faint">No users yet.</td></tr>
+        )}
+      </tbody>
+    </table>
+  </div>
+
+  <h2 class="mb-3 mt-10 font-semibold text-[13px] font-medium text-ink">Pending invitations</h2>
+  <ul class="space-y-2 text-sm">
+    {
+      invites.map((i) => (
+        <li class="flex items-center justify-between rounded-md border border-line px-3 py-2">
+          <span>{i.email} · {i.role ?? 'staff'} · expires {formatDate(i.expires_at)}</span>
+          {(isPlatform || i.role === 'staff') && (
+            <form method="POST" action="/api/admin/users">
+              <input type="hidden" name="_action" value="revoke_invite" />
+              <input type="hidden" name="nonce" value={i.nonce} />
+              <button type="submit" class="text-xs uppercase tracking-widest text-red-600 hover:underline">Revoke</button>
+            </form>
+          )}
+        </li>
+      ))
+    }
+    {invites.length === 0 && <li class="text-faint">None.</li>}
+  </ul>
+</AdminLayout>
