@@ -39,6 +39,8 @@ export type Address =
   | { kind: 'passthrough' }
   /** `/` on the platform host. */
   | { kind: 'landing' }
+  /** `/robots.txt` on the platform host. */
+  | { kind: 'platform-robots' }
   /** /app on the platform host with nothing to say which store: ask. */
   | { kind: 'choose-store' }
   /**
@@ -157,6 +159,7 @@ export async function resolveAddress(input: AddressInput, db: PlatformDb): Promi
   switch (route.kind) {
     case 'redirect':
     case 'landing':
+    case 'platform-robots':
     case 'passthrough':
     case 'notfound':
       return route;

@@ -25,7 +25,8 @@ import {
 import { addCacheTags, responseCacheTags } from './features/cache/tags';
 import { normalizeSearchQuery } from './features/search/query';
 import { isForbiddenFormOrigin } from './features/auth/formOrigin';
-import { ensureDevInstrumentation } from './features/tenant/registry';
+import { ensureDevInstrumentation, listTenants } from './features/tenant/registry';
+import { platformRobotsTxt } from './features/tenant/storeUrl';
 import { resolveAddress } from './features/tenant/addressing';
 import { ADDRESSING, getBaseOrigin, toPublicPath, toPublicSrcset, type LinkContext } from './config/addressing';
 import { platformDb, runWithTenant, tenantDb } from './features/tenant/context';
@@ -473,6 +474,12 @@ const addressing = defineMiddleware(async (context, next) => {
       return withSecurityHeaders(redirectTo(context, ADDRESSING.operatorPrefix, true));
     case 'choose-store':
       return withSecurityHeaders(chooseStorePage());
+    case 'platform-robots': {
+      const body = platformRobotsTxt(getBaseOrigin() || context.url.origin, await listTenants(platformDb()));
+      return withSecurityHeaders(
+        new Response(body, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=300' } }),
+      );
+    }
     case 'passthrough':
       context.locals.address = address;
       return next();

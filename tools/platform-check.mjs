@@ -182,7 +182,7 @@ let cookie = null;
     check(`C3 ${slug} appears in the HTML table`, new RegExp(`data-slug="${slug}"`).test(html.body) && html.body.includes(`${slug}.localhost`));
   }
   check('C4 one pooled database holds every store (d1.used is 1, whatever the number of stores)', d.d1.used === 1, JSON.stringify(d.d1));
-  for (const col of ['Slug', 'Hostnames', 'Status', 'Currency', 'Theme', 'Created']) {
+  for (const col of ['Slug', 'Domain', 'Status', 'Currency', 'Theme', 'Created']) {
     check(`C5 table has a "${col}" column`, html.body.includes(`>${col}</th>`));
   }
   // Every form on the page posts to /op, never to the retired /platform.
@@ -215,7 +215,7 @@ let mk1;
   created.push(mk1);
 
   for (const [label, fields, expect] of [
-    ['duplicate slug', newStoreFields(mk1, { hostname: `other${suffix}.localhost` }), /already exists/],
+    ['duplicate slug', newStoreFields(mk1, { hostname: `other${suffix}.localhost` }), /already taken/],
     ['duplicate hostname', newStoreFields(`dup${suffix}`, { hostname: `${mk1}.localhost` }), /already used/],
     ['platform hostname', newStoreFields(`plat${suffix}`, { hostname: 'platform.localhost' }), /already used/],
     ['reserved slug', newStoreFields('platform'), /reserved/],

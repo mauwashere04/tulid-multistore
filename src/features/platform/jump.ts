@@ -57,7 +57,13 @@ export async function readJump(token: string | null | undefined, slug: string, n
 }
 
 /** Platform side: sign a token for `slug` and record it in that store's database. */
-export async function issueJump(opts: { slug: string; origin: string; operator: string; db: TenantDb }): Promise<{ url: string; nonce: string; expiresAt: string }> {
+export async function issueJump(opts: {
+  slug: string;
+  /** The store's admin jump URL for a token (adminUrl(): its own host, or the platform host with `?store=` in path mode). */
+  adminLink: (token: string) => string;
+  operator: string;
+  db: TenantDb;
+}): Promise<{ url: string; nonce: string; expiresAt: string }> {
   const x = Math.floor(Date.now() / 1000) + JUMP_TTL;
   const payload: JumpPayload = { k: 'jump', s: opts.slug, e: opts.operator, n: randomNonce(), x };
   const token = await signJump(payload);
@@ -69,7 +75,7 @@ export async function issueJump(opts: { slug: string; origin: string; operator: 
       )
       .bind(payload.n, opts.operator, JUMP_ISSUER, sqlTime(x)),
   ]);
-  return { url: `${opts.origin}/app/jump?token=${encodeURIComponent(token)}`, nonce: payload.n, expiresAt: sqlTime(x) };
+  return { url: opts.adminLink(token), nonce: payload.n, expiresAt: sqlTime(x) };
 }
 
 /** Store side: spend the token. Returns the operator's email, or null. */

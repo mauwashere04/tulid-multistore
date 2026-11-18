@@ -87,6 +87,28 @@ export function adminUrl(tenant: Addressed, path = '/', options: UrlOptions = {}
   return options.absolute ? storeOrigin(tenant) + relative : relative;
 }
 
+/**
+ * The platform host's /robots.txt. A crawler reads robots.txt only at a host's root, so a store served at
+ * /s/<slug> cannot carry its own: this one covers them all. It keeps crawlers out of the admin, the operator console,
+ * the API and the webhooks, and lists the sitemap of every active store that has no domain of its own (a store with a
+ * domain publishes its sitemap there, and its /s/ address redirects to it).
+ */
+export function platformRobotsTxt(origin: string, tenants: ReadonlyArray<Addressed & { status: string }>): string {
+  const sitemaps = tenants
+    .filter((t) => t.status === 'active' && !isHostMode(t))
+    .map((t) => `Sitemap: ${origin}${ADDRESSING.storePrefix}/${t.urlSlug}/sitemap.xml`);
+  return [
+    'User-agent: *',
+    `Allow: ${ADDRESSING.storePrefix}/`,
+    `Disallow: ${ADDRESSING.adminPrefix}/`,
+    `Disallow: ${ADDRESSING.operatorPrefix}/`,
+    `Disallow: /api/`,
+    `Disallow: ${ADDRESSING.hooksPrefix}/`,
+    ...sitemaps,
+    '',
+  ].join('\n');
+}
+
 // ── cookie paths ──────────────────────────────────────────────────────────────────────────────────────────────
 // Every path-mode store shares one origin, so a cookie is kept to the store (or area) that set it by its Path.
 // None of these cookies ever carries a Domain attribute.

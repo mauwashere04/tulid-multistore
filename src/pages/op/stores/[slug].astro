@@ -1,0 +1,95 @@
+---
+export const prerender = false;
+import PlatformLayout from '../../../layouts/PlatformLayout.astro';
+import { getStore, updateStoreHostname } from '../../../features/platform/actions';
+import { getBaseOrigin, operatorPath } from '../../../config/addressing';
+
+// One store, as the operator sees it: where it is served, and its domain. The domain is optional. A store starts
+// slug-only (/s/<slug> on this host) and can get a domain later; here it is set, changed or cleared with the same
+// validation as at creation. The middleware has already required an operator session on the platform host.
+const store = await getStore(String(Astro.params.slug ?? ''));
+if (!store) return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+
+let notice = '';
+let error = '';
+let typed = '';
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const action = String(form.get('action') ?? '');
+  if (action === 'set_hostname' || action === 'clear_hostname') {
+    typed = action === 'set_hostname' ? String(form.get('hostname') ?? '').trim() : '';
+    if (action === 'set_hostname' && typed === '') {
+      error = 'Domain: enter a hostname such as shop.example.com, or use "Remove domain".';
+    } else {
+      const res = await updateStoreHostname(store.slug, typed, Astro.locals.platformAdmin!, getBaseOrigin() || Astro.url.origin);
+      if ('error' in res) error = res.error;
+      else {
+        // Reload from the registry so the page shows what the store really answers on now.
+        return Astro.redirect(`${operatorPath(`/stores/${store.slug}`)}?updated=${res.to ? (res.from ? 'changed' : 'added') : 'removed'}`, 303);
+      }
+    }
+  } else {
+    error = 'Unknown action.';
+  }
+}
+
+const updated = Astro.url.searchParams.get('updated');
+if (updated === 'added') notice = 'Domain added. The store now answers on it.';
+else if (updated === 'changed') notice = 'Domain changed. The old domain no longer answers.';
+else if (updated === 'removed') notice = 'Domain removed. The store is slug-only again and is served at its /s/ address.';
+
+const fresh = (await getStore(store.slug)) ?? store;
+const origin = getBaseOrigin() || Astro.url.origin;
+const hasDomain = fresh.hostnames.length > 0;
+const addressUrl = `${origin}/s/${fresh.urlSlug}`;
+---
+
+<PlatformLayout title={fresh.slug}>
+  <p class="mb-4 text-xs uppercase tracking-widest text-gray-400"><a href={operatorPath()} class="hover:underline">Stores</a> / {fresh.slug}</p>
+  {notice && <p class="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800" id="notice">{notice}</p>}
+  {error && <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" id="error">{error}</p>}
+
+  <h1 class="mb-6 font-serif text-3xl tracking-tight">{fresh.slug}</h1>
+
+  <dl class="mb-8 grid max-w-3xl gap-x-6 gap-y-2 text-sm sm:grid-cols-[10rem_1fr]" id="store-facts">
+    <dt class="text-gray-400">Status</dt><dd>{fresh.status}</dd>
+    <dt class="text-gray-400">Store address</dt><dd><code class="text-xs">/s/{fresh.urlSlug}</code></dd>
+    <dt class="text-gray-400">Storefront</dt><dd class="break-all"><code class="text-xs" id="store-url">{fresh.storeBaseUrl}</code></dd>
+    <dt class="text-gray-400">Domain</dt>
+    <dd id="store-domain">{hasDomain ? fresh.hostnames.join(', ') : <span class="text-gray-400">none (slug-only)</span>}</dd>
+  </dl>
+
+  <h2 class="mb-3 text-sm font-semibold uppercase tracking-widest text-gray-500">{hasDomain ? 'Change or remove the domain' : 'Add a domain'}</h2>
+  <form method="POST" action={operatorPath(`/stores/${fresh.slug}`)} class="mb-3 grid max-w-3xl gap-3" id="hostname-form">
+    <input type="hidden" name="action" value="set_hostname" />
+    <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">Domain
+      <input name="hostname" required autocomplete="off" value={typed || fresh.hostnames[0] || ''} aria-invalid={error ? 'true' : undefined} aria-describedby="hostname-help" class={`rounded-md border px-3 py-2 text-sm normal-case tracking-normal ${error ? 'border-red-400' : 'border-gray-300'}`} placeholder="shop.example.com" />
+      {error ? <span class="text-xs normal-case tracking-normal text-red-700" id="hostname-error">{error}</span> : null}
+      <span class="text-xs normal-case tracking-normal text-gray-500" id="hostname-help">
+        Lowercase hostname only; https://, a port or a path are stripped. Point the domain at this Worker in Cloudflare first, or visitors will not reach it.
+      </span>
+    </label>
+    <div>
+      <button type="submit" class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">
+        {hasDomain ? 'Save domain' : 'Add domain'}
+      </button>
+    </div>
+  </form>
+  {
+    hasDomain && (
+      <form method="POST" action={operatorPath(`/stores/${fresh.slug}`)} id="hostname-clear-form">
+        <input type="hidden" name="action" value="clear_hostname" />
+        <button type="submit" class="text-xs uppercase tracking-widest text-red-600 hover:underline">Remove domain</button>
+      </form>
+    )
+  }
+  <p class="mt-4 max-w-3xl text-xs text-gray-500">
+    {
+      hasDomain
+        ? `With a domain, ${addressUrl} and its pages redirect (301) to the domain; the store admin and sign-in links move to the domain too.`
+        : `Without a domain the store is served at ${addressUrl}, and its admin at ${origin}/app?store=${fresh.urlSlug}.`
+    }
+    Other servers can take up to a minute to notice a change.
+  </p>
+</PlatformLayout>

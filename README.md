@@ -51,7 +51,8 @@ Rules worth knowing:
 - **Host wins.** A request on a store's own hostname is always that store; `/s/<other>` there is a 404.
 - **Build links with `storeUrl()`** ([`src/features/tenant/storeUrl.ts`](src/features/tenant/storeUrl.ts)), or `adminUrl()` / `hooksUrl()`, never by hand. The middleware also rewrites `href`, `action` and `src` in HTML responses as a safety net; JSON, emails and client-side script get no such net.
 - **Cookies are scoped by path** so stores sharing one origin cannot see each other's: the cart and customer session use `/s/<store>` (or `/` on a custom hostname), the admin session `/app`, the operator session `/op`. None sets a `Domain`.
-- **Slugs** are 3–40 characters of `a-z`, `0-9` and `-`, unique, and cannot be `app`, `op`, `api`, `hooks`, `s`, `admin`, `platform`, `www` or `assets` (the full list is in the config file).
+- **Slugs** are 3–40 characters of `a-z`, `0-9` and `-` (no leading or trailing dash), unique across stores (including renamed stores' old addresses while they still redirect), and cannot be `app`, `op`, `api`, `hooks`, `s`, `admin`, `platform`, `www`, `stores`, `products`… (the full list is `RESERVED_SLUGS` in [`src/config/slugs.ts`](src/config/slugs.ts); a test fails if a new top-level page is not on it).
+- **A domain is optional.** `/op` → *Add store* needs only a slug; the store is then served at `/s/<slug>` and its admin at `/app?store=<slug>`. Its page in `/op` (`/op/stores/<slug>`) adds, changes or clears the domain later. Once a store has a domain, its `/s/<slug>` pages and its admin redirect there (301); the public API and webhooks keep answering at their `/s/` paths. The platform host's `/robots.txt` lists the sitemap of every slug-only store.
 
 ## Local setup
 

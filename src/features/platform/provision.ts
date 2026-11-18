@@ -12,6 +12,8 @@
  * first step that is not 'ok'. NOTHING is ever deleted or rolled back automatically. Pure and dependency-free (types
  * only), so tests and scripts can run the same engine.
  */
+import { normalizeHostnameInput, validateHostname, validateSlug } from '../../config/slugs.ts';
+
 export const STEPS = ['validate', 'register', 'invite'] as const;
 export type StepName = (typeof STEPS)[number];
 export type StepStatus = 'pending' | 'ok' | 'failed' | 'blocked';
@@ -29,8 +31,9 @@ export interface StoreInput {
   storeName: string;
   ownerEmail: string;
   currency: string;
-  hostname: string;
-  /** Normally derived from the hostname. */
+  /** The store's own domain. Optional: '' or missing makes a slug-only store, reached at /s/<slug> on the platform host. */
+  hostname?: string;
+  /** Normally derived from the hostname. A slug-only store needs it: the platform host's origin. */
   canonicalOrigin?: string;
   /** Ignored. The dashboard form still posts it; with one pooled database there is no account cap to simulate. */
   simulateD1?: number;
@@ -66,38 +69,71 @@ export interface EngineDeps {
   /** Sign the first owner's invite for the new store. No database access: the row goes in via insertInvite. */
   signOwnerInvite(input: { slug: string; email: string; origin: string }): Promise<{ token: string; nonce: string; expiresAt: string }>;
   /** Write the tenant, hostname and default settings in one D1 batch. Must succeed again if that exact store exists. */
-  registerStore(input: { slug: string; storeName: string; hostname: string; currency: string; origin: string }): Promise<void>;
+  registerStore(input: { slug: string; storeName: string; hostname?: string; currency: string; origin: string }): Promise<void>;
   /** Store the first owner's invitation row in the new store. */
   insertInvite(slug: string, row: InviteRow): Promise<void>;
   /** Persist the job after every step. */
   save(job: Job): Promise<void>;
-  /** Slugs and hostnames already served, to refuse a duplicate before anything is written. */
+  /**
+   * Names already in use, to refuse a duplicate before anything is written. `slugs` holds every store id, every
+   * current store address and every retired address that still redirects: all of them are unavailable as a slug.
+   */
   taken?: { slugs: ReadonlySet<string>; hostnames: ReadonlySet<string> };
 }
-
-const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/;
-const HOSTNAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 
 export function originFor(hostname: string, port = 8787): string {
   const local = hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '127.0.0.1';
   return local ? `http://${hostname}:${port}` : `https://${hostname}`;
 }
 
-/** Null when valid, else a message for the operator. */
-export function validateStoreInput(input: StoreInput, taken?: EngineDeps['taken']): string | null {
-  if (!SLUG.test(input.slug)) return 'Slug: 1 to 30 characters, lowercase letters, digits and dashes, not starting or ending with a dash.';
-  if (input.slug === 'platform' || input.slug.startsWith('_')) return 'That slug is reserved.';
-  if (taken?.slugs.has(input.slug)) return `A store with slug "${input.slug}" already exists.`;
-  if (!input.storeName.trim() || input.storeName.length > 80) return 'Store name: 1 to 80 characters.';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.ownerEmail) || input.ownerEmail.length > 254) return 'Owner email is not valid.';
+/** The form fields a validation message belongs to, so the page can show it next to the field. */
+export type StoreField = 'slug' | 'storeName' | 'ownerEmail' | 'currency' | 'hostname';
+export type StoreFieldErrors = Partial<Record<StoreField, string>>;
+
+/** Tidy what the form posted: lowercase slug, bare lowercase hostname (or none), trimmed email. Idempotent. */
+export function normalizeStoreInput(input: StoreInput): StoreInput {
+  return {
+    ...input,
+    slug: input.slug.trim().toLowerCase(),
+    storeName: input.storeName.trim(),
+    ownerEmail: input.ownerEmail.trim().toLowerCase(),
+    currency: input.currency.trim().toLowerCase(),
+    hostname: normalizeHostnameInput(input.hostname),
+  };
+}
+
+/**
+ * Every problem with the input, keyed by field. Slug rules: lowercase a-z, 0-9 and dashes, 3 to 40 characters, no
+ * leading or trailing dash, not a reserved word, not taken. The hostname is optional; when given it must be a valid,
+ * unused hostname.
+ */
+export function validateStoreFields(input: StoreInput, taken?: EngineDeps['taken']): StoreFieldErrors {
+  const errors: StoreFieldErrors = {};
+  const slugError = validateSlug(input.slug);
+  if (slugError) errors.slug = slugError;
+  else if (taken?.slugs.has(input.slug)) errors.slug = `The store address "${input.slug}" is already taken. Choose another.`;
+  if (!input.storeName.trim() || input.storeName.length > 80) errors.storeName = 'Store name: 1 to 80 characters.';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.ownerEmail) || input.ownerEmail.length > 254) errors.ownerEmail = 'Owner email is not valid.';
   try {
     new Intl.NumberFormat('en-US', { style: 'currency', currency: input.currency.toUpperCase() });
   } catch {
-    return 'Currency must be an ISO 4217 code such as usd or eur.';
+    errors.currency = 'Currency must be an ISO 4217 code such as usd or eur.';
   }
-  if (input.hostname !== input.hostname.toLowerCase() || !HOSTNAME.test(input.hostname)) return 'Hostname: lowercase, no port, e.g. shop.example.com.';
-  if (taken?.hostnames.has(input.hostname)) return `The hostname "${input.hostname}" is already used.`;
-  return null;
+  const hostname = input.hostname ?? '';
+  if (hostname !== '') {
+    const hostError = hostname !== normalizeHostnameInput(hostname) ? 'Domain: lowercase, no https://, port or path.' : validateHostname(hostname);
+    if (hostError) errors.hostname = hostError;
+    else if (taken?.hostnames.has(hostname)) errors.hostname = `The domain "${hostname}" is already used by another store.`;
+  } else if (!input.canonicalOrigin) {
+    errors.hostname = 'A store without a domain needs the platform origin to build its links; it was not available.';
+  }
+  return errors;
+}
+
+/** Null when valid, else the first message for the operator. */
+export function validateStoreInput(input: StoreInput, taken?: EngineDeps['taken']): string | null {
+  const errors = validateStoreFields(input, taken);
+  return errors.slug ?? errors.storeName ?? errors.ownerEmail ?? errors.currency ?? errors.hostname ?? null;
 }
 
 export function newJob(id: string, input: StoreInput, now: Date): Job {
@@ -123,7 +159,9 @@ export async function runJob(job: Job, deps: EngineDeps, opts: { acknowledge?: b
   job.status = 'running';
   delete job.stoppedAt;
 
-  const origin = input.canonicalOrigin ?? originFor(input.hostname);
+  // A store on its own domain is canonical there; a slug-only store is canonical on the platform host (canonicalOrigin).
+  const hostname = input.hostname || undefined;
+  const origin = input.canonicalOrigin ?? (hostname ? originFor(hostname) : '');
 
   const record = async (step: StepRecord, patch: Partial<StepRecord>) => {
     Object.assign(step, patch, { at: deps.now().toISOString() });
@@ -133,18 +171,18 @@ export async function runJob(job: Job, deps: EngineDeps, opts: { acknowledge?: b
 
   const steps: Record<StepName, (step: StepRecord) => Promise<void>> = {
     async validate() {
-      const invalid = validateStoreInput(input, deps.taken);
+      const invalid = validateStoreInput({ ...input, canonicalOrigin: origin || undefined }, deps.taken);
       if (invalid) throw new StepFailure(invalid, { code: 'invalid_input' });
     },
     async register(step) {
       await deps.registerStore({
         slug: input.slug,
         storeName: input.storeName,
-        hostname: input.hostname,
+        hostname,
         currency: input.currency.toLowerCase(),
         origin,
       });
-      step.detail = { host: input.hostname };
+      step.detail = hostname ? { host: hostname } : { host: null, address: `/s/${input.slug}` };
     },
     async invite(step) {
       const inv = await deps.signOwnerInvite({ slug: input.slug, email: input.ownerEmail, origin });
@@ -156,7 +194,10 @@ export async function runJob(job: Job, deps: EngineDeps, opts: { acknowledge?: b
         expiresAt: inv.expiresAt,
       });
       job.result.inviteNonce = inv.nonce;
-      job.result.inviteUrl = `${origin}/app/verify?token=${encodeURIComponent(inv.token)}`;
+      // /app is shared by every slug-only store on the platform host, so its link also names the store (the same
+      // shape as adminUrl() in features/tenant/storeUrl.ts, which this pure module cannot import).
+      const store = hostname ? '' : `&store=${encodeURIComponent(input.slug)}`;
+      job.result.inviteUrl = `${origin}/app/verify?token=${encodeURIComponent(inv.token)}${store}`;
       step.detail = { email: input.ownerEmail, expiresAt: inv.expiresAt };
     },
   };

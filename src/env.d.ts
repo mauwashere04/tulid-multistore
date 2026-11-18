@@ -68,7 +68,7 @@ declare namespace App {
      *  first middleware for every request except /.well-known; pages normally need only `tenant`. */
     address?: Exclude<
       import('./features/tenant/addressing').Address,
-      { kind: 'notfound' | 'redirect' | 'landing' | 'choose-store' }
+      { kind: 'notfound' | 'redirect' | 'landing' | 'platform-robots' | 'choose-store' }
     >;
     /** True on the platform dashboard's hostname (a non-store registry entry). There is no tenant and no tenant
      *  database in that scope; store hosts never set it. */

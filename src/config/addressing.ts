@@ -127,6 +127,8 @@ export type Route =
   | { kind: 'hook'; slug: string | null; inner: string }
   /** `/` on the platform host. */
   | { kind: 'landing' }
+  /** `/robots.txt` on the platform host: crawlers read it at the host root, so it speaks for every /s/<slug> store. */
+  | { kind: 'platform-robots' }
   /** Static files and dev-only routes: served as they are. */
   | { kind: 'passthrough' }
   | { kind: 'notfound' };
@@ -207,6 +209,7 @@ export function classify(pathname: string, host: HostKind): Route {
 
   if (host === 'store') return { kind: 'store', slug: null, inner: pathname };
   if (pathname === '/') return { kind: 'landing' };
+  if (pathname === '/robots.txt') return { kind: 'platform-robots' };
   // Dev-only routes (registered only by `astro dev`) guard themselves; the middleware decides which may be served.
   if (pathname.startsWith('/api/dev-')) return { kind: 'passthrough' };
   return NOT_FOUND;

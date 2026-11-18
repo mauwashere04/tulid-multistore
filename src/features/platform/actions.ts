@@ -6,11 +6,22 @@ import { INVITE_LINK_TTL, issueLink, listPendingInvites, revokeLink, signLink, t
 import { captureLink, devCapture } from '../auth/delivery';
 import { platformDb, tenantDb } from '../tenant/context';
 import { getPlatformEntry, listTenants, DEFAULT_SHARD, type TenantEntry } from '../tenant/registry';
-import { provisionStore } from '../tenant/provision';
+import { provisionStore, setStoreHostname } from '../tenant/provision';
+import { adminUrl, storeBaseUrl } from '../tenant/storeUrl';
+import { getBaseOrigin } from '../../config/addressing';
 import { D1_FREE_LIMIT } from './cap.ts';
 import { issueJump } from './jump';
 import { kvJobStore } from './jobs';
-import { newJob, runJob, validateStoreInput, type EngineDeps, type Job, type StoreInput } from './provision.ts';
+import {
+  newJob,
+  normalizeStoreInput,
+  runJob,
+  validateStoreFields,
+  type EngineDeps,
+  type Job,
+  type StoreFieldErrors,
+  type StoreInput,
+} from './provision.ts';
 
 /**
  * What the platform dashboard does, in one place: list stores, report the database, run the create-a-store job,
@@ -55,7 +66,12 @@ export async function recentPlatformAudit(limit = 15): Promise<PlatformAuditEntr
 // ── stores ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface StoreRow {
+  /** The immutable store id. */
   slug: string;
+  /** The public address in path mode: /s/<urlSlug>. Same as `slug` until a store is renamed. */
+  urlSlug: string;
+  /** Where the store's storefront is: its own domain, or <platform origin>/s/<urlSlug> for a slug-only store. */
+  storeBaseUrl: string;
   hostnames: string[];
   status: string;
   currency: string;
@@ -78,6 +94,8 @@ async function findTenant(slug: string): Promise<TenantEntry | undefined> {
 export async function listStores(): Promise<StoreRow[]> {
   return (await listTenants(platformDb())).map<StoreRow>((t) => ({
     slug: t.id,
+    urlSlug: t.urlSlug,
+    storeBaseUrl: storeBaseUrl(t),
     hostnames: t.hostnames,
     status: t.status,
     currency: t.currency,
@@ -107,16 +125,32 @@ function withoutSecrets(job: Job): Job {
   return copy;
 }
 
-async function engineDeps(job: Job): Promise<EngineDeps> {
+/**
+ * Everything that is already spoken for: slugs (every store id, every current store address, every retired address that
+ * still redirects) and hostnames (every store's, plus the platform's). The slug check in the database
+ * (slugUnavailable, tenant/provision.ts) is the same rule; this set lets the pure engine refuse a duplicate first.
+ */
+async function takenNames(): Promise<{ slugs: Set<string>; hostnames: Set<string> }> {
   const stores = await listStores();
-  const own = job.steps.find((s) => s.name === 'register')?.status === 'ok';
-  const slugs = new Set(stores.map((s) => s.slug));
+  const slugs = new Set(stores.flatMap((s) => [s.slug, s.urlSlug]));
+  const retired = await platformDb()
+    .prepare("SELECT old_slug FROM tenant_slug_history WHERE expires_at > datetime('now')")
+    .all<{ old_slug: string }>();
+  for (const r of retired.results ?? []) slugs.add(r.old_slug);
   const hostnames = new Set(stores.flatMap((s) => s.hostnames));
   getPlatformEntry()?.hostnames.forEach((h) => hostnames.add(h));
+  const base = getBaseOrigin();
+  if (base) hostnames.add(new URL(base).hostname);
+  return { slugs, hostnames };
+}
+
+async function engineDeps(job: Job): Promise<EngineDeps> {
+  const own = job.steps.find((s) => s.name === 'register')?.status === 'ok';
+  const { slugs, hostnames } = await takenNames();
   if (own) {
     // This job's own earlier register step must not make it look like a duplicate of itself.
     slugs.delete(job.input.slug);
-    hostnames.delete(job.input.hostname);
+    if (job.input.hostname) hostnames.delete(job.input.hostname);
   }
   return {
     now: () => new Date(),
@@ -128,7 +162,7 @@ async function engineDeps(job: Job): Promise<EngineDeps> {
       } catch (err) {
         // A crash between the batch and saving the job leaves the store written. That exact store counts as done.
         const existing = await findTenant(i.slug);
-        if (!existing || existing.primaryHostname !== i.hostname) throw err;
+        if (!existing || existing.primaryHostname !== (i.hostname ?? '')) throw err;
       }
     },
     async insertInvite(slug, row) {
@@ -157,14 +191,23 @@ async function finish(job: Job, operator: string): Promise<Job> {
   return job;
 }
 
-/** Validate, record and run a new store job. A validation error returns { error } and records nothing. */
-export async function createStore(input: StoreInput, operator: string): Promise<{ job: Job } | { error: string }> {
-  const stores = await listStores();
-  const invalid = validateStoreInput(input, {
-    slugs: new Set(stores.map((s) => s.slug)),
-    hostnames: new Set([...stores.flatMap((s) => s.hostnames), ...(getPlatformEntry()?.hostnames ?? [])]),
-  });
-  if (invalid) return { error: invalid };
+/** A refused request: one message for the page's banner, and the same message per field for inline display. */
+export interface Refused {
+  error: string;
+  fields?: StoreFieldErrors;
+}
+
+/**
+ * Validate, record and run a new store job. The slug is required; the hostname is optional, and without one the
+ * store is slug-only (reached at /s/<slug> on the platform host, whose origin is `platformOrigin`). A validation
+ * error returns { error, fields } and records nothing.
+ */
+export async function createStore(raw: StoreInput, operator: string, platformOrigin = ''): Promise<{ job: Job } | Refused> {
+  const normalized = normalizeStoreInput(raw);
+  const input: StoreInput = normalized.hostname ? normalized : { ...normalized, canonicalOrigin: getBaseOrigin() || platformOrigin || undefined };
+  const fields = validateStoreFields(input, await takenNames());
+  const first = fields.slug ?? fields.storeName ?? fields.ownerEmail ?? fields.currency ?? fields.hostname;
+  if (first) return { error: first, fields };
   const id = crypto.randomUUID().replace(/-/g, '').slice(0, 20);
   const job = newJob(id, input, new Date());
   await jobStore().save(job);
@@ -208,7 +251,8 @@ export async function resendOwnerInvite(slug: string, email: string, operator: s
   const db = tenantDb(tenant);
   for (const i of await listPendingInvites(db)) if (i.email.toLowerCase() === addr && i.role === 'owner') await revokeLink(i.nonce, db);
   const link = await issueLink({ kind: 'invite', email: addr, role: 'owner', issuedBy: `platform:${operator}`, slug, db });
-  const url = `${tenant.canonicalOrigin}/app/verify?token=${encodeURIComponent(link.token)}`;
+  // adminUrl: on the store's own domain, or <platform origin>/app/verify?...&store=<slug> for a slug-only store.
+  const url = adminUrl(tenant, `/verify?token=${encodeURIComponent(link.token)}`, { absolute: true });
   await audit(actor, 'invite_issued', addr, { role: 'owner', via: 'platform' }, request, db);
   await platformAudit(operator, 'invite_resent', slug, { email: addr });
   if (devCapture()) captureLink({ slug, email: addr, kind: 'invite', url });
@@ -227,13 +271,47 @@ export async function revokeInvite(slug: string, nonce: string, operator: string
   return { ok: revoked, error: revoked ? undefined : 'That invitation is already used, revoked or expired.' };
 }
 
+// ── one store, and its domain ─────────────────────────────────────────────────────────────────────────────────
+
+/** One store's row for its /op page, or null. */
+export async function getStore(slug: string): Promise<StoreRow | null> {
+  return (await listStores()).find((s) => s.slug === slug) ?? null;
+}
+
+/**
+ * Set, change or clear a store's domain ('' clears it). The same validation as at creation. `platformOrigin` is the
+ * origin this operator page was served from, used for a store's links once it has no domain of its own.
+ */
+export async function updateStoreHostname(
+  slug: string,
+  hostname: string,
+  operator: string,
+  platformOrigin = '',
+): Promise<{ from: string; to: string } | { error: string }> {
+  try {
+    const change = await setStoreHostname(slug, hostname, platformOrigin);
+    await platformAudit(operator, change.to ? (change.from ? 'hostname_changed' : 'hostname_set') : 'hostname_cleared', slug, {
+      from: change.from || null,
+      to: change.to || null,
+    });
+    return { from: change.from, to: change.to };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 // ── jump ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Sign a 60-second, single-use, slug-bound token for `slug` and return the URL on that store's own host. */
 export async function startJump(slug: string, operator: string): Promise<{ url: string } | { error: string }> {
   const tenant = await findTenant(slug);
   if (!tenant || tenant.status !== 'active') return { error: 'That store is not active in this registry.' };
-  const j = await issueJump({ slug, origin: tenant.canonicalOrigin, operator, db: tenantDb(tenant) });
+  const j = await issueJump({
+    slug,
+    adminLink: (token) => adminUrl(tenant, `/jump?token=${encodeURIComponent(token)}`, { absolute: true }),
+    operator,
+    db: tenantDb(tenant),
+  });
   await platformAudit(operator, 'jump_issued', slug, { nonce: j.nonce, expiresAt: j.expiresAt });
   return { url: j.url };
 }
