@@ -35,25 +35,22 @@ import { THEME_LIVE_SQL, toThemeInstall, type ThemeInstallRow } from './features
 import { getInstall } from './features/theme/db';
 
 /**
- * Admin auth gate. Protects BOTH the admin UI (`/admin/*`) and the admin API
- * (`/api/admin/*`) — the API is a separate path, so gating only `/admin` would
- * leave the mutation endpoints open.
+ * Admin auth gate. Protects the whole of /app: the admin UI (`/app/*`) and its API (`/app/api/*`).
  *
  * Multi-tenant build (M1): the single shared password, the "localhost dev is open" shortcut, the open bootstrap
  * wizard and the Cloudflare Access branch are gone. A request needs a host-only session cookie that this store
  * issued (features/auth/adminSession.ts), and the user's role must allow the path (features/auth/roles.ts).
- * Sessions are established by emailed single-use links (/admin/login -> /admin/verify) or, for the platform
- * operator, by a jump token (/admin/jump). No password is ever verified on a request.
+ * Sessions are established by emailed single-use links (/app/login -> /app/verify) or, for the platform
+ * operator, by a jump token (/app/jump). No password is ever verified on a request.
  * (features/auth/access.ts stays in the tree but is no longer wired in: its CF_ACCESS_* vars are global to the
  * Worker and cannot express one Access app per store.)
  */
+function isAdminPath(pathname: string): boolean {
+  return pathname === ADDRESSING.adminPrefix || pathname.startsWith(ADDRESSING.adminPrefix + '/');
+}
+
 function isProtected(pathname: string): boolean {
-  return (
-    pathname === '/admin' ||
-    pathname.startsWith('/admin/') ||
-    pathname === '/api/admin' ||
-    pathname.startsWith('/api/admin/')
-  );
+  return isAdminPath(pathname);
 }
 
 async function gate(context: APIContext, next: MiddlewareNext): Promise<Response> {
@@ -61,15 +58,17 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
   // the storefront/admin can reflect wizard-set values without a redeploy. APIs and
   // static assets skip it (one indexed D1 read per page, not per asset/API call).
   const path = context.url.pathname;
+  const inAdmin = isAdminPath(path);
   const isDocument =
     !path.startsWith('/api/') &&
+    !path.startsWith(`${ADDRESSING.adminPrefix}/api/`) &&
     !path.startsWith('/_') &&
     !path.startsWith('/partials/');
   if (isDocument) {
     // Storefront documents also need the header/footer menus and (tulid M2) the store's live theme install. All
     // three reads go in ONE batch so /cart, /checkout, /account, /order, and /pay — which are never
     // edge-cached — don't pay a second D1 round trip. The theme install adds a statement to the batch, not a trip.
-    const wantsMenus = !path.startsWith('/admin');
+    const wantsMenus = !inAdmin;
     // Settings and menus come from the request's tenant database (picked by Host in onRequest below).
     const settingsDb = tenantDb();
     const tenantSlug = context.locals.tenant?.slug ?? '';
@@ -129,7 +128,7 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
   // signed-in admin whose role may edit themes (the same signed, host-only session cookie as the rest of the admin).
   // For everyone else (customers, staff, an expired session) the parameter is ignored, not rejected, so they get the
   // live install and the response gives nothing away. A preview response is private and uncacheable (see route()).
-  if (isDocument && !path.startsWith('/admin')) {
+  if (isDocument && !inAdmin) {
     const previewId = context.url.searchParams.get('preview_install');
     if (previewId && /^[A-Za-z0-9_-]{1,40}$/.test(previewId)) {
       const previewer = await resolveAdmin(context.cookies.get(SESSION_COOKIE)?.value);
@@ -144,16 +143,16 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
   }
 
   // First-run funnel: until the setup wizard is finished, send the STOREFRONT to it
-  // too — the admin already redirects /admin → /admin/setup the same way. Skips
-  // /admin (its own gate), /api, and assets to avoid loops; only fires once settings
+  // too — the admin already redirects /app → /app/setup the same way. Skips
+  // /app (its own gate), /api, and assets to avoid loops; only fires once settings
   // loaded and setup_complete isn't set.
   if (
     isDocument &&
-    !path.startsWith('/admin') &&
+    !inAdmin &&
     context.locals.settings &&
     !context.locals.settings.setupComplete
   ) {
-    return context.redirect('/admin/setup', 302);
+    return context.redirect(`${ADDRESSING.adminPrefix}/setup`, 302);
   }
 
   // Throttle anonymous, resource-spending mutations and cache-missing searches.
@@ -194,12 +193,12 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
   // The pages that establish a session are reachable without one.
   if (isPublicAdminPath(path)) return next();
 
-  // Everything else under /admin and /api/admin needs a valid session for THIS host, and a role that may do it.
+  // Everything else under /app (pages and /app/api) needs a valid session for THIS host, and a role that may do it.
   const admin = await resolveAdmin(context.cookies.get(SESSION_COOKIE)?.value);
   if (!admin) {
     // Humans go to the sign-in form, API callers get 401.
     if (path.startsWith('/api/')) return new Response('Authentication required.', { status: 401 });
-    return context.redirect('/admin/login', 303);
+    return context.redirect(`${ADDRESSING.adminPrefix}/login`, 303);
   }
   const needed = capabilityFor(path);
   if (!can(admin.role, needed)) {
@@ -306,11 +305,11 @@ const notFound = () =>
     headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
   });
 
-const PLATFORM_PUBLIC = new Set(['/platform/login', '/platform/verify']);
+const PLATFORM_PUBLIC = new Set([`${ADDRESSING.operatorPrefix}/login`, `${ADDRESSING.operatorPrefix}/verify`]);
 
 /**
  * The platform dashboard's hostname (a non-store registry entry). No tenant scope, no store database, no storefront
- * code: only /platform pages, the operator sign-in, and the dev-only link viewer. Everything needs an operator
+ * code: only /op pages, the operator sign-in, and the dev-only link viewer. Everything needs an operator
  * session (features/platform/platformAuth.ts) except the two pages that create one.
  */
 async function platformRoute(context: APIContext, next: MiddlewareNext): Promise<Response> {
@@ -320,7 +319,7 @@ async function platformRoute(context: APIContext, next: MiddlewareNext): Promise
   // The dev-only routes (registered only by `astro dev`) carry their own BENCH_ENABLED + loopback guard, and the
   // import.meta.env.DEV test makes this branch disappear from production builds; _astro serves built assets.
   if ((import.meta.env.DEV && PLATFORM_HOST_DEV_PATHS.includes(path)) || path.startsWith('/_astro/')) return next();
-  if (path !== '/platform' && !path.startsWith('/platform/')) return notFound();
+  if (path !== ADDRESSING.operatorPrefix && !path.startsWith(ADDRESSING.operatorPrefix + '/')) return notFound();
 
   if (isForbiddenFormOrigin(context.request, context.url)) {
     return new Response(`Cross-site ${context.request.method} form submissions are forbidden`, { status: 403 });
@@ -345,7 +344,7 @@ async function platformRoute(context: APIContext, next: MiddlewareNext): Promise
       headers: { 'content-type': 'text/plain; charset=utf-8' },
     });
   }
-  if (operator.status === 'none') return context.redirect('/platform/login', 303);
+  if (operator.status === 'none') return context.redirect(`${ADDRESSING.operatorPrefix}/login`, 303);
   context.locals.platformAdmin = operator.email;
   return next();
 }

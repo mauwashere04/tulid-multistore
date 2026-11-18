@@ -17,11 +17,11 @@ export function rateLimitBucket(
   }
   if (method !== 'POST') return null;
   if (
-    pathname === '/admin/login' ||
+    pathname === '/app/login' ||
     pathname === '/account/login' ||
     // Operator sign-in on the platform host (src/middleware.ts platformRoute).
-    pathname === '/platform/login' ||
-    pathname === '/platform/verify'
+    pathname === '/op/login' ||
+    pathname === '/op/verify'
   ) {
     return 'auth';
   }

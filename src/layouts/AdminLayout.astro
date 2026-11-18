@@ -35,7 +35,7 @@ const config = getConfig();
 const storeName = Astro.locals.settings?.storeName ?? config.storeName;
 // Nudge to finish first-run setup — except while on the wizard itself.
 const showSetupNudge =
-  !Astro.locals.settings?.setupComplete && Astro.url.pathname !== '/admin/setup';
+  !Astro.locals.settings?.setupComplete && Astro.url.pathname !== '/app/setup';
 // The signed-in admin (set by the gate). "Log out" shows whenever there is a session to clear.
 const admin = Astro.locals.admin;
 const showLogout = !!admin;

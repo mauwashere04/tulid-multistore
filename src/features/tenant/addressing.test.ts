@@ -80,8 +80,8 @@ describe('host mode: a store on its own hostname', () => {
   });
 
   it('serves its admin at /app and redirects /admin there', async () => {
-    expect(await resolve('alpha.example.com', '/app/orders')).toMatchObject({ kind: 'tenant', area: 'admin', inner: '/admin/orders' });
-    expect(await resolve('alpha.example.com', '/app/api/products/7')).toMatchObject({ kind: 'tenant', area: 'admin', inner: '/api/admin/products/7' });
+    expect(await resolve('alpha.example.com', '/app/orders')).toMatchObject({ kind: 'tenant', area: 'admin', inner: '/app/orders' });
+    expect(await resolve('alpha.example.com', '/app/api/products/7')).toMatchObject({ kind: 'tenant', area: 'admin', inner: '/app/api/products/7' });
     expect(await resolve('alpha.example.com', '/admin/orders')).toEqual({ kind: 'redirect', to: '/app/orders' });
   });
 
@@ -133,7 +133,7 @@ describe('path mode: stores on the platform host', () => {
   });
 
   it('serves the operator console and redirects /platform to it', async () => {
-    expect(await resolve(PLATFORM_HOST, '/op/login')).toMatchObject({ kind: 'operator', inner: '/platform/login' });
+    expect(await resolve(PLATFORM_HOST, '/op/login')).toMatchObject({ kind: 'operator', inner: '/op/login' });
     expect(await resolve(PLATFORM_HOST, '/platform/login')).toEqual({ kind: 'redirect', to: '/op/login' });
     expect(await resolve(PLATFORM_HOST, '/')).toEqual({ kind: 'landing' });
   });
@@ -142,7 +142,7 @@ describe('path mode: stores on the platform host', () => {
 describe('path mode: /app is shared, so the store comes from the session', () => {
   it('uses the store in the admin session cookie', async () => {
     const a = await resolve(PLATFORM_HOST, '/app/orders', { adminCookie: signedFor('acme') });
-    expect(a).toMatchObject({ kind: 'tenant', mode: 'path', area: 'admin', inner: '/admin/orders', links: { storeBase: '/s/acme' } });
+    expect(a).toMatchObject({ kind: 'tenant', mode: 'path', area: 'admin', inner: '/app/orders', links: { storeBase: '/s/acme' } });
     expect(a.kind === 'tenant' && a.tenant.id).toBe('acme');
     // A session is enough: the links need no ?store=.
     expect(a.kind === 'tenant' && a.links.adminQuery).toBeUndefined();
@@ -156,7 +156,7 @@ describe('path mode: /app is shared, so the store comes from the session', () =>
 
   it('lets the sign-in pages name the store in the URL, by slug or by the link token', async () => {
     const login = await resolve(PLATFORM_HOST, '/app/login?store=acme');
-    expect(login).toMatchObject({ kind: 'tenant', inner: '/admin/login', links: { adminQuery: 'store=acme' } });
+    expect(login).toMatchObject({ kind: 'tenant', inner: '/app/login', links: { adminQuery: 'store=acme' } });
     const verify = await resolve(PLATFORM_HOST, `/app/verify?token=${signedFor('beta')}`);
     expect(verify.kind === 'tenant' && verify.tenant.id).toBe('beta');
     // A store named in the URL does not open any other admin page; it only leads to that store's sign-in.

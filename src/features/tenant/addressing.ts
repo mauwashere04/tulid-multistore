@@ -61,7 +61,7 @@ export interface AddressInput {
 const NOT_FOUND: Address = { kind: 'notfound' };
 
 /** Admin pages that create a session, so they are reachable (and must find their store) without one. */
-const ADMIN_ENTRY = new Set(['/admin/login', '/admin/verify', '/admin/jump']);
+const ADMIN_ENTRY = new Set(['/app/login', '/app/verify', '/app/jump']);
 
 /**
  * The tenant id inside a signed value (`base64url(JSON { s: <tenant id>, ... }) "." signature`): the admin session

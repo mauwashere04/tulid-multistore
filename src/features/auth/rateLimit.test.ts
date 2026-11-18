@@ -7,7 +7,7 @@ import {
 } from './rateLimit';
 
 describe('rateLimitBucket', () => {
-  it.each(['/admin/login', '/account/login'])('limits auth POST %s', (path) => {
+  it.each(['/app/login', '/account/login', '/op/login', '/op/verify'])('limits auth POST %s', (path) => {
     expect(rateLimitBucket('POST', path)).toBe('auth');
   });
 
@@ -21,10 +21,10 @@ describe('rateLimitBucket', () => {
   });
 
   it('does not limit unrelated reads, webhooks, or authenticated admin APIs', () => {
-    expect(rateLimitBucket('GET', '/admin/login')).toBeNull();
+    expect(rateLimitBucket('GET', '/app/login')).toBeNull();
     expect(rateLimitBucket('GET', '/api/products/mug', true)).toBeNull();
     expect(rateLimitBucket('POST', '/api/webhook/stripe')).toBeNull();
-    expect(rateLimitBucket('POST', '/api/admin/products')).toBeNull();
+    expect(rateLimitBucket('POST', '/app/api/products')).toBeNull();
   });
 });
 
@@ -40,14 +40,14 @@ it('scopes anonymous counters to host, route, and connecting client', () => {
 it('passes the scoped key to the Cloudflare binding and honors its decision', async () => {
   const limit = vi.fn(async () => ({ success: false }));
   const limiter = { limit };
-  const request = new Request('https://shop.example/admin/login', {
+  const request = new Request('https://shop.example/app/login', {
     method: 'POST',
     headers: { 'CF-Connecting-IP': '203.0.113.8' },
   });
 
-  await expect(checkRateLimit(limiter, request, '/admin/login')).resolves.toBe(false);
-  expect(limit).toHaveBeenCalledWith({ key: 'shop.example:/admin/login:203.0.113.8' });
-  await expect(checkRateLimit(undefined, request, '/admin/login')).resolves.toBe(true);
+  await expect(checkRateLimit(limiter, request, '/app/login')).resolves.toBe(false);
+  expect(limit).toHaveBeenCalledWith({ key: 'shop.example:/app/login:203.0.113.8' });
+  await expect(checkRateLimit(undefined, request, '/app/login')).resolves.toBe(true);
 });
 
 it('returns a non-cacheable 429 with retry guidance', async () => {

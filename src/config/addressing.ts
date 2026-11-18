@@ -6,14 +6,16 @@ import { env } from 'cloudflare:workers';
  *
  *   /s/<slug>/...   a store, in PATH mode (the shared platform host, e.g. storepier.<account>.workers.dev)
  *   /...            the same store in HOST mode (its own hostname, a row in tenant_hostnames)
- *   /app/...        the store admin            (page tree: /admin/..., admin API: /api/admin/... as /app/api/...)
- *   /op/...         the operator console       (page tree: /platform/...)
+ *   /app/...        the store admin            (page tree: src/pages/app, its API in src/pages/app/api; same path)
+ *   /op/...         the operator console       (page tree: src/pages/op; same path)
  *   /api/v1/...     the public API             (page tree: /api/...)
  *   /hooks/...      payment webhooks           (page tree: /api/webhook/...)
  *
- * The page tree keeps its historical ("inner") paths. src/middleware.ts maps a public URL to its inner path before
- * routing and maps links and redirects back on the way out, so the two can never disagree. Everything here is pure
- * except getBaseOrigin(), which reads one Worker variable.
+ * /app and /op are real routes: their public path IS their page-tree path. The storefront, the public API and the
+ * webhooks still sit under their historical ("inner") paths, so src/middleware.ts maps a store URL (/s/<slug>/x, or
+ * /api/v1/..., /hooks/...) to its inner path before routing. The old /admin, /api/admin and /platform prefixes are
+ * gone from the page tree and only answer with a redirect. Everything here is pure except getBaseOrigin(), which
+ * reads one Worker variable.
  */
 export const ADDRESSING = Object.freeze({
   /** Path-mode store prefix: /s/<slug>. */
@@ -32,13 +34,17 @@ export const ADDRESSING = Object.freeze({
   slugHistoryDays: 90,
 });
 
-/** Where each public area lives in the page tree. */
+/** Where the public API and the webhooks live in the page tree. */
 const INNER = Object.freeze({
+  api: '/api',
+  hooks: '/api/webhook',
+});
+
+/** The retired prefixes. No page lives here any more; each answers with a redirect to its /app or /op successor. */
+const RETIRED = Object.freeze({
   admin: '/admin',
   adminApi: '/api/admin',
   operator: '/platform',
-  api: '/api',
-  hooks: '/api/webhook',
 });
 
 /** The parts of the page tree that /api/v1 exposes. Cart, checkout, admin and internal endpoints are not public API. */
@@ -128,20 +134,20 @@ export function classify(pathname: string, host: HostKind): Route {
   if (isStaticPath(pathname)) return { kind: 'passthrough' };
 
   // The retired prefixes answer with a redirect on every host, so old bookmarks and emailed links keep working.
-  if (under(pathname, INNER.admin)) return { kind: 'redirect', to: A.adminPrefix + rest(pathname, INNER.admin) };
-  if (under(pathname, INNER.adminApi)) return { kind: 'redirect', to: `${A.adminPrefix}/api${rest(pathname, INNER.adminApi)}` };
-  if (under(pathname, INNER.operator)) return { kind: 'redirect', to: A.operatorPrefix + rest(pathname, INNER.operator) };
+  if (under(pathname, RETIRED.admin)) return { kind: 'redirect', to: A.adminPrefix + rest(pathname, RETIRED.admin) };
+  if (under(pathname, RETIRED.adminApi)) return { kind: 'redirect', to: `${A.adminPrefix}/api${rest(pathname, RETIRED.adminApi)}` };
+  if (under(pathname, RETIRED.operator)) return { kind: 'redirect', to: A.operatorPrefix + rest(pathname, RETIRED.operator) };
 
   if (under(pathname, A.adminPrefix)) {
     const r = rest(pathname, A.adminPrefix);
-    if (under(r, '/api')) return { kind: 'admin', inner: INNER.adminApi + rest(r, '/api'), preview: false };
+    // A draft-theme preview renders a STOREFRONT page for a signed-in admin: its page-tree path is the storefront's.
     if (under(r, '/preview')) return { kind: 'admin', inner: rest(r, '/preview') || '/', preview: true };
-    return { kind: 'admin', inner: INNER.admin + r, preview: false };
+    return { kind: 'admin', inner: pathname, preview: false };
   }
 
   if (under(pathname, A.operatorPrefix)) {
     // The operator console exists on the platform host only.
-    return host === 'platform' ? { kind: 'operator', inner: INNER.operator + rest(pathname, A.operatorPrefix) } : NOT_FOUND;
+    return host === 'platform' ? { kind: 'operator', inner: pathname } : NOT_FOUND;
   }
 
   if (under(pathname, A.hooksPrefix)) {
@@ -175,8 +181,8 @@ export function classify(pathname: string, host: HostKind): Route {
     const inner = tail || '/';
     // A store path never reaches the admin, operator or another store through its own prefix.
     // (Order emails link to `<store base>/admin/orders/...`.) /app is shared, so the redirect names the store.
-    if (under(inner, INNER.admin)) return { kind: 'redirect', to: `${A.adminPrefix}${rest(inner, INNER.admin)}?store=${slug}` };
-    for (const blocked of [INNER.adminApi, INNER.operator, A.adminPrefix, A.operatorPrefix, A.storePrefix, A.hooksPrefix, A.apiPrefix]) {
+    if (under(inner, RETIRED.admin)) return { kind: 'redirect', to: `${A.adminPrefix}${rest(inner, RETIRED.admin)}?store=${slug}` };
+    for (const blocked of [RETIRED.adminApi, RETIRED.operator, A.adminPrefix, A.operatorPrefix, A.storePrefix, A.hooksPrefix, A.apiPrefix]) {
       if (under(inner, blocked)) return NOT_FOUND;
     }
     return { kind: 'store', slug, inner };
@@ -225,10 +231,10 @@ export function toPublicPath(link: string, ctx: LinkContext): string {
   const tail = cut === -1 ? '' : link.slice(cut);
   if (isStaticPath(path)) return link;
 
-  if (under(path, INNER.adminApi)) return withQuery(`${A.adminPrefix}/api${rest(path, INNER.adminApi)}${tail}`, ctx.adminQuery);
-  if (under(path, INNER.admin)) return withQuery(A.adminPrefix + rest(path, INNER.admin) + tail, ctx.adminQuery);
+  if (under(path, RETIRED.adminApi)) return withQuery(`${A.adminPrefix}/api${rest(path, RETIRED.adminApi)}${tail}`, ctx.adminQuery);
+  if (under(path, RETIRED.admin)) return withQuery(A.adminPrefix + rest(path, RETIRED.admin) + tail, ctx.adminQuery);
   if (under(path, A.adminPrefix)) return withQuery(link, ctx.adminQuery);
-  if (under(path, INNER.operator)) return A.operatorPrefix + rest(path, INNER.operator) + tail;
+  if (under(path, RETIRED.operator)) return A.operatorPrefix + rest(path, RETIRED.operator) + tail;
   for (const pub of [A.operatorPrefix, A.storePrefix, A.hooksPrefix, A.apiPrefix]) {
     if (under(path, pub)) return link;
   }

@@ -5,7 +5,7 @@ import Pagination from '../../../components/Pagination.astro';
 import { MEDIA_PAGE_SIZE, countMedia } from '../../../features/media/db';
 import { isUnused, usageLinks } from '../../../features/media/usage';
 import { mediaUrl } from '../../../features/media/url';
-import { loadMediaPage } from '../../api/admin/media';
+import { loadMediaPage } from '../api/media';
 import { paginate, queryHref } from '../../../pagination';
 
 const error = Astro.url.searchParams.get('error');

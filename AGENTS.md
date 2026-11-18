@@ -216,8 +216,8 @@ reached through `getStorage()`, which prefixes every key with the store (`t/<slu
   `DB_POOL`). A tenant table needs `tenant_id` first in its keys and an entry in
   `features/tenant/tables.ts`; the isolation test fails otherwise. Then `npm run db:migrate`
   (local) → `npm run db:migrate:remote` (prod, before deploy).
-- **An admin page:** `src/pages/admin/<x>.astro` using `AdminLayout` (add a nav
-  entry there); it is served at `/app/<x>`. Mutations go through `src/pages/api/admin/*`
+- **An admin page:** `src/pages/app/<x>.astro` using `AdminLayout` (add a nav
+  entry there); it is served at `/app/<x>`. Mutations go through `src/pages/app/api/*`
   (served at `/app/api/*`, covered by the auth gate).
 - **A storefront feature behind a flag:** `config.features.<x>` toggle; gate the
   nav link in `Layout.astro` and the route.

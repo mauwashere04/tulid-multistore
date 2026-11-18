@@ -55,9 +55,11 @@ describe('responseCacheControl', () => {
     '/account/login',
     '/order/otk_example',
     '/pay/ord_example',
-    '/admin',
-    '/admin/products',
-    '/api/admin/products',
+    '/app',
+    '/app/products',
+    '/app/api/products',
+    '/op',
+    '/op/login',
     '/api/internal/cache-purge',
     '/api/cart',
     '/api/checkout',
@@ -104,8 +106,8 @@ describe('content pages', () => {
   });
 
   it('does not classify the admin pages screen as public', () => {
-    expect(isPublicStorefrontPath('/admin/pages')).toBe(false);
-    expect(isPublicStorefrontPath('/api/admin/pages')).toBe(false);
+    expect(isPublicStorefrontPath('/app/pages')).toBe(false);
+    expect(isPublicStorefrontPath('/app/api/pages')).toBe(false);
   });
 
 });

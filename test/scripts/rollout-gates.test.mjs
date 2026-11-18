@@ -119,7 +119,7 @@ describe('digital-delivery rollout gates', () => {
       /\{attachmentActive\(\) && <fieldset/,
     ],
     [
-      'src/pages/api/admin/products/[id].ts',
+      'src/pages/app/api/products/[id].ts',
       'deliverable removal',
       /\} else if \(attachmentActive\(\) && form\.get\('remove_deliverable'\)/,
     ],
@@ -136,12 +136,12 @@ describe('digital-delivery rollout gates', () => {
       2, // the expiry sweep + the self-rendered status-read expiry
     ],
     [
-      'src/pages/api/admin/products.ts',
+      'src/pages/app/api/products.ts',
       'attachmentActive() && deliverable instanceof File',
       2, // validate before the write, then upload after it
     ],
     [
-      'src/pages/api/admin/products/[id].ts',
+      'src/pages/app/api/products/[id].ts',
       'attachmentActive() && deliverable instanceof File',
       2, // same pair on the edit route
     ],

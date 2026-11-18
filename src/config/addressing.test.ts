@@ -74,10 +74,10 @@ describe('classify: a store hostname', () => {
     expect(classify('/api/cart', 'store')).toEqual({ kind: 'store', slug: null, inner: '/api/cart' });
   });
 
-  it('maps /app onto the admin pages and /app/api onto the admin API', () => {
-    expect(classify('/app', 'store')).toEqual({ kind: 'admin', inner: '/admin', preview: false });
-    expect(classify('/app/orders/12', 'store')).toEqual({ kind: 'admin', inner: '/admin/orders/12', preview: false });
-    expect(classify('/app/api/products/7', 'store')).toEqual({ kind: 'admin', inner: '/api/admin/products/7', preview: false });
+  it('serves /app and /app/api as real routes (their inner path is their public path) and maps /app/preview onto the admin API', () => {
+    expect(classify('/app', 'store')).toEqual({ kind: 'admin', inner: '/app', preview: false });
+    expect(classify('/app/orders/12', 'store')).toEqual({ kind: 'admin', inner: '/app/orders/12', preview: false });
+    expect(classify('/app/api/products/7', 'store')).toEqual({ kind: 'admin', inner: '/app/api/products/7', preview: false });
     expect(classify('/app/preview/products/mug', 'store')).toEqual({ kind: 'admin', inner: '/products/mug', preview: true });
     expect(classify('/app/preview', 'store')).toEqual({ kind: 'admin', inner: '/', preview: true });
   });
@@ -117,8 +117,8 @@ describe('classify: the platform host', () => {
   });
 
   it('serves the operator console, webhooks and the public API', () => {
-    expect(classify('/op', 'platform')).toEqual({ kind: 'operator', inner: '/platform' });
-    expect(classify('/op/login', 'platform')).toEqual({ kind: 'operator', inner: '/platform/login' });
+    expect(classify('/op', 'platform')).toEqual({ kind: 'operator', inner: '/op' });
+    expect(classify('/op/login', 'platform')).toEqual({ kind: 'operator', inner: '/op/login' });
     expect(classify('/hooks/acme/stripe', 'platform')).toEqual({ kind: 'hook', slug: 'acme', inner: '/api/webhook/stripe' });
     expect(classify('/hooks/acme', 'platform')).toEqual({ kind: 'hook', slug: 'acme', inner: '/api/webhook' });
     expect(classify('/hooks', 'platform')).toEqual({ kind: 'notfound' });

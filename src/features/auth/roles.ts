@@ -57,29 +57,29 @@ const under = (path: string, prefix: string) => path === prefix || path.startsWi
 /** The capability a request needs. Unlisted admin paths need 'owner-admin'. */
 export function capabilityFor(pathname: string): Capability {
   const p = pathname.replace(/\/+$/, '') || '/';
-  if (p === '/admin') return 'dashboard';
-  if (under(p, '/admin/orders') || under(p, '/api/admin/orders') || under(p, '/admin/customers')) return 'orders';
-  if (under(p, '/api/admin/refunds')) return 'refunds';
-  if (under(p, '/admin/stock') || under(p, '/api/admin/stock')) return 'stock';
+  if (p === '/app') return 'dashboard';
+  if (under(p, '/app/orders') || under(p, '/app/api/orders') || under(p, '/app/customers')) return 'orders';
+  if (under(p, '/app/api/refunds')) return 'refunds';
+  if (under(p, '/app/stock') || under(p, '/app/api/stock')) return 'stock';
   if (
-    under(p, '/admin/products') || under(p, '/api/admin/products') ||
-    under(p, '/admin/categories') || under(p, '/api/admin/categories') ||
-    under(p, '/admin/media') || under(p, '/api/admin/media') ||
-    under(p, '/admin/pages') || under(p, '/api/admin/pages') ||
-    under(p, '/admin/navigation') || under(p, '/api/admin/navigation') ||
-    under(p, '/api/admin/search')
+    under(p, '/app/products') || under(p, '/app/api/products') ||
+    under(p, '/app/categories') || under(p, '/app/api/categories') ||
+    under(p, '/app/media') || under(p, '/app/api/media') ||
+    under(p, '/app/pages') || under(p, '/app/api/pages') ||
+    under(p, '/app/navigation') || under(p, '/app/api/navigation') ||
+    under(p, '/app/api/search')
   ) {
     return 'catalog';
   }
-  if (under(p, '/admin/settings') || under(p, '/admin/shipping') || under(p, '/api/admin/email')) return 'settings';
-  if (under(p, '/admin/setup')) return 'setup';
-  if (under(p, '/admin/theme') || under(p, '/api/admin/theme')) return 'theme';
-  if (under(p, '/admin/users') || under(p, '/api/admin/users')) return 'users';
+  if (under(p, '/app/settings') || under(p, '/app/shipping') || under(p, '/app/api/email')) return 'settings';
+  if (under(p, '/app/setup')) return 'setup';
+  if (under(p, '/app/theme') || under(p, '/app/api/theme')) return 'theme';
+  if (under(p, '/app/users') || under(p, '/app/api/users')) return 'users';
   return 'owner-admin';
 }
 
 /** Paths reachable without a session (they establish one). */
 export function isPublicAdminPath(pathname: string): boolean {
   const p = pathname.replace(/\/+$/, '') || '/';
-  return p === '/admin/login' || p === '/admin/verify' || p === '/admin/jump';
+  return p === '/app/login' || p === '/app/verify' || p === '/app/jump';
 }

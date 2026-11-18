@@ -90,7 +90,7 @@ const DENIED_PATHS = [
   { prefix: 'src/features/cart', why: 'cart state' },
   { prefix: 'src/features/shipping', why: 'shipping code' },
   { prefix: 'src/features/storage', why: 'a storage adapter' },
-  { prefix: 'src/pages/admin', why: 'Admin routes' },
+  { prefix: 'src/pages/app', why: 'Admin routes' },
   { prefix: 'src/middleware', why: 'request middleware' },
 ];
 
