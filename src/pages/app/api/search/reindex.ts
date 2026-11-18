@@ -12,6 +12,7 @@ import { getStoreSettings } from '../../../../features/settings/db';
 import { parsePublicId } from '../../../../features/ids/publicId';
 import { CACHE_TAG } from '../../../../features/cache/tags';
 import { purgeCacheTags } from '../../../../features/cache/purge';
+import { adminPath } from '../../../../config/addressing';
 
 export const prerender = false;
 
@@ -25,7 +26,7 @@ function nonNegativeInteger(value: FormDataEntryValue | null): number {
   return Number.isInteger(n) && n >= 0 ? n : 0;
 }
 
-// POST /api/admin/search/reindex — (re)build the semantic-search index from every
+// POST /app/api/search/reindex — (re)build the semantic-search index from every
 // product in bounded batches. JS advances automatically; without JS the redirect
 // preserves the cursor and presents a "Continue reindex" button.
 //
@@ -42,7 +43,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
       query.set('reindex_cursor', cursor);
       query.set('reindex_processed', String(processed));
     }
-    return redirect(`/admin/settings?${query.toString()}#search`, 303);
+    return redirect(adminPath(`/settings?${query.toString()}#search`), 303);
   };
   const fail = (message: string, status = 400) =>
     wantsJson

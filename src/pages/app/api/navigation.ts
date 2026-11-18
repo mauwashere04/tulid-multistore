@@ -21,6 +21,7 @@ import { getCategoryByPublicId } from '../../../features/categories/db';
 import { parsePublicId } from '../../../features/ids/publicId';
 import { CACHE_TAG } from '../../../features/cache/tags';
 import { purgeCacheTags } from '../../../features/cache/purge';
+import { adminPath } from '../../../config/addressing';
 
 export const prerender = false;
 
@@ -55,7 +56,7 @@ async function resolveTargetId(
   return null;
 }
 
-// POST /api/admin/navigation — manage the header and footer menus.
+// POST /app/api/navigation — manage the header and footer menus.
 // Items are addressed by their nav_ public IDs; targets by page_/prod_/cat_.
 //   _action=add     → append an item to a menu
 //   _action=move    → swap an item with its neighbour (direction=up|down)
@@ -109,7 +110,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     }
     if (msg) params.set('error', msg);
     else params.set('saved', '1');
-    return redirect(`/admin/navigation?${params}`, 303);
+    return redirect(adminPath(`/navigation?${params}`), 303);
   };
   const saved = async () => {
     await purgeCacheTags([CACHE_TAG.shell]);

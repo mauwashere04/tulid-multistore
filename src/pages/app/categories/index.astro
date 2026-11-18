@@ -8,6 +8,7 @@ import {
   flattenTree,
   productCounts,
 } from '../../../features/categories/db';
+import { adminApiPath, adminPath } from '../../../config/addressing';
 
 const rows = flattenTree(buildTree(await listCategories(tenantDb())));
 const counts = await productCounts(tenantDb());
@@ -20,7 +21,7 @@ const menuRefs = await menuReferencesFor(tenantDb(), 'category', rows.map((r) =>
   <div class="mb-8 flex items-center justify-between">
     <h1 class="font-serif text-3xl tracking-tight">Categories</h1>
     <a
-      href="/admin/categories/new"
+      href={adminPath('/categories/new')}
       class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover"
     >
       New category
@@ -43,7 +44,7 @@ const menuRefs = await menuReferencesFor(tenantDb(), 'category', rows.map((r) =>
           <tr class="border-b border-line">
             <td class="py-3 pr-4">
               <a
-                href={`/admin/categories/${c.public_id}/edit`}
+                href={adminPath(`/categories/${c.public_id}/edit`)}
                 class="inline-block font-medium hover:text-brand"
                 style={`padding-left:${c.depth * 20}px`}
               >
@@ -55,12 +56,12 @@ const menuRefs = await menuReferencesFor(tenantDb(), 'category', rows.map((r) =>
             <td data-label="Products" class="py-3 pr-4 tabular-nums text-gray-500">{counts.get(c.id) ?? 0}</td>
             <td data-label="" class="py-3 text-right">
               <div class="flex justify-end gap-4 text-xs uppercase tracking-widest">
-                <a href={`/admin/categories/${c.public_id}/edit`} class="text-accent hover:underline">
+                <a href={adminPath(`/categories/${c.public_id}/edit`)} class="text-accent hover:underline">
                   Edit
                 </a>
                 <form
                   method="POST"
-                  action={`/api/admin/categories/${c.public_id}`}
+                  action={adminApiPath(`/categories/${c.public_id}`)}
                   onsubmit={`return confirm('${
                     menuRefs.has(c.id)
                       ? 'This category is linked from your navigation. Deleting it hides that link on the storefront. Sub-categories move up to its parent. Continue?'

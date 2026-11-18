@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { ADDRESSING } from '../config/addressing';
 import { currentTenant } from '../features/tenant/context';
 import { storeBaseUrl } from '../features/tenant/storeUrl';
 
@@ -9,7 +10,7 @@ export const GET: APIRoute = () => {
   const origin = storeBaseUrl(currentTenant());
   const body = `User-agent: *
 Allow: /
-Disallow: /admin
+Disallow: ${ADDRESSING.adminPrefix}/
 Disallow: /api/
 Sitemap: ${origin}/sitemap.xml
 `;

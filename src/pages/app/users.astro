@@ -4,6 +4,7 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
 import { formatDate } from '../../config';
 import { listUsers } from '../../features/auth/users';
 import { listPendingInvites } from '../../features/auth/links';
+import { adminApiPath } from '../../config/addressing';
 
 // Who can sign in to this store. Owners manage staff; the platform operator manages everyone. Sign-in is by
 // emailed link, so "inviting" a person and "adding" them are the same step.
@@ -24,7 +25,7 @@ const manageable = (role: string) => isPlatform || role === 'staff';
   {notice && <p class="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p>}
   {error && <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
-  <form method="POST" action="/api/admin/users" class="mb-10 flex flex-wrap items-end gap-3">
+  <form method="POST" action={adminApiPath('/users')} class="mb-10 flex flex-wrap items-end gap-3">
     <input type="hidden" name="_action" value="invite" />
     <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">
       Email
@@ -64,21 +65,21 @@ const manageable = (role: string) => isPlatform || role === 'staff';
               <td data-label="" class="py-3 text-right">
                 <div class="flex flex-wrap justify-end gap-3 text-xs uppercase tracking-widest">
                   {(manageable(u.role) || u.id === admin.id) && (
-                    <form method="POST" action="/api/admin/users">
+                    <form method="POST" action={adminApiPath('/users')}>
                       <input type="hidden" name="_action" value="revoke_sessions" />
                       <input type="hidden" name="user_id" value={u.id} />
                       <button type="submit" class="text-gray-500 hover:text-brand">Sign out everywhere</button>
                     </form>
                   )}
                   {manageable(u.role) && u.id !== admin.id && (
-                    <form method="POST" action="/api/admin/users">
+                    <form method="POST" action={adminApiPath('/users')}>
                       <input type="hidden" name="_action" value={u.status === 'active' ? 'disable' : 'enable'} />
                       <input type="hidden" name="user_id" value={u.id} />
                       <button type="submit" class="text-red-600 hover:underline">{u.status === 'active' ? 'Disable' : 'Enable'}</button>
                     </form>
                   )}
                   {isPlatform && u.role !== 'platform' && (
-                    <form method="POST" action="/api/admin/users" class="flex items-center gap-2">
+                    <form method="POST" action={adminApiPath('/users')} class="flex items-center gap-2">
                       <input type="hidden" name="_action" value="set_role" />
                       <input type="hidden" name="user_id" value={u.id} />
                       <select name="role" class="rounded border border-gray-300 px-1 py-0.5 normal-case tracking-normal">
@@ -107,7 +108,7 @@ const manageable = (role: string) => isPlatform || role === 'staff';
         <li class="flex items-center justify-between rounded-md border border-line px-3 py-2">
           <span>{i.email} · {i.role ?? 'staff'} · expires {formatDate(i.expires_at)}</span>
           {(isPlatform || i.role === 'staff') && (
-            <form method="POST" action="/api/admin/users">
+            <form method="POST" action={adminApiPath('/users')}>
               <input type="hidden" name="_action" value="revoke_invite" />
               <input type="hidden" name="nonce" value={i.nonce} />
               <button type="submit" class="text-xs uppercase tracking-widest text-red-600 hover:underline">Revoke</button>

@@ -11,10 +11,11 @@ import { uniqueCategorySlug } from '../../../../features/categories/slug';
 import { parsePublicId } from '../../../../features/ids/publicId';
 import { CACHE_TAG } from '../../../../features/cache/tags';
 import { purgeCacheTags } from '../../../../features/cache/purge';
+import { adminPath } from '../../../../config/addressing';
 
 export const prerender = false;
 
-// POST /api/admin/categories/:id — update, or delete when `_action=delete`.
+// POST /app/api/categories/:id — update, or delete when `_action=delete`.
 // :id is the cat_ public ID; numeric row ids are not accepted.
 export const POST: APIRoute = async ({ request, params, redirect }) => {
   const publicId = parsePublicId(params.id, 'category');
@@ -27,11 +28,11 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
   if (String(form.get('_action')) === 'delete') {
     await deleteCategory(tenantDb(), id);
     await purgeCacheTags([CACHE_TAG.catalog]);
-    return redirect('/admin/categories', 303);
+    return redirect(adminPath('/categories'), 303);
   }
 
   const fail = (msg: string) =>
-    redirect(`/admin/categories/${publicId}/edit?error=${encodeURIComponent(msg)}`, 303);
+    redirect(adminPath(`/categories/${publicId}/edit?error=${encodeURIComponent(msg)}`), 303);
 
   const parsed = parseCategoryForm(form);
   if ('error' in parsed) return fail(parsed.error);
@@ -59,5 +60,5 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
     parent_id: parentId,
   });
   await purgeCacheTags([CACHE_TAG.catalog]);
-  return redirect('/admin/categories', 303);
+  return redirect(adminPath('/categories'), 303);
 };

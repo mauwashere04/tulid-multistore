@@ -8,6 +8,7 @@ import {
   normalizePageLayout,
 } from '../../../../features/pages/layouts';
 import { parsePublicId } from '../../../../features/ids/publicId';
+import { adminApiPath, adminPath } from '../../../../config/addressing';
 
 // The route param is the page_ public ID; numeric row ids are not accepted.
 const publicId = parsePublicId(Astro.params.id, 'page');
@@ -55,7 +56,7 @@ const tools = [
 ---
 
 <AdminLayout title={`Edit ${page.title}`} active="pages">
-  <a href="/admin/pages" class="text-sm text-gray-500 hover:text-brand">&larr; Back to pages</a>
+  <a href={adminPath('/pages')} class="text-sm text-gray-500 hover:text-brand">&larr; Back to pages</a>
   <div class="mt-4 mb-6 flex flex-wrap items-center justify-between gap-4">
     <h1 class="font-serif text-3xl tracking-tight">Edit page</h1>
     {
@@ -94,7 +95,7 @@ const tools = [
     )
   }
 
-  <form method="POST" action={`/api/admin/pages/${page.public_id}`} data-page-form>
+  <form method="POST" action={adminApiPath(`/pages/${page.public_id}`)} data-page-form data-preview-api={adminApiPath('/pages/preview')}>
     <div class="flex flex-wrap gap-4">
       <label class="block flex-1 text-xs uppercase tracking-widest text-gray-400">
         Title
@@ -370,7 +371,7 @@ const tools = [
       // alignment the storefront will.
       if (layoutSelect) body.append('layout', layoutSelect.value);
       try {
-        const res = await fetch('/api/admin/pages/preview', {
+        const res = await fetch(form.dataset.previewApi!, {
           method: 'POST',
           body,
           signal: controller.signal,

@@ -10,12 +10,13 @@ import { resolveAdmin, SESSION_COOKIE } from '../../features/auth/adminSession';
 import { isValidEmail, issueLink, normalizeEmail, recentLoginLink } from '../../features/auth/links';
 import { getUserByEmail, legacyResetPending } from '../../features/auth/users';
 import { deliverAdminLink } from '../../features/auth/delivery';
+import { adminPath } from '../../config/addressing';
 
 // Admin sign-in is by emailed single-use link: no password exists or is checked (PBKDF2 does not fit the 10 ms CPU
 // limit). The form always answers the same way, so it cannot be used to find out which addresses are admins.
 
 // Already signed in -> straight to the admin.
-if (await resolveAdmin(Astro.cookies.get(SESSION_COOKIE)?.value)) return Astro.redirect('/admin', 303);
+if (await resolveAdmin(Astro.cookies.get(SESSION_COOKIE)?.value)) return Astro.redirect(adminPath(), 303);
 
 let error = '';
 let sent = false;
@@ -88,7 +89,7 @@ if (Astro.request.method === 'POST' && !notConfigured) {
           in 15 minutes.
         </p>
       ) : (
-        <form method="POST" action="/admin/login" class="space-y-4">
+        <form method="POST" action={adminPath('/login')} class="space-y-4">
           <label class="block text-sm">
             <span class="mb-1 block font-medium">Email</span>
             <input

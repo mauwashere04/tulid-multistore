@@ -54,13 +54,14 @@ import { formatPrice } from '../../../../config';
 import { parseOrderOrLegacyPublicId, parsePublicId } from '../../../../features/ids/publicId';
 import { audit } from '../../../../features/auth/audit';
 import { can } from '../../../../features/auth/roles';
+import { adminPath } from '../../../../config/addressing';
 
 export const prerender = false;
 
 /** Actions that move or reconcile money: owner and platform only. */
 const MONEY_ACTIONS = new Set(['refund', 'record_refund', 'sync_refund', 'void_refund', 'review_refund']);
 
-// POST /api/admin/orders/:id — fulfill, unfulfill, refund, or reissue the guest
+// POST /app/api/orders/:id — fulfill, unfulfill, refund, or reissue the guest
 // link. :id is the order public ID (ord_ or a preserved legacy shape); numeric
 // row ids are not accepted.
 export const POST: APIRoute = async ({ request, params, locals, redirect }) => {
@@ -78,7 +79,7 @@ export const POST: APIRoute = async ({ request, params, locals, redirect }) => {
 
   const form = await request.formData();
   const action = String(form.get('_action'));
-  const back = redirect(`/admin/orders/${publicId}`, 303);
+  const back = redirect(adminPath(`/orders/${publicId}`), 303);
 
   if (action === 'unfulfill') {
     await unfulfillOrder(tenantDb(), id);
@@ -87,9 +88,9 @@ export const POST: APIRoute = async ({ request, params, locals, redirect }) => {
   }
 
   const fail = (msg: string) =>
-    redirect(`/admin/orders/${publicId}?error=${encodeURIComponent(msg)}`, 303);
+    redirect(adminPath(`/orders/${publicId}?error=${encodeURIComponent(msg)}`), 303);
   const notice = (msg: string) =>
-    redirect(`/admin/orders/${publicId}?notice=${encodeURIComponent(msg)}`, 303);
+    redirect(adminPath(`/orders/${publicId}?notice=${encodeURIComponent(msg)}`), 303);
   const cents = () => {
     const raw = String(form.get('amount') ?? '').trim();
     // Merchants type dollars; everything downstream is cents.

@@ -9,7 +9,7 @@ import type { TenantDb } from '../tenant/tenantDb';
  *        payload { k:'jump', s:<slug>, e:<operator email>, n:<nonce>, x:<now + 60 s> }
  *        token   = base64url(payload) "." hex(HMAC(derive(AUTH_SECRET, "jump:<slug>")))
  *      and inserts one row in THAT store's auth_tokens (kind 'login', role 'platform', issued_by 'platform-jump').
- *   2. The browser is sent to https://<store host>/admin/jump?token=...
+ *   2. The browser is sent to https://<store host>/app/jump?token=...
  *   3. That host verifies the signature for its own slug, spends the row (single use, atomic UPDATE) and sets its own
  *      host-only admin_session cookie with role platform. The platform cookie never leaves the platform host, and
  *      no cookie has a Domain attribute.

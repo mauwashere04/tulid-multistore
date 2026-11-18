@@ -3,10 +3,11 @@ import { startPlatformSession } from '../../features/auth/adminSession';
 import { audit } from '../../features/auth/audit';
 import { consumeJump } from '../../features/platform/jump';
 import { currentTenant, tenantDb } from '../../features/tenant/context';
+import { adminPath } from '../../config/addressing';
 
 export const prerender = false;
 
-// GET /admin/jump?token=...   the landing end of "Jump to admin" on the platform dashboard.
+// GET /app/jump?token=...   the landing end of "Jump to admin" on the platform dashboard.
 //
 // The token was signed for THIS store's slug, lives 60 seconds and is spent here by one atomic UPDATE. On success this
 // host sets its OWN host-only admin_session cookie (role platform) and every jump is written to admin_audit as
@@ -26,5 +27,5 @@ export const GET: APIRoute = async ({ url, cookies, request }) => {
   }
   await startPlatformSession(cookies, operator, url.protocol === 'https:');
   await audit({ id: 0, email: operator, role: 'platform' }, 'store_jump', tenant.slug, { via: 'platform dashboard' }, request);
-  return new Response(null, { status: 303, headers: { ...headers, location: '/admin' } });
+  return new Response(null, { status: 303, headers: { ...headers, location: adminPath() } });
 };

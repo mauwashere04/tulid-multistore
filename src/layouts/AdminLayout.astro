@@ -9,6 +9,7 @@ import { can, capabilityFor } from '../features/auth/roles';
 // storefront set's tokens and base-layer rules. A dark set would otherwise
 // restyle every authenticated Admin page (see src/styles/admin.css).
 import '../styles/admin.css';
+import { adminPath } from '../config/addressing';
 
 type Section =
   | 'dashboard'
@@ -49,19 +50,19 @@ const shippingIssue = shippingFor(Astro.locals.settings).issue;
 const inventoryExceptionCount = await countUnresolvedInventoryExceptions(tenantDb());
 
 const allNav: { key: Section; label: string; href: string }[] = [
-  { key: 'dashboard', label: 'Dashboard', href: '/admin' },
-  { key: 'products', label: 'Products', href: '/admin/products' },
-  { key: 'stock', label: 'Stock', href: '/admin/stock' },
-  { key: 'orders', label: 'Orders', href: '/admin/orders' },
-  { key: 'customers', label: 'Customers', href: '/admin/customers' },
-  { key: 'categories', label: 'Categories', href: '/admin/categories' },
-  { key: 'pages', label: 'Pages', href: '/admin/pages' },
-  { key: 'navigation', label: 'Navigation', href: '/admin/navigation' },
-  { key: 'theme', label: 'Theme', href: '/admin/theme' },
-  { key: 'shipping', label: 'Shipping', href: '/admin/shipping' },
-  { key: 'media', label: 'Media', href: '/admin/media' },
-  { key: 'users', label: 'Users', href: '/admin/users' },
-  { key: 'settings', label: 'Settings', href: '/admin/settings' },
+  { key: 'dashboard', label: 'Dashboard', href: adminPath() },
+  { key: 'products', label: 'Products', href: adminPath('/products') },
+  { key: 'stock', label: 'Stock', href: adminPath('/stock') },
+  { key: 'orders', label: 'Orders', href: adminPath('/orders') },
+  { key: 'customers', label: 'Customers', href: adminPath('/customers') },
+  { key: 'categories', label: 'Categories', href: adminPath('/categories') },
+  { key: 'pages', label: 'Pages', href: adminPath('/pages') },
+  { key: 'navigation', label: 'Navigation', href: adminPath('/navigation') },
+  { key: 'theme', label: 'Theme', href: adminPath('/theme') },
+  { key: 'shipping', label: 'Shipping', href: adminPath('/shipping') },
+  { key: 'media', label: 'Media', href: adminPath('/media') },
+  { key: 'users', label: 'Users', href: adminPath('/users') },
+  { key: 'settings', label: 'Settings', href: adminPath('/settings') },
 ];
 // Only the links this role may open (the gate enforces the same rule on the server).
 const nav = allNav.filter((n) => can(admin?.role, capabilityFor(n.href)));
@@ -146,7 +147,7 @@ const currentLabel = nav.find((n) => n.key === active)?.label ?? 'Menu';
         <div class="mt-4 flex gap-4 text-xs uppercase tracking-widest text-gray-400 sm:mt-8 sm:flex-col sm:gap-2">
           <a href="/" class="hover:text-brand">&larr; View store</a>
           {admin && <span class="normal-case tracking-normal" data-admin-role={admin.role}>{admin.email} · {admin.role}</span>}
-          {showLogout && <a href="/admin/logout" class="hover:text-brand">Log out</a>}
+          {showLogout && <a href={adminPath('/logout')} class="hover:text-brand">Log out</a>}
         </div>
       </aside>
 
@@ -154,7 +155,7 @@ const currentLabel = nav.find((n) => n.key === active)?.label ?? 'Menu';
         {
           showSetupNudge && (
             <a
-              href="/admin/setup"
+              href={adminPath('/setup')}
               class="mb-6 flex items-center justify-between gap-3 rounded-md border border-brand/30 bg-brand/5 px-4 py-3 text-sm text-gray-700 transition hover:border-brand"
             >
               <span>
@@ -178,7 +179,7 @@ const currentLabel = nav.find((n) => n.key === active)?.label ?? 'Menu';
         {
           shippingIssue && (
             <a
-              href="/admin/shipping"
+              href={adminPath('/shipping')}
               class="mb-6 flex items-center justify-between gap-3 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 transition hover:border-red-500"
             >
               <span>
@@ -192,7 +193,7 @@ const currentLabel = nav.find((n) => n.key === active)?.label ?? 'Menu';
         {
           inventoryExceptionCount > 0 && (
             <a
-              href="/admin/orders#inventory-exceptions"
+              href={adminPath('/orders#inventory-exceptions')}
               class="mb-6 flex items-center justify-between gap-3 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 transition hover:border-red-500"
             >
               <span>

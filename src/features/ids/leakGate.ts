@@ -85,7 +85,7 @@ export function findLeaks(value: unknown, path = '$'): Leak[] {
 /**
  * Inspect rendered HTML: numeric ids in form values / hrefs / query params
  * that address records, and stray access tokens. Heuristic by design — it
- * catches `value="42"` on id-named inputs and `/admin/orders/123`-style paths.
+ * catches `value="42"` on id-named inputs and `/app/orders/123`-style paths.
  */
 export function findHtmlLeaks(html: string): Leak[] {
   const leaks: Leak[] = [];
@@ -98,7 +98,7 @@ export function findHtmlLeaks(html: string): Leak[] {
   for (const m of html.matchAll(inputRe)) {
     leaks.push({ path: `input[name=${m[1]}]`, value: m[2], reason: 'numeric id in form value' });
   }
-  const hrefRe = /(?:href|action)="[^"]*\/(?:admin\/(?:products|orders|categories|pages)|products|categories)\/(\d+)(?:[/?"]|$)/g;
+  const hrefRe = /(?:href|action)="[^"]*\/(?:app\/(?:products|orders|categories|pages)|products|categories)\/(\d+)(?:[/?"]|$)/g;
   for (const m of html.matchAll(hrefRe)) {
     leaks.push({ path: 'href', value: m[1], reason: 'numeric id in a record URL' });
   }

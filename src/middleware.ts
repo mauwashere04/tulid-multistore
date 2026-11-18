@@ -390,13 +390,19 @@ interface Rewriter {
 const LINK_ATTRIBUTES = ['href', 'action', 'src', 'formaction', 'poster', 'data-href'];
 
 /**
- * Write the response's links back as public paths. Pages are written against the page tree (`/products/x`,
- * `/admin/orders`, `/platform/login`); a visitor must see `/s/<slug>/products/x`, `/app/orders`, `/op/login`.
+ * Write a response's STOREFRONT links back as public paths. Storefront pages are written against the page tree
+ * (`/products/x`, `/cart`); a path-mode visitor must see `/s/<slug>/products/x`, and a draft preview keeps its links
+ * under `/app/preview`. /app, /app/api and /op links are written as public paths already (adminPath, adminApiPath,
+ * operatorPath in config/addressing.ts) and are not rewritten; only path-mode sign-in pages still pass through
+ * here, to gain `?store=<slug>` (the `adminQuery`).
  *
- * New code should build links with storeUrl() / adminUrl() (features/tenant/storeUrl.ts). This is the safety net for
- * the markup that predates them: redirects (the Location header) are always mapped, and HTML is passed through
- * HTMLRewriter only when a mapping could change something (path mode, the admin, the operator console, a preview).
- * JSON bodies, emails and client-side script are NOT rewritten; they must use the helpers.
+ * What this still does, and why:
+ *   - the Location header of every redirect is mapped (same rules as below);
+ *   - HTML goes through HTMLRewriter only when a mapping can change something: path mode (storeBase is '/s/<slug>'),
+ *     a draft preview, or a sign-in page that needs `?store=`. A store on its own hostname and the operator console
+ *     are never rewritten.
+ * Storefront markup that predates storeUrl() (features/tenant/storeUrl.ts) is the reason this is not gone. JSON
+ * bodies, emails and client-side script are NOT rewritten; they must use the helpers.
  */
 function withPublicLinks(response: Response, links: LinkContext, requestOrigin: string, rewriteHtml: boolean): Response {
   let out = response;
@@ -480,8 +486,9 @@ const addressing = defineMiddleware(async (context, next) => {
     inner === context.url.pathname
       ? await next()
       : await next(new Request(new URL(inner + context.url.search, context.url), context.request));
+  const { links } = address;
   const rewriteHtml =
-    address.kind === 'operator' || address.area === 'admin' || address.preview || address.links.storeBase !== '';
+    (address.kind === 'tenant' && address.preview) || Boolean(links.adminQuery) || (links.storeBase !== null && links.storeBase !== '');
   return withPublicLinks(response, address.links, origin, rewriteHtml);
 });
 

@@ -5,7 +5,7 @@ import { mediaUrl } from '../media/url.ts';
 /**
  * Server-only Markdown renderer, shared by the storefront route and the admin
  * preview endpoint so the two cannot drift. It is never bundled for the browser:
- * the editor's Preview tab posts to /api/admin/pages/preview and renders what
+ * the editor's Preview tab posts to /app/api/pages/preview and renders what
  * this returns.
  *
  * `html: false` is the whole safety model. Raw HTML in a page body is escaped

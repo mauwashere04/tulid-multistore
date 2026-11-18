@@ -21,11 +21,12 @@ import { defaultSectionsFor, defaultsFor, parseOp, readEditorForm } from '../../
 import { THEME_IMAGE_PREFIX } from '../../../features/theme/installs';
 import { THEMES } from '../../../themes/registry';
 import { getTheme } from '../../../themes/resolve';
+import { adminPath } from '../../../config/addressing';
 
 export const prerender = false;
 
 /**
- * POST /api/admin/theme: Admin → Theme (tulid M2). Owner and platform roles only (the middleware gate enforces the
+ * POST /app/api/theme: Admin → Theme (tulid M2). Owner and platform roles only (the middleware gate enforces the
  * `theme` capability; it is re-checked here). Only DRAFTS are edited; going live is the publish step.
  *
  *   _action=create_draft   copy the live install (or the theme's defaults) into a new draft
@@ -43,7 +44,7 @@ const MAX_UPLOADS = 10;
 const back = (redirect: APIContext['redirect'], id: string | null, params: Record<string, string>) => {
   const query = new URLSearchParams(params);
   if (id) query.set('install', id);
-  return redirect(`/admin/theme?${query}`, 303);
+  return redirect(adminPath(`/theme?${query}`), 303);
 };
 
 export const POST: APIRoute = async ({ request, redirect, locals }) => {

@@ -16,6 +16,7 @@ import {
 } from '../../features/platform/actions';
 import { D1_FREE_LIMIT } from '../../features/platform/cap';
 import { STEPS, type Job } from '../../features/platform/provision';
+import { operatorPath } from '../../config/addressing';
 
 // The platform dashboard. The middleware has already required an operator session (role platform) on the platform
 // host; store hosts never reach this file. One page, POST actions (create, resume, resend, revoke, jump), and the
@@ -193,7 +194,7 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
                 <div class="flex flex-col items-end gap-2">
                   {
                     s.served && s.status === 'active' && (
-                      <form method="POST" action="/platform">
+                      <form method="POST" action={operatorPath()}>
                         <input type="hidden" name="action" value="jump" />
                         <input type="hidden" name="slug" value={s.slug} />
                         <button type="submit" class="text-xs uppercase tracking-widest text-accent hover:underline">Jump to admin</button>
@@ -202,7 +203,7 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
                   }
                   {
                     (s.served || s.source === 'mock') && (
-                      <form method="POST" action="/platform" class="flex items-center gap-2">
+                      <form method="POST" action={operatorPath()} class="flex items-center gap-2">
                         <input type="hidden" name="action" value="resend_invite" />
                         <input type="hidden" name="slug" value={s.slug} />
                         <input type="email" name="email" required placeholder="owner@example.com" class="w-44 rounded border border-gray-300 px-2 py-1 text-xs" />
@@ -217,7 +218,7 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
                       {invites[s.slug].map((i) => (
                         <li class="flex items-center justify-end gap-2">
                           <span>{i.email} · {i.role} · expires {i.expiresAt}</span>
-                          <form method="POST" action="/platform">
+                          <form method="POST" action={operatorPath()}>
                             <input type="hidden" name="action" value="revoke_invite" />
                             <input type="hidden" name="slug" value={s.slug} />
                             <input type="hidden" name="nonce" value={i.nonce} />
@@ -237,7 +238,7 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
   </div>
 
   <h2 class="mb-3 mt-10 text-sm font-semibold uppercase tracking-widest text-gray-500">Create a store</h2>
-  <form method="POST" action="/platform" class="mb-3 grid max-w-3xl gap-3 sm:grid-cols-2" id="create-form">
+  <form method="POST" action={operatorPath()} class="mb-3 grid max-w-3xl gap-3 sm:grid-cols-2" id="create-form">
     <input type="hidden" name="action" value="create" />
     <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">Slug
       <input name="slug" required pattern="[a-z0-9][a-z0-9\-]{0,28}[a-z0-9]?" class="rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal" placeholder="gamma" />
@@ -280,14 +281,14 @@ const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITI
             {
               (j.status === 'failed' || j.status === 'blocked') && (
                 <div class="flex gap-3">
-                  <form method="POST" action="/platform">
+                  <form method="POST" action={operatorPath()}>
                     <input type="hidden" name="action" value="resume" />
                     <input type="hidden" name="job_id" value={j.id} />
                     <button type="submit" class="text-xs uppercase tracking-widest text-accent hover:underline">Resume</button>
                   </form>
                   {
                     j.status === 'blocked' && (
-                      <form method="POST" action="/platform">
+                      <form method="POST" action={operatorPath()}>
                         <input type="hidden" name="action" value="acknowledge" />
                         <input type="hidden" name="job_id" value={j.id} />
                         <button type="submit" class="text-xs uppercase tracking-widest text-amber-700 hover:underline">I understand, continue</button>

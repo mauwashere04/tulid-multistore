@@ -17,8 +17,9 @@ import {
   PRODUCT_STATUS_OPTIONS,
   PRODUCT_STOCK_OPTIONS,
 } from '../../../features/products/filter';
+import { adminApiPath, adminPath } from '../../../config/addressing';
 
-// Auth: /admin + /api/admin are gated by src/middleware.ts. The admin password is
+// Auth: /app + /app/api are gated by src/middleware.ts. The admin password is
 // set in the first-run setup wizard (hashed in D1); Cloudflare Access at the edge
 // is the recommended production layer — see README → Admin auth.
 
@@ -46,11 +47,11 @@ const menuRefs = await menuReferencesFor(tenantDb(), 'product', products.map((p)
 // a filtered list doesn't silently drop back to everything.
 const filterQuery = productFilterParams(filters);
 const hrefFor = (p: number) =>
-  queryHref('/admin/products', { ...filterQuery, sort, dir, page: p > 1 ? p : undefined });
+  queryHref(adminPath('/products'), { ...filterQuery, sort, dir, page: p > 1 ? p : undefined });
 
 // Column header → sort by it, toggling direction (default asc on a new column).
 const sortHref = (col: string) =>
-  queryHref('/admin/products', {
+  queryHref(adminPath('/products'), {
     ...filterQuery,
     sort: col,
     dir: sort === col && dir === 'asc' ? 'desc' : 'asc',
@@ -62,7 +63,7 @@ const arrow = (col: string) => (sort === col ? (dir === 'asc' ? ' ↑' : ' ↓')
   <div class="mb-8 flex items-center justify-between">
     <h1 class="font-serif text-3xl tracking-tight">Products</h1>
     <a
-      href="/admin/products/new"
+      href={adminPath('/products/new')}
       class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover"
     >
       New product
@@ -70,7 +71,7 @@ const arrow = (col: string) => (sort === col ? (dir === 'asc' ? ' ↑' : ' ↓')
   </div>
 
   <FilterBar
-    action="/admin/products"
+    action={adminPath('/products')}
     active={filtered}
     count={matchCount}
     noun="product"
@@ -122,7 +123,7 @@ const arrow = (col: string) => (sort === col ? (dir === 'asc' ? ' ↑' : ' ↓')
           <tr class="border-b border-line">
             <td class="py-3 pr-4">
               <a
-                href={`/admin/products/${p.public_id}/edit`}
+                href={adminPath(`/products/${p.public_id}/edit`)}
                 class="flex items-center gap-3 hover:text-brand"
               >
                 <ProductImage
@@ -150,12 +151,12 @@ const arrow = (col: string) => (sort === col ? (dir === 'asc' ? ' ↑' : ' ↓')
                 >
                   View ↗
                 </a>
-                <a href={`/admin/products/${p.public_id}/edit`} class="text-accent hover:underline">
+                <a href={adminPath(`/products/${p.public_id}/edit`)} class="text-accent hover:underline">
                   Edit
                 </a>
                 <form
                   method="POST"
-                  action={`/api/admin/products/${p.public_id}`}
+                  action={adminApiPath(`/products/${p.public_id}`)}
                   onsubmit={`return confirm('${
                     menuRefs.has(p.id)
                       ? 'This product is linked from your navigation. Deleting it hides that link on the storefront. Continue?'

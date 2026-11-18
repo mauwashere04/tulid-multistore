@@ -132,7 +132,7 @@ export async function reissueGuestAccess(
  * code allowed to read the stored token. Legacy orders link by their preserved
  * public id; a new order with no registry row returns null (omit the link)
  * rather than ever emitting a bare ord_ URL. Owner/operator notifications must
- * use the authenticated /admin/orders/<public_id> route instead, never this.
+ * use the authenticated /app/orders/<public_id> route instead, never this.
  */
 export async function guestOrderUrl(
   db: TenantDb,

@@ -6,6 +6,7 @@ import { getCustomerOrders, getCustomerSummary } from '../../../features/custome
 import { orderReference } from '../../../features/orders/number';
 import { paginate, queryHref } from '../../../pagination';
 import Pagination from '../../../components/Pagination.astro';
+import { adminPath } from '../../../config/addressing';
 
 const email = Astro.params.email ? decodeURIComponent(Astro.params.email) : '';
 const summary = email ? await getCustomerSummary(tenantDb(), email) : null;
@@ -22,7 +23,7 @@ const { page, offset, totalPages } = paginate(
   PAGE_SIZE,
 );
 const orders = await getCustomerOrders(tenantDb(), email, PAGE_SIZE, offset);
-const base = `/admin/customers/${encodeURIComponent(email)}`;
+const base = adminPath(`/customers/${encodeURIComponent(email)}`);
 const hrefFor = (p: number) => queryHref(base, { page: p > 1 ? p : undefined });
 const onCfg = getConfig().orderNumber;
 const timeZone = Astro.locals.settings?.timeZone ?? getConfig().timeZone;
@@ -30,7 +31,7 @@ const timeZone = Astro.locals.settings?.timeZone ?? getConfig().timeZone;
 
 <AdminLayout title={email} active="customers">
   <a
-    href="/admin/customers"
+    href={adminPath('/customers')}
     class="text-xs uppercase tracking-widest text-gray-400 hover:text-brand"
   >
     &larr; Back to customers
@@ -55,7 +56,7 @@ const timeZone = Astro.locals.settings?.timeZone ?? getConfig().timeZone;
           <tr class="border-b border-line">
             <td class="py-3 pr-4">
               <a
-                href={`/admin/orders/${o.public_id}`}
+                href={adminPath(`/orders/${o.public_id}`)}
                 class="text-accent tabular-nums hover:underline"
               >
                 #{orderReference(o.public_id, o.id, onCfg)}

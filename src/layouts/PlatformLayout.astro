@@ -2,6 +2,7 @@
 // Chrome for the platform dashboard (platform hostname only). Uses the admin stylesheet and nothing tenant-aware:
 // there is no tenant scope on this host, so no store settings, menus or currency are read here.
 import '../styles/admin.css';
+import { operatorPath } from '../config/addressing';
 
 interface Props {
   title?: string;
@@ -22,10 +23,10 @@ const operator = Astro.locals.platformAdmin;
   <body class="min-h-screen bg-paper text-ink antialiased">
     <div class="mx-auto max-w-6xl px-6 py-8">
       <header class="mb-8 flex items-center justify-between border-b border-line pb-4">
-        <a href="/platform" class="font-serif text-xl tracking-tight">tulid platform</a>
+        <a href={operatorPath()} class="font-serif text-xl tracking-tight">tulid platform</a>
         {
           operator && (
-            <form method="POST" action="/platform/logout" class="flex items-center gap-3 text-xs uppercase tracking-widest text-gray-500">
+            <form method="POST" action={operatorPath('/logout')} class="flex items-center gap-3 text-xs uppercase tracking-widest text-gray-500">
               <span class="normal-case tracking-normal">{operator}</span>
               <button type="submit" class="hover:text-brand">Sign out</button>
             </form>

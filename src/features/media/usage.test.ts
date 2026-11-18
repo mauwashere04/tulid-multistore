@@ -12,7 +12,7 @@ describe('usageLinks', () => {
       usageLinks(usage({ products: [{ id: 7, public_id: 'prod_k7m2qx8vn6', name: 'Merino Beanie' }] })),
     ).toEqual([
       {
-        href: '/admin/products/prod_k7m2qx8vn6/edit',
+        href: '/app/products/prod_k7m2qx8vn6/edit',
         label: 'Merino Beanie',
         kind: 'product',
         title: 'Edit Merino Beanie',
@@ -24,14 +24,14 @@ describe('usageLinks', () => {
     expect(
       usageLinks(usage({ pages: [{ id: 3, public_id: 'page_b8nr4qx7km', title: 'About' }] })),
     ).toEqual([
-      { href: '/admin/pages/page_b8nr4qx7km/edit', label: 'About', kind: 'page', title: 'Edit the About page' },
+      { href: '/app/pages/page_b8nr4qx7km/edit', label: 'About', kind: 'page', title: 'Edit the About page' },
     ]);
   });
 
   it('links the logo to settings, where it is chosen', () => {
     // The logo is a setting rather than a row, so there is no per-item URL.
     expect(usageLinks(usage({ logo: true }))).toEqual([
-      { href: '/admin/settings', label: 'Store logo', kind: 'logo', title: 'Change the logo in Settings' },
+      { href: '/app/settings', label: 'Store logo', kind: 'logo', title: 'Change the logo in Settings' },
     ]);
   });
 
@@ -48,10 +48,10 @@ describe('usageLinks', () => {
     );
     expect(links.map((l) => l.kind)).toEqual(['product', 'product', 'page', 'logo']);
     expect(links.map((l) => l.href)).toEqual([
-      '/admin/products/prod_0000000001/edit',
-      '/admin/products/prod_0000000002/edit',
-      '/admin/pages/page_0000000009/edit',
-      '/admin/settings',
+      '/app/products/prod_0000000001/edit',
+      '/app/products/prod_0000000002/edit',
+      '/app/pages/page_0000000009/edit',
+      '/app/settings',
     ]);
   });
 

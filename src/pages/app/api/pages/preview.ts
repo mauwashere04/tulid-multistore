@@ -11,7 +11,7 @@ export const prerender = false;
 const MAX_BODY = 100_000; // same bound the page form enforces
 
 /**
- * POST /api/admin/pages/preview — render Markdown with the REAL storefront
+ * POST /app/api/pages/preview — render Markdown with the REAL storefront
  * renderer and return the fragment.
  *
  * The editor's Preview tab posts here instead of parsing Markdown in the

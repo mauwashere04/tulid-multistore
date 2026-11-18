@@ -38,6 +38,7 @@ import { indexProduct, unindexProduct } from '../../../../features/search';
 import { parsePublicId } from '../../../../features/ids/publicId';
 import { CACHE_TAG } from '../../../../features/cache/tags';
 import { purgeCacheTags } from '../../../../features/cache/purge';
+import { adminPath } from '../../../../config/addressing';
 
 export const prerender = false;
 
@@ -99,7 +100,7 @@ async function resolveVariantFormIds(
   return null;
 }
 
-// POST /api/admin/products/:id — update (with optional image replace), or delete
+// POST /app/api/products/:id — update (with optional image replace), or delete
 // when `_action=delete`. :id is the prod_ public ID; numeric ids are not accepted.
 export const POST: APIRoute = async ({ request, params, redirect, locals }) => {
   const publicId = parsePublicId(params.id, 'product');
@@ -122,11 +123,11 @@ export const POST: APIRoute = async ({ request, params, redirect, locals }) => {
     }
     await audit(locals.admin, 'product_deleted', publicId, { name: existing.name }, request);
     await purgeCacheTags([CACHE_TAG.catalog, CACHE_TAG.product(publicId)]);
-    return redirect('/admin/products', 303);
+    return redirect(adminPath('/products'), 303);
   }
 
   const fail = (msg: string) =>
-    redirect(`/admin/products/${publicId}/edit?error=${encodeURIComponent(msg)}`, 303);
+    redirect(adminPath(`/products/${publicId}/edit?error=${encodeURIComponent(msg)}`), 303);
 
   // The store's display unit, plus whether a blank weight would make this product
   // unsellable (every enabled zone prices by weight). Both come from settings the
@@ -236,5 +237,5 @@ export const POST: APIRoute = async ({ request, params, redirect, locals }) => {
   }
 
   await purgeCacheTags([CACHE_TAG.catalog, CACHE_TAG.product(publicId)]);
-  return redirect('/admin/products', 303);
+  return redirect(adminPath('/products'), 303);
 };

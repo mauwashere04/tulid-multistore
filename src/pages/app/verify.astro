@@ -8,11 +8,12 @@ import { acceptInvite, getUserByEmail, touchLogin } from '../../features/auth/us
 import { audit } from '../../features/auth/audit';
 import { getStoreSettings } from '../../features/settings/db';
 import { tenantDb } from '../../features/tenant/context';
+import { adminPath } from '../../config/addressing';
 
 // Landing page for emailed sign-in and invitation links.
-//   GET  /admin/verify?token=...  shows a confirmation button only. Mail scanners and link previewers fetch
+//   GET  /app/verify?token=...  shows a confirmation button only. Mail scanners and link previewers fetch
 //                                 GET URLs, so a GET must not spend the single-use link.
-//   POST /admin/verify            spends the link and starts a host-only session.
+//   POST /app/verify            spends the link and starts a host-only session.
 const secure = Astro.url.protocol === 'https:';
 let token = Astro.url.searchParams.get('token');
 let failure = '';
@@ -32,7 +33,7 @@ if (Astro.request.method === 'POST') {
       await startUserSession(Astro.cookies, user, secure);
       await touchLogin(user.id);
       await audit(user, 'login', user.email, undefined, Astro.request);
-      return Astro.redirect('/admin', 303);
+      return Astro.redirect(adminPath(), 303);
     }
   } else {
     // Invitation. The signed payload carries the role the issuer was allowed to grant.
@@ -41,7 +42,7 @@ if (Astro.request.method === 'POST') {
     await touchLogin(user.id);
     await audit(user, 'invite_accepted', user.email, { role: user.role }, Astro.request);
     const settings = await getStoreSettings(tenantDb());
-    return Astro.redirect(user.role === 'owner' && !settings.setupComplete ? '/admin/setup' : '/admin', 303);
+    return Astro.redirect(user.role === 'owner' && !settings.setupComplete ? adminPath('/setup') : adminPath(), 303);
   }
 }
 
@@ -60,10 +61,10 @@ const storeName = Astro.locals.settings?.storeName ?? currentTenant().slug;
           <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
             {failure || 'This link is invalid, expired, or already used. Request a new one.'}
           </p>
-          <a href="/admin/login" class="text-sm underline">Back to sign in</a>
+          <a href={adminPath('/login')} class="text-sm underline">Back to sign in</a>
         </>
       ) : (
-        <form method="POST" action="/admin/verify" class="space-y-4">
+        <form method="POST" action={adminPath('/verify')} class="space-y-4">
           <input type="hidden" name="token" value={token ?? ''} />
           <p class="text-sm text-gray-600">
             {preview.k === 'invite'

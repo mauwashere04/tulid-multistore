@@ -6,6 +6,7 @@ import { countCustomers, listCustomers } from '../../../features/customers/db';
 import { orderByClause } from '../../../features/customers/sort';
 import { paginate, queryHref } from '../../../pagination';
 import Pagination from '../../../components/Pagination.astro';
+import { adminPath } from '../../../config/addressing';
 
 const sort = Astro.url.searchParams.get('sort');
 const dir = Astro.url.searchParams.get('dir');
@@ -17,12 +18,12 @@ const { page, offset, totalPages } = paginate(
 );
 const customers = await listCustomers(tenantDb(), orderByClause(sort, dir), PAGE_SIZE, offset);
 const hrefFor = (p: number) =>
-  queryHref('/admin/customers', { sort, dir, page: p > 1 ? p : undefined });
+  queryHref(adminPath('/customers'), { sort, dir, page: p > 1 ? p : undefined });
 const timeZone = Astro.locals.settings?.timeZone ?? getConfig().timeZone;
 
 // Column header → sort by it, toggling direction (default desc on a new column).
 const sortHref = (col: string) =>
-  queryHref('/admin/customers', {
+  queryHref(adminPath('/customers'), {
     sort: col,
     dir: sort === col && dir === 'desc' ? 'asc' : 'desc',
   });
@@ -56,7 +57,7 @@ const arrow = (col: string) => (sort === col ? (dir === 'asc' ? ' ↑' : ' ↓')
           <tr class="border-b border-line">
             <td class="py-3 pr-4">
               <a
-                href={`/admin/customers/${encodeURIComponent(c.email)}`}
+                href={adminPath(`/customers/${encodeURIComponent(c.email)}`)}
                 class="text-accent hover:underline"
               >
                 {c.email}

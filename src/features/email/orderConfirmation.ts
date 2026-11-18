@@ -129,7 +129,8 @@ export function orderConfirmationEmail(
 
 /**
  * Build the store-owner "new order" notification. `to` is the owner address;
- * `baseUrl` is the site origin for the admin order link.
+ * `baseUrl` is the store's base URL (for image thumbnails) and `adminOrderLink` the absolute admin link to this
+ * order, built with adminUrl() so a path-mode store is named in it (/app is shared by every store).
  */
 export function orderNotificationEmail(
   order: Order,
@@ -137,6 +138,7 @@ export function orderNotificationEmail(
   to: string,
   baseUrl: string,
   storeName: string,
+  adminOrderLink: string,
   imageDelivery: ImageDelivery = 'original',
 ): EmailMessage {
   const publicId = order.public_id ?? '—';
@@ -146,7 +148,7 @@ export function orderNotificationEmail(
   const subjectPublicId = order.public_id ? ` - ${order.public_id}` : '';
   const money = (cents: number) => formatPrice(cents, order.currency);
   const shipText = formatShipAddress(order);
-  const adminUrl = `${baseUrl}/admin/orders/${order.public_id ?? order.id}`;
+  const adminUrl = adminOrderLink;
 
   const rows = items.map(
     (it) => `${it.name} × ${it.quantity}: ${money(it.price_cents * it.quantity)}`,

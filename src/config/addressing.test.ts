@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   RESERVED_SLUGS,
+  adminApiPath,
+  adminPath,
   classify,
   isStaticPath,
+  operatorPath,
   parseBaseOrigin,
   toPublicPath,
   toPublicSrcset,
@@ -139,6 +142,28 @@ describe('classify: the platform host', () => {
   });
 });
 
+describe('adminPath, adminApiPath, operatorPath', () => {
+  it('mount a page-relative path under /app, /app/api and /op', () => {
+    expect(adminPath()).toBe('/app');
+    expect(adminPath('/')).toBe('/app');
+    expect(adminPath('/orders/ord_1')).toBe('/app/orders/ord_1');
+    expect(adminPath('/products?sort=stock&dir=asc')).toBe('/app/products?sort=stock&dir=asc');
+    expect(adminPath('/settings#email')).toBe('/app/settings#email');
+    expect(adminPath('?msg=setup-complete')).toBe('/app?msg=setup-complete');
+    expect(adminPath('orders')).toBe('/app/orders');
+    expect(adminApiPath('/orders/ord_1')).toBe('/app/api/orders/ord_1');
+    expect(adminApiPath('/media?limit=48')).toBe('/app/api/media?limit=48');
+    expect(operatorPath()).toBe('/op');
+    expect(operatorPath('/login')).toBe('/op/login');
+  });
+
+  it('build paths that classify() serves as the admin, its API and the operator console', () => {
+    expect(classify(adminPath('/orders'), 'store')).toMatchObject({ kind: 'admin', inner: '/app/orders' });
+    expect(classify(adminApiPath('/orders/ord_1'), 'store')).toMatchObject({ kind: 'admin', inner: '/app/api/orders/ord_1' });
+    expect(classify(operatorPath('/login'), 'platform')).toEqual({ kind: 'operator', inner: '/op/login' });
+  });
+});
+
 describe('toPublicPath', () => {
   const pathMode = { storeBase: '/s/acme' };
   const hostMode = { storeBase: '' };
@@ -150,20 +175,20 @@ describe('toPublicPath', () => {
     expect(toPublicPath('/products/mug', hostMode)).toBe('/products/mug');
   });
 
-  it('maps admin and operator links to their public prefixes in both modes', () => {
+  it('leaves /app and /op links alone in both modes: they are public paths already', () => {
     for (const ctx of [pathMode, hostMode]) {
-      expect(toPublicPath('/admin', ctx)).toBe('/app');
-      expect(toPublicPath('/admin/orders/12?tab=items', ctx)).toBe('/app/orders/12?tab=items');
-      expect(toPublicPath('/api/admin/products/7', ctx)).toBe('/app/api/products/7');
+      expect(toPublicPath('/app', ctx)).toBe('/app');
+      expect(toPublicPath('/app/orders/12?tab=items', ctx)).toBe('/app/orders/12?tab=items');
+      expect(toPublicPath('/app/api/products/7', ctx)).toBe('/app/api/products/7');
     }
-    expect(toPublicPath('/platform/login', { storeBase: null })).toBe('/op/login');
+    expect(toPublicPath('/op/login', { storeBase: null })).toBe('/op/login');
   });
 
   it('leaves everything that is not a page-tree link unchanged, so it is safe to apply twice', () => {
     for (const link of ['products/mug', '#top', '?page=2', 'https://example.com/x', '//cdn.example.com/x.js', 'mailto:a@b.co', '/_astro/x.css', '/favicon.svg']) {
       expect(toPublicPath(link, pathMode)).toBe(link);
     }
-    for (const link of ['/products/mug', '/admin/orders', '/platform', '/']) {
+    for (const link of ['/products/mug', '/app/orders', '/op', '/']) {
       const once = toPublicPath(link, pathMode);
       expect(toPublicPath(once, pathMode)).toBe(once);
     }
@@ -172,8 +197,8 @@ describe('toPublicPath', () => {
 
   it('names the store on admin links while only the URL knows it', () => {
     const ctx = { storeBase: '/s/acme', adminQuery: 'store=acme' };
-    expect(toPublicPath('/admin/login', ctx)).toBe('/app/login?store=acme');
-    expect(toPublicPath('/admin/verify?token=abc', ctx)).toBe('/app/verify?token=abc&store=acme');
+    expect(toPublicPath('/app/login', ctx)).toBe('/app/login?store=acme');
+    expect(toPublicPath('/app/verify?token=abc', ctx)).toBe('/app/verify?token=abc&store=acme');
     expect(toPublicPath('/app/login?store=acme', ctx)).toBe('/app/login?store=acme');
     expect(toPublicPath('/products/mug', ctx)).toBe('/s/acme/products/mug');
   });
@@ -181,7 +206,13 @@ describe('toPublicPath', () => {
   it('keeps a draft preview inside the admin, where the session cookie is sent', () => {
     expect(toPublicPath('/?preview_install=abc', hostMode)).toBe('/app/preview/?preview_install=abc');
     expect(toPublicPath('/products/mug', { storeBase: '', preview: true })).toBe('/app/preview/products/mug');
-    expect(toPublicPath('/admin/theme', { storeBase: '', preview: true })).toBe('/app/theme');
+    expect(toPublicPath('/app/theme', { storeBase: '', preview: true })).toBe('/app/theme');
+  });
+
+  it('no longer maps the retired prefixes: source emits /app and /op itself, and classify() redirects stale links', () => {
+    // A stale /admin link is just an unknown storefront path here; the request for it is answered with a redirect.
+    expect(toPublicPath('/admin/orders', pathMode)).toBe('/s/acme/admin/orders');
+    expect(toPublicPath('/platform', { storeBase: null })).toBe('/platform');
   });
 
   it('rewrites each url in a srcset', () => {

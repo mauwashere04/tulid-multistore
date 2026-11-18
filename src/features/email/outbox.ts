@@ -21,7 +21,8 @@ import { guestLinkReissueEmail } from './guestLinkReissue';
 import { guestOrderUrl, getGuestAccess, sweepAbandonedGuestAccess } from '../orders/guestAccess.ts';
 import { shouldSendCustomerOrderEmail } from './orderPolicy';
 import { tryCurrentTenant } from '../tenant/context';
-import { storeBaseUrl } from '../tenant/storeUrl';
+import { adminUrl, storeBaseUrl } from '../tenant/storeUrl';
+import { adminPath } from '../../config/addressing';
 
 /**
  * Transactional-email outbox (see migration 0032). recordPaidOrder commits one
@@ -65,6 +66,11 @@ export async function deliverOrderNotifications(
   // https://<platform host>/s/<slug>) replaces the caller's request origin, which cannot express a path-mode store.
   const scoped = tryCurrentTenant();
   const origin = scoped && scoped.id === db.tenantId ? storeBaseUrl(scoped) : requestOrigin;
+  // The owner's link goes to /app, which every path-mode store shares, so adminUrl() adds `?store=<slug>` for those.
+  const adminOrderLink = (ref: string | number) =>
+    scoped && scoped.id === db.tenantId
+      ? adminUrl(scoped, `/orders/${ref}`, { absolute: true })
+      : requestOrigin + adminPath(`/orders/${ref}`);
   // Settings resolve once per delivery pass, at send time — a store that
   // enabled email after the order was placed still gets the sends.
   const s = settings ?? (await getStoreSettings(db));
@@ -170,7 +176,7 @@ export async function deliverOrderNotifications(
               // position. The owner notification links to admin instead.
               await guestOrderUrl(db, order.public_id, origin),
             )
-          : orderNotificationEmail(order, items, notifyTo!, origin, storeName, s.imageDelivery);
+          : orderNotificationEmail(order, items, notifyTo!, origin, storeName, adminOrderLink(order.public_id ?? order.id), s.imageDelivery);
       // Keyed on public_id, not the row id: D1 ids restart per store, so two
       // stores sharing one Resend account would both mint customer-receipt/1 —
       // and Resend 409s a reused key with a different payload, walking the

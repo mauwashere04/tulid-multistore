@@ -77,9 +77,9 @@ describe('findHtmlLeaks', () => {
     expect(findHtmlLeaks('<input name="id" value="42">')).toHaveLength(1);
     expect(findHtmlLeaks('<input type="hidden" name="v_id" value="7">')).toHaveLength(1);
     expect(findHtmlLeaks('<input name="grid" value="42">')).toEqual([]);
-    expect(findHtmlLeaks('<a href="/admin/orders/123">o</a>')).toHaveLength(1);
+    expect(findHtmlLeaks('<a href="/app/orders/123">o</a>')).toHaveLength(1);
     expect(findHtmlLeaks('<input name="product_id" value="prod_k7m2qx8vn6">')).toEqual([]);
-    expect(findHtmlLeaks('<a href="/admin/orders/ord_h5tm8qp3vn">o</a>')).toEqual([]);
+    expect(findHtmlLeaks('<a href="/app/orders/ord_h5tm8qp3vn">o</a>')).toEqual([]);
     expect(findHtmlLeaks('<a href="/products/canvas-tote">p</a>')).toEqual([]);
   });
 

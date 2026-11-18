@@ -14,6 +14,7 @@ import { optimizeUpload } from '../../../features/products/imageOptimize';
 import { prewarmImageTransforms } from '../../../features/products/image';
 import { getSetting } from '../../../features/settings/db';
 import { getStorage } from '../../../features/storage';
+import { adminPath } from '../../../config/addressing';
 
 export const prerender = false;
 
@@ -75,7 +76,7 @@ function serialize(media: Media, inUse: boolean, baseUrl: string): MediaListItem
   };
 }
 
-// GET /api/admin/media — paginated library JSON for the picker.
+// GET /app/api/media — paginated library JSON for the picker.
 export const GET: APIRoute = async ({ url }) => {
   const { limit, offset } = parseMediaListQuery(url.searchParams);
   const total = await countMedia(tenantDb());
@@ -100,7 +101,7 @@ export const GET: APIRoute = async ({ url }) => {
   );
 };
 
-// POST /api/admin/media — upload one or more images into the library.
+// POST /app/api/media — upload one or more images into the library.
 // Answers JSON to the picker (fetch) and redirects for a plain form post.
 export const POST: APIRoute = async ({ request, redirect, locals }) => {
   const form = await request.formData();
@@ -113,7 +114,7 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
           status,
           headers: { 'content-type': 'application/json', 'cache-control': 'private, no-store' },
         })
-      : redirect(`/admin/media?error=${encodeURIComponent(msg)}`, 303);
+      : redirect(adminPath(`/media?error=${encodeURIComponent(msg)}`), 303);
 
   if (files.length === 0) return fail('Choose at least one image.');
 
@@ -158,5 +159,5 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
     ? new Response(JSON.stringify({ media: uploaded }), {
         headers: { 'content-type': 'application/json', 'cache-control': 'private, no-store' },
       })
-    : redirect('/admin/media', 303);
+    : redirect(adminPath('/media'), 303);
 };

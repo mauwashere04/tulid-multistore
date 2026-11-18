@@ -5,6 +5,7 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
 import { listAllProducts, countAllProducts } from '../../features/products/db';
 import { paginate, queryHref } from '../../pagination';
 import Pagination from '../../components/Pagination.astro';
+import { adminApiPath, adminPath } from '../../config/addressing';
 
 // Stock counts. This is the only product screen a staff user gets: it changes how many units are on hand and
 // nothing else (no price, name, images or visibility). Owners and the platform operator can use it too.
@@ -12,7 +13,7 @@ const PAGE_SIZE = 50;
 const total = await countAllProducts(tenantDb(), undefined);
 const { page, offset, totalPages } = paginate(Astro.url.searchParams, total, PAGE_SIZE);
 const products = await listAllProducts(tenantDb(), PAGE_SIZE, offset, 'name COLLATE NOCASE', undefined);
-const hrefFor = (p: number) => queryHref('/admin/stock', { page: p > 1 ? p : undefined });
+const hrefFor = (p: number) => queryHref(adminPath('/stock'), { page: p > 1 ? p : undefined });
 const saved = Astro.url.searchParams.get('saved') === '1';
 const error = Astro.url.searchParams.get('error');
 ---
@@ -40,7 +41,7 @@ const error = Astro.url.searchParams.get('error');
             <tr class="border-b border-line">
               <td class="py-3 pr-4 font-medium">{p.name}</td>
               <td data-label="On hand" class="py-3 pr-4 tabular-nums" colspan="2">
-                <form method="POST" action="/api/admin/stock" class="flex items-center justify-end gap-3">
+                <form method="POST" action={adminApiPath('/stock')} class="flex items-center justify-end gap-3">
                   <input type="hidden" name="product_id" value={p.public_id} />
                   <input
                     type="number"

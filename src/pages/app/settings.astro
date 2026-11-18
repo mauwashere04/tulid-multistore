@@ -49,6 +49,7 @@ import { onDemandImageDeliveryAvailable } from '../../features/products/image';
 import { catalogIsOrphaned } from '../../features/navigation/db';
 import { CACHE_TAG } from '../../features/cache/tags';
 import { purgeCacheTags } from '../../features/cache/purge';
+import { adminApiPath, adminPath } from '../../config/addressing';
 
 const capabilities: RuntimeCapabilities = {
   vault: vaultReady(),
@@ -319,12 +320,12 @@ if (Astro.request.method === 'POST') {
   if (!validationError) {
     // No-JS path: Post/Redirect/Get with a one-time flash banner.
     Astro.cookies.set('flash', 'Settings updated', {
-      path: '/admin/settings',
+      path: adminPath('/settings'),
       maxAge: 15,
       httpOnly: true,
       sameSite: 'lax',
     });
-    return Astro.redirect('/admin/settings', 303);
+    return Astro.redirect(adminPath('/settings'), 303);
   }
 }
 
@@ -335,7 +336,7 @@ const { currency } = cfg;
 // redirects from other endpoints (the reindex API); the inline script strips any
 // lingering ?msg from the URL after it's shown.
 const flash = Astro.cookies.get('flash')?.value ?? null;
-if (flash) Astro.cookies.delete('flash', { path: '/admin/settings' });
+if (flash) Astro.cookies.delete('flash', { path: adminPath('/settings') });
 const msg = validationError || flash || Astro.url.searchParams.get('msg');
 
 const settings = await getStoreSettings(tenantDb());
@@ -684,7 +685,7 @@ const sections = [
             Your product list moved to <code>/products</code> when you set a custom home page,
             and no menu links to it — shoppers currently have no way to reach your catalog. Add
             a Catalog item in{' '}
-            <a href="/admin/navigation" class="underline hover:text-brand">
+            <a href={adminPath('/navigation')} class="underline hover:text-brand">
               Navigation
             </a>
             .
@@ -749,7 +750,7 @@ const sections = [
         rate editor so changing it can never reinterpret values typed on that page
         (forms always re-render converted from grams). */}
     <div class="mb-4 rounded-lg border border-gray-200 bg-white px-4 py-4">
-      <a href="/admin/shipping" class="group block">
+      <a href={adminPath('/shipping')} class="group block">
         <p class="font-medium group-hover:text-brand">Shipping</p>
         <p class="text-xs text-gray-500">
           {effectiveShipping.enabled ? 'On' : 'Off'} ·{' '}
@@ -1214,7 +1215,7 @@ const sections = [
 
     {/* Send a test email using the SAVED config (save first, then test). Posts to its
         own endpoint, so the section-save handler ignores it. */}
-    <form method="POST" action="/api/admin/email/test" data-email-test class="mb-10 flex flex-wrap items-center gap-2">
+    <form method="POST" action={adminApiPath('/email/test')} data-email-test class="mb-10 flex flex-wrap items-center gap-2">
       <label class="text-xs uppercase tracking-widest text-gray-400">Send test email to</label>
       <input
         type="email"
@@ -1343,7 +1344,7 @@ const sections = [
       {
         searchProvider === 'vector' && vectorBindingsReady && (
           <div class="flex flex-wrap items-center gap-3 border-t border-gray-100 px-4 py-4">
-            <form method="POST" action="/api/admin/search/reindex" data-reindex-form>
+            <form method="POST" action={adminApiPath('/search/reindex')} data-reindex-form>
               <input type="hidden" name="cursor" value={reindexCursor} />
               <input type="hidden" name="processed" value={String(reindexProcessed)} />
               <button

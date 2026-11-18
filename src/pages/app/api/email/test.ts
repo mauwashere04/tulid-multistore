@@ -2,10 +2,11 @@ import { tenantDb } from '../../../../features/tenant/context';
 import type { APIRoute } from 'astro';
 import { getEmailProvider } from '../../../../features/email';
 import { getStoreSettings } from '../../../../features/settings/db';
+import { adminPath } from '../../../../config/addressing';
 
 export const prerender = false;
 
-// POST /api/admin/email/test — send a one-off test email with the CURRENTLY SAVED
+// POST /app/api/email/test — send a one-off test email with the CURRENTLY SAVED
 // email config (provider + key + from), so the owner can confirm delivery actually
 // works (the only way past "binding present ≠ deliverable"). Returns JSON for the
 // dashboard's inline button; falls back to a ?msg redirect without JS.
@@ -19,7 +20,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
           status: 200,
           headers: { 'content-type': 'application/json; charset=utf-8' },
         })
-      : redirect(`/admin/settings?msg=${encodeURIComponent(message)}#email`, 303);
+      : redirect(adminPath(`/settings?msg=${encodeURIComponent(message)}#email`), 303);
 
   if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) {
     return done(false, 'Enter a valid recipient address for the test email.');

@@ -1,5 +1,5 @@
 /**
- * Admin roles and what each may do. Enforced server-side in src/middleware.ts for EVERY /admin and /api/admin
+ * Admin roles and what each may do. Enforced server-side in src/middleware.ts for EVERY /app and /app/api
  * request (capabilityFor), and again inside routes that mix privileges (refunds inside the order API).
  * Pure: no runtime imports, so it is unit-testable.
  *

@@ -16,7 +16,7 @@ const esc = (v: unknown): string => {
 const money = (cents: number, currency: string): string =>
   toMajorUnits(cents, currency).toFixed(currencyDecimals(currency));
 
-// GET /admin/orders/export.csv — download all orders as CSV.
+// GET /app/orders/export.csv — download all orders as CSV.
 export const GET: APIRoute = async ({ url }) => {
   // Parsed with the same helpers the list page uses, so "Export these" returns
   // exactly the rows the merchant was looking at.

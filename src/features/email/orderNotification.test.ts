@@ -43,6 +43,7 @@ describe('orderNotificationEmail', () => {
       'owner@example.com',
       'https://demo.minshop.dev',
       'Minshop',
+      'https://demo.minshop.dev/app/orders/ord_zdpyy315je',
     );
 
     // ASCII hyphen: keeps the header out of RFC 2047 encoded-words in raw logs.
@@ -51,7 +52,7 @@ describe('orderNotificationEmail', () => {
       expect(body.toLowerCase()).toContain('order #105');
       expect(body).toContain('ord_zdpyy315je');
     }
-    expect(message.html).toContain('/admin/orders/ord_zdpyy315je');
+    expect(message.html).toContain('/app/orders/ord_zdpyy315je');
   });
 
   it('does not render null when a legacy order has no public ID', () => {
@@ -61,6 +62,7 @@ describe('orderNotificationEmail', () => {
       'owner@example.com',
       'https://demo.minshop.dev',
       'Minshop',
+      'https://demo.minshop.dev/app/orders/105',
     );
 
     expect(message.subject).toBe('New Minshop order #105');

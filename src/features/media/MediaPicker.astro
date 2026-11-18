@@ -1,18 +1,19 @@
 ---
+import { adminApiPath, adminPath } from '../../config/addressing';
 /**
  * Reusable "choose an image from the library" dialog.
  *
  * Deliberately contains NO <form>: it is embedded inside product, page, and
  * settings forms, and a nested form is invalid HTML that browsers silently
  * restructure. Everything here — paging and uploading — goes through fetch()
- * against /api/admin/media, which the admin middleware already protects.
+ * against /app/api/media, which the admin middleware already protects.
  *
  * On selection it dispatches a `media:selected` CustomEvent on the dialog with
  * { id, imageKey, url, originalName }, so each host page decides what to do
  * with the choice (attach to a gallery, set the logo, insert Markdown).
  *
  * Without JavaScript the dialog never opens; the trigger falls back to a plain
- * link to /admin/media.
+ * link to /app/media.
  */
 interface Props {
   /** Unique per page — lets a page host more than one picker. */
@@ -33,7 +34,7 @@ const {
 } = Astro.props;
 ---
 
-<div class="inline-flex" data-media-picker={id}>
+<div class="inline-flex" data-media-picker={id} data-media-api={adminApiPath('/media')}>
   <button
     type="button"
     data-picker-open
@@ -45,7 +46,7 @@ const {
   {/* No-JS fallback: manage files on the Media page instead. */}
   <a
     data-picker-fallback
-    href="/admin/media"
+    href={adminPath('/media')}
     class={buttonClass}
   >
     {label}
@@ -119,7 +120,7 @@ const {
 <script>
   const PAGE_SIZE = 48;
 
-  /** Mirrors the GET /api/admin/media response — res.json() is `unknown`. */
+  /** Mirrors the GET /app/api/media response — res.json() is `unknown`. */
   interface PickerItem {
     /** med_ public ID. */
     id: string | null;
@@ -144,6 +145,8 @@ const {
     const next = root.querySelector<HTMLButtonElement>('[data-picker-next]')!;
     const openBtn = root.querySelector<HTMLButtonElement>('[data-picker-open]')!;
     const fallback = root.querySelector<HTMLElement>('[data-picker-fallback]')!;
+    // The endpoint is written by the server (adminApiPath), so this script holds no path of its own.
+    const mediaApi = root.dataset.mediaApi!;
 
     // JS is available, so swap the plain link for the dialog trigger.
     openBtn.hidden = false;
@@ -163,7 +166,7 @@ const {
       grid.innerHTML = '<p class="col-span-full py-8 text-center text-sm text-muted">Loading…</p>';
       let payload: PickerPage;
       try {
-        const res = await fetch(`/api/admin/media?limit=${PAGE_SIZE}&offset=${offset}`, {
+        const res = await fetch(`${mediaApi}?limit=${PAGE_SIZE}&offset=${offset}`, {
           headers: { accept: 'application/json' },
         });
         if (!res.ok) throw new Error(`Media list failed (${res.status})`);
@@ -233,7 +236,7 @@ const {
       try {
         const body = new FormData();
         body.append('files', file);
-        const res = await fetch('/api/admin/media', {
+        const res = await fetch(mediaApi, {
           method: 'POST',
           headers: { accept: 'application/json' },
           body,

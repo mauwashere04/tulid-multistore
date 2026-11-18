@@ -4,6 +4,7 @@ import { audit } from '../../../features/auth/audit';
 import { deliverAdminLink } from '../../../features/auth/delivery';
 import { isValidEmail, issueLink, normalizeEmail, revokeLink } from '../../../features/auth/links';
 import { isRole, type Role } from '../../../features/auth/roles';
+import { adminPath } from '../../../config/addressing';
 import {
   bumpCredentialVersion,
   countActiveOwners,
@@ -13,7 +14,7 @@ import {
 
 export const prerender = false;
 
-// POST /api/admin/users: manage who can sign in to this store. The gate admits owner and platform only
+// POST /app/api/users: manage who can sign in to this store. The gate admits owner and platform only
 // (capability 'users'). Owners manage staff; changing someone's role, or inviting an owner, is platform-only.
 // Every action is audited.
 export const POST: APIRoute = async ({ request, locals, url, redirect }) => {
@@ -21,7 +22,7 @@ export const POST: APIRoute = async ({ request, locals, url, redirect }) => {
   const form = await request.formData();
   const action = String(form.get('_action') ?? '');
   const back = (msg?: string, ok = false) =>
-    redirect(`/admin/users?${ok ? 'notice' : 'error'}=${encodeURIComponent(msg ?? '')}`, 303);
+    redirect(`${adminPath('/users')}?${ok ? 'notice' : 'error'}=${encodeURIComponent(msg ?? '')}`, 303);
 
   // ── invite ────────────────────────────────────────────────────────────────────────────────────────────────
   if (action === 'invite') {

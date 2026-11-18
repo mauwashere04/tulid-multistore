@@ -10,6 +10,7 @@ import { displayValue, sectionFieldName, settingName } from '../../features/them
 import { MAX_SECTIONS } from '../../features/theme/installs';
 import { THEMES } from '../../themes/registry';
 import { getTheme } from '../../themes/resolve';
+import { adminApiPath, adminPath } from '../../config/addressing';
 
 // Admin → Theme (tulid M2). Owner and platform only (the gate enforces the `theme` capability). The form is generated
 // from the selected theme's manifest: the theme-wide settings (colours, fonts, corner radius, logo) and, per section,
@@ -37,7 +38,7 @@ const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
 <AdminLayout title="Theme" active="theme">
   <div class="mb-8 flex flex-wrap items-center justify-between gap-3">
     <h1 class="font-serif text-3xl tracking-tight">Theme</h1>
-    <form method="POST" action="/api/admin/theme">
+    <form method="POST" action={adminApiPath('/theme')}>
       <input type="hidden" name="_action" value="create_draft" />
       <button type="submit" class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">
         New draft from {live ? 'live theme' : 'defaults'}
@@ -78,9 +79,9 @@ const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
                 <div class="flex flex-wrap justify-end gap-4 text-xs uppercase tracking-widest">
                   {install.role === 'draft' && (
                     <>
-                      <a href={`/admin/theme?install=${install.id}`} class="text-accent hover:underline">Edit</a>
+                      <a href={adminPath(`/theme?install=${install.id}`)} class="text-accent hover:underline">Edit</a>
                       <a href={previewHref(install.id)} target="_blank" rel="noopener" class="text-accent hover:underline">Preview</a>
-                      <form method="POST" action="/api/admin/theme">
+                      <form method="POST" action={adminApiPath('/theme')}>
                         <input type="hidden" name="_action" value="delete_draft" />
                         <input type="hidden" name="install" value={install.id} />
                         <button type="submit" data-confirm="Delete this draft?" class="text-red-600 hover:underline">Delete</button>
@@ -111,7 +112,7 @@ const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
 
   {
     editing && entry && manifest && (
-      <form method="POST" action="/api/admin/theme" enctype="multipart/form-data" class="space-y-10" data-theme-form>
+      <form method="POST" action={adminApiPath('/theme')} enctype="multipart/form-data" class="space-y-10" data-theme-form>
         <input type="hidden" name="_action" value="save" />
         <input type="hidden" name="install" value={editing.id} />
         {/* Pressing Enter in a text field submits with the FIRST submit button. Make that a plain save, not the
@@ -218,7 +219,7 @@ const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
         <fieldset class="space-y-2">
           <legend class="mb-3 text-sm font-semibold uppercase tracking-widest text-gray-500">Menus</legend>
           <p class="text-sm text-gray-600">
-            The header and footer menus are edited in <a href="/admin/navigation" class="text-accent hover:underline">Navigation</a>.
+            The header and footer menus are edited in <a href={adminPath('/navigation')} class="text-accent hover:underline">Navigation</a>.
             They are shared by every theme and apply as soon as you save them there, not when you publish.
           </p>
         </fieldset>

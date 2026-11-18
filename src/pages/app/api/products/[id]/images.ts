@@ -19,10 +19,11 @@ import { getStorage } from '../../../../../features/storage';
 import { parsePublicId } from '../../../../../features/ids/publicId';
 import { CACHE_TAG } from '../../../../../features/cache/tags';
 import { purgeCacheTags } from '../../../../../features/cache/purge';
+import { adminPath } from '../../../../../config/addressing';
 
 export const prerender = false;
 
-// POST /api/admin/products/:id/images — manage a product's image gallery.
+// POST /app/api/products/:id/images — manage a product's image gallery.
 // :id is the prod_ public ID; gallery rows are addressed by their pimg_ public
 // IDs and library items by med_ — numeric row ids are not accepted anywhere.
 // The PRIMARY image is always the first one (lowest position), so every mutation
@@ -42,7 +43,7 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
 
   const back = (msg?: string) =>
     redirect(
-      `/admin/products/${publicId}/edit${msg ? `?error=${encodeURIComponent(msg)}` : ''}#gallery`,
+      adminPath(`/products/${publicId}/edit${msg ? `?error=${encodeURIComponent(msg)}` : ''}#gallery`),
       303,
     );
 

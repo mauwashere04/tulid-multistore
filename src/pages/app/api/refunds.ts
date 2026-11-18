@@ -7,16 +7,17 @@ import { listUnmatchedRefundEvents, dismissRefundEvent } from '../../../features
 import { sendRefundNotice } from '../../../features/refunds/notify';
 import { getOrder } from '../../../features/orders/db';
 import { getPaymentProvider, type PaymentMethod } from '../../../features/payments';
+import { adminPath } from '../../../config/addressing';
 
 export const prerender = false;
 
-// POST /api/admin/refunds — reconciliation actions for refund events that
+// POST /app/api/refunds — reconciliation actions for refund events that
 // arrived from a provider but could not be matched to an order.
 export const POST: APIRoute = async ({ request, redirect }) => {
   const form = await request.formData();
   const action = String(form.get('_action'));
-  const back = redirect('/admin/orders', 303);
-  const fail = (msg: string) => redirect(`/admin/orders?error=${encodeURIComponent(msg)}`, 303);
+  const back = redirect(adminPath('/orders'), 303);
+  const fail = (msg: string) => redirect(adminPath(`/orders?error=${encodeURIComponent(msg)}`), 303);
 
   // Retry correlation. Safe to run repeatedly: applyRefundEvent is idempotent
   // on the event id, so a retry that now matches applies once and a retry that
@@ -62,7 +63,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     // worked with internally — one read to translate at the boundary.
     const orderUrl = async (orderId: number) => {
       const order = await getOrder(tenantDb(), orderId);
-      return order?.public_id ? `/admin/orders/${order.public_id}` : '/admin/orders';
+      return order?.public_id ? adminPath(`/orders/${order.public_id}`) : adminPath('/orders');
     };
     if (outcome.status === 'review') {
       return redirect(await orderUrl(outcome.orderId), 303);

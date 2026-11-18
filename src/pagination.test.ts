@@ -42,14 +42,14 @@ describe('paginate', () => {
 
 describe('queryHref', () => {
   it('returns the bare base when all params are empty', () => {
-    expect(queryHref('/admin/orders', { sort: null, dir: undefined, page: '' })).toBe(
-      '/admin/orders',
+    expect(queryHref('/app/orders', { sort: null, dir: undefined, page: '' })).toBe(
+      '/app/orders',
     );
   });
 
   it('drops empty/undefined/null params and keeps the rest', () => {
-    expect(queryHref('/admin/orders', { sort: 'total', dir: undefined, page: 2 })).toBe(
-      '/admin/orders?sort=total&page=2',
+    expect(queryHref('/app/orders', { sort: 'total', dir: undefined, page: 2 })).toBe(
+      '/app/orders?sort=total&page=2',
     );
   });
 

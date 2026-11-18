@@ -7,10 +7,11 @@ import { captureLink, devCapture } from '../../features/auth/delivery';
 import { PLATFORM_COOKIE, isPlatformAdmin, issuePlatformLink, recentPlatformLink, resolveOperator } from '../../features/platform/platformAuth';
 import { platformAudit } from '../../features/platform/actions';
 import { getPlatformEntry } from '../../features/tenant/registry';
+import { operatorPath } from '../../config/addressing';
 
 // Operator sign-in: an emailed single-use link, like the store admins. The form answers the same way for every
 // address, so it cannot be used to learn who the operators are.
-if ((await resolveOperator(Astro.cookies.get(PLATFORM_COOKIE)?.value)).status === 'ok') return Astro.redirect('/platform', 303);
+if ((await resolveOperator(Astro.cookies.get(PLATFORM_COOKIE)?.value)).status === 'ok') return Astro.redirect(operatorPath(), 303);
 
 let sent = false;
 let error = '';
@@ -53,7 +54,7 @@ const providerNote = (env as unknown as { PLATFORM_ADMINS?: string }).PLATFORM_A
           If that address is a platform operator, a sign-in link is on its way. It works once and expires in 10 minutes.
         </p>
       ) : (
-        <form method="POST" action="/platform/login" class="space-y-4">
+        <form method="POST" action={operatorPath('/login')} class="space-y-4">
           <label class="block text-sm">
             <span class="mb-1 block font-medium">Operator email</span>
             <input type="email" name="email" required autofocus autocomplete="email" class="w-full rounded-md border border-gray-200 px-3 py-2" />

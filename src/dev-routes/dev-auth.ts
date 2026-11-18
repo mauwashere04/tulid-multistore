@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
+import { adminPath } from '../config/addressing';
 import { issueLink, isValidEmail } from '../features/auth/links';
 import { isRole } from '../features/auth/roles';
 import { tenantDb } from '../features/tenant/context';
@@ -42,7 +43,7 @@ export const POST: APIRoute = async ({ request, url }) => {
     const role = String(form.get('role') ?? 'owner');
     if (!isValidEmail(email) || !isRole(role)) return new Response('Bad email or role', { status: 400 });
     const link = await issueLink({ kind: 'invite', email, role, issuedBy: 'dev-auth' });
-    return Response.json({ url: `${url.origin}/admin/verify?token=${encodeURIComponent(link.token)}` });
+    return Response.json({ url: `${url.origin}${adminPath('/verify')}?token=${encodeURIComponent(link.token)}` });
   }
   return new Response('Unknown action', { status: 400 });
 };

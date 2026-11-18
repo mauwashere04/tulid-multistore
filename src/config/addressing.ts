@@ -67,6 +67,23 @@ export function isStaticPath(pathname: string): boolean {
   return STATIC_PREFIXES.some((p) => pathname.startsWith(p));
 }
 
+// ── /app and /op paths ────────────────────────────────────────────────────────────────────────────────────────
+
+/** `prefix` + `path`, where path is '', '/', '/x', '/x?q=1', '?q=1' or '#hash'. No trailing slash on the bare root. */
+function mount(prefix: string, path: string): string {
+  if (!path || path === '/') return prefix;
+  return path[0] === '/' || path[0] === '?' || path[0] === '#' ? prefix + path : `${prefix}/${path}`;
+}
+
+/** A store-admin page: adminPath('/orders/ord_1?tab=items') -> '/app/orders/ord_1?tab=items'. Same path in every mode. */
+export const adminPath = (path = '/'): string => mount(ADDRESSING.adminPrefix, path);
+
+/** A store-admin endpoint (form action, fetch): adminApiPath('/products/p_1') -> '/app/api/products/p_1'. */
+export const adminApiPath = (path = '/'): string => mount(`${ADDRESSING.adminPrefix}/api`, path);
+
+/** An operator-console page or endpoint: operatorPath('/login') -> '/op/login'. */
+export const operatorPath = (path = '/'): string => mount(ADDRESSING.operatorPrefix, path);
+
 // ── base origin ───────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Pure: '' for unset, else the origin. Throws on anything that is not an https origin (http only on loopback). */
@@ -219,9 +236,12 @@ function withQuery(path: string, query: string | undefined): string {
 }
 
 /**
- * The public form of a root-relative link written against the page tree (`/products/x`, `/admin/orders`,
- * `/api/admin/users`, `/platform/login`). Anything else (relative, absolute, protocol-relative, static, or already
- * public) is returned unchanged, so applying it twice is harmless. May carry a query string and a fragment.
+ * The public form of a root-relative STOREFRONT link written against the page tree (`/products/x`, `/cart`):
+ * `/s/<slug>/products/x` in path mode, or `/app/preview/products/x` inside a draft preview. /app, /op, /s, /hooks and
+ * /api/v1 links are already public and pass through (an /app link only gains `adminQuery`). Anything else (relative,
+ * absolute, protocol-relative, static) is returned unchanged, so applying it twice is harmless. May carry a query
+ * string and a fragment. The retired /admin, /api/admin and /platform prefixes are NOT mapped here: nothing in the
+ * source emits them any more, and a stale one is answered by classify() with a redirect.
  */
 export function toPublicPath(link: string, ctx: LinkContext): string {
   if (!link.startsWith('/') || link.startsWith('//')) return link;
@@ -231,10 +251,8 @@ export function toPublicPath(link: string, ctx: LinkContext): string {
   const tail = cut === -1 ? '' : link.slice(cut);
   if (isStaticPath(path)) return link;
 
-  if (under(path, RETIRED.adminApi)) return withQuery(`${A.adminPrefix}/api${rest(path, RETIRED.adminApi)}${tail}`, ctx.adminQuery);
-  if (under(path, RETIRED.admin)) return withQuery(A.adminPrefix + rest(path, RETIRED.admin) + tail, ctx.adminQuery);
+  // /app links are already public; they only gain `?store=<slug>` on the path-mode sign-in pages.
   if (under(path, A.adminPrefix)) return withQuery(link, ctx.adminQuery);
-  if (under(path, RETIRED.operator)) return A.operatorPrefix + rest(path, RETIRED.operator) + tail;
   for (const pub of [A.operatorPrefix, A.storePrefix, A.hooksPrefix, A.apiPrefix]) {
     if (under(path, pub)) return link;
   }

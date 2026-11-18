@@ -5,12 +5,13 @@ import { parseCategoryForm } from '../../../features/categories/form';
 import { uniqueCategorySlug } from '../../../features/categories/slug';
 import { CACHE_TAG } from '../../../features/cache/tags';
 import { purgeCacheTags } from '../../../features/cache/purge';
+import { adminPath } from '../../../config/addressing';
 
 export const prerender = false;
 
-const fail = (msg: string) => `/admin/categories/new?error=${encodeURIComponent(msg)}`;
+const fail = (msg: string) => adminPath(`/categories/new?error=${encodeURIComponent(msg)}`);
 
-// POST /api/admin/categories — create a category, then redirect to the list.
+// POST /app/api/categories — create a category, then redirect to the list.
 export const POST: APIRoute = async ({ request, redirect }) => {
   const form = await request.formData();
   const parsed = parseCategoryForm(form);
@@ -32,5 +33,5 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     parent_id: parentId,
   });
   await purgeCacheTags([CACHE_TAG.catalog]);
-  return redirect('/admin/categories', 303);
+  return redirect(adminPath('/categories'), 303);
 };

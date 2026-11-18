@@ -10,6 +10,7 @@ import { buildShellModel } from '../features/storefront/shell';
 import { themeFor } from '../themes/resolve';
 import { themeImageKey } from '../features/theme/installs';
 import { buildThemeVars } from '../features/theme/vars';
+import { adminPath } from '../config/addressing';
 
 interface Props {
   title?: string;
@@ -158,7 +159,7 @@ const shell = buildShellModel({
       Astro.locals.themePreview && (
         <div class="bg-amber-100 px-4 py-2 text-center text-xs text-amber-900" data-theme-preview>
           Draft preview: <strong>{install?.name}</strong>. Only you can see this.{' '}
-          <a href="/admin/theme" class="underline">Back to the editor</a>
+          <a href={adminPath('/theme')} class="underline">Back to the editor</a>
         </div>
       )
     }

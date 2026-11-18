@@ -1,4 +1,4 @@
-import { ADDRESSING, getBaseOrigin } from '../../config/addressing';
+import { ADDRESSING, adminPath, getBaseOrigin } from '../../config/addressing';
 import type { TenantEntry } from './registry';
 
 /**
@@ -80,8 +80,7 @@ export function storeBaseUrl(tenant: Addressed): string {
  * link opened from an email arrives with no session cookie to say which one it is for.
  */
 export function adminUrl(tenant: Addressed, path = '/', options: UrlOptions = {}): string {
-  const p = normalize(path);
-  let relative = p === '/' ? ADDRESSING.adminPrefix : ADDRESSING.adminPrefix + p;
+  let relative = adminPath(normalize(path));
   if (options.absolute && !isHostMode(tenant)) {
     relative += `${relative.includes('?') ? '&' : '?'}store=${encodeURIComponent(tenant.urlSlug)}`;
   }
