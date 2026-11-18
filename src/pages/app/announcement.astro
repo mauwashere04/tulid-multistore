@@ -1,0 +1,426 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { tenantDb } from '../../features/tenant/context';
+import { audit } from '../../features/auth/audit';
+import { getConfig } from '../../config';
+import { adminPath } from '../../config/addressing';
+import { getStoreSettings } from '../../features/settings/db';
+import { purgeCacheTags } from '../../features/cache/purge';
+import { CACHE_TAG } from '../../features/cache/tags';
+import { themeFor } from '../../themes/resolve';
+import { saveAnnouncement } from '../../features/announcement/store';
+import {
+  ANNOUNCEMENT_MAX_LENGTH,
+  validateAnnouncementForm,
+  type AnnouncementErrors,
+  type AnnouncementField,
+} from '../../features/announcement/announcement';
+import { contrastWarning } from '../../features/announcement/contrast';
+import { isWithinWindow, utcToZonedLocal } from '../../features/announcement/schedule';
+
+/**
+ * Admin → Announcement bar. Its own page rather than a card in Settings: Settings already carries a dozen sections,
+ * and this one has colour pickers, a schedule and a live preview.
+ *
+ * No-JS baseline: a plain form POST, validated on the server, re-rendered with what was typed plus inline errors, and
+ * Post/Redirect/Get on success. The script at the bottom only adds the live preview and the contrast hint.
+ */
+const tenant = tenantDb();
+const settings = await getStoreSettings(tenant);
+
+// Schedule inputs are wall-clock time in the store's time zone (Settings → General), stored as UTC.
+const storeZone = settings.timeZone;
+const timeZone = storeZone ?? getConfig().timeZone;
+
+// Colours the theme uses when the owner picks none, so the preview and the contrast hint start from the real look.
+const theme = themeFor(Astro.locals);
+const HEX6 = /^#[0-9a-f]{6}$/i;
+const themeColor = (cssVar: string, fallback: string): string => {
+  const field = theme.manifest.settings_schema.find((f) => f.cssVar === cssVar);
+  if (!field) return fallback;
+  const chosen = Astro.locals.theme?.settings?.[field.id];
+  const value = typeof chosen === 'string' && HEX6.test(chosen) ? chosen : field.default;
+  return typeof value === 'string' && HEX6.test(value) ? value.toLowerCase() : fallback;
+};
+const defaultBg = themeColor('--color-brand', '#111827');
+const defaultFg = themeColor('--color-on-brand', '#ffffff');
+
+type Values = Record<string, string>;
+let values: Values | null = null;
+let errors: AnnouncementErrors = {};
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const posted: Values = {};
+  for (const [key, value] of form.entries()) if (typeof value === 'string') posted[key] = value;
+  const result = validateAnnouncementForm(posted, timeZone);
+  if (result.ok) {
+    await saveAnnouncement(tenant, result.value);
+    // Never the content: the audit trail records that the bar changed, not what it said.
+    await audit(Astro.locals.admin, 'settings_changed', 'announcement', undefined, Astro.request);
+    // Public pages are cached; purge the shell so the change shows without waiting out the TTL.
+    await purgeCacheTags([CACHE_TAG.shell, CACHE_TAG.catalog]);
+    Astro.cookies.set('flash', 'Announcement bar saved', {
+      path: adminPath('/announcement'),
+      maxAge: 15,
+      httpOnly: true,
+      sameSite: 'lax',
+    });
+    return Astro.redirect(adminPath('/announcement'), 303);
+  }
+  // Keep exactly what was typed. Fields the browser omits (unchecked boxes) stay omitted.
+  values = posted;
+  errors = result.errors;
+  Astro.response.status = 400;
+}
+
+const flash = Astro.cookies.get('flash')?.value ?? null;
+if (flash) Astro.cookies.delete('flash', { path: adminPath('/announcement') });
+
+const bar = settings.announcementBar;
+const form: Values = values ?? {
+  enabled: bar.enabled ? '1' : '',
+  text: bar.text,
+  href: bar.href,
+  link_label: bar.linkLabel,
+  bg_color: bar.bgColor,
+  text_color: bar.textColor,
+  dismissible: bar.dismissible ? '1' : '',
+  starts_at: utcToZonedLocal(bar.startsAt, timeZone),
+  ends_at: utcToZonedLocal(bar.endsAt, timeZone),
+};
+const checked = (key: string) => form[key] === '1';
+const hasErrors = Object.keys(errors).length > 0;
+
+// What shoppers see right now (saved state, not the unsaved form).
+const now = new Date();
+let status: { label: string; tone: 'live' | 'idle' };
+if (!bar.text) status = { label: 'No message yet', tone: 'idle' };
+else if (!bar.enabled) status = { label: 'Off. Your message is saved.', tone: 'idle' };
+else if (bar.startsAt && now < new Date(bar.startsAt)) status = { label: 'Scheduled. Not showing yet.', tone: 'idle' };
+else if (!isWithinWindow(bar.startsAt, bar.endsAt, now)) status = { label: 'Ended. Not showing.', tone: 'idle' };
+else status = { label: 'Live on your storefront', tone: 'live' };
+
+const previewBg = HEX6.test(form.bg_color ?? '') ? form.bg_color : defaultBg;
+const previewFg = HEX6.test(form.text_color ?? '') ? form.text_color : defaultFg;
+const contrast = contrastWarning(previewBg, previewFg);
+
+const input =
+  'w-full rounded-md border px-3 py-2 text-sm text-gray-900 focus:border-brand focus:outline-none';
+const border = (field: AnnouncementField) => (errors[field] ? 'border-red-400' : 'border-gray-300');
+const labelClass = 'flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400';
+---
+
+<AdminLayout title="Announcement bar" active="announcement">
+  <h1 class="mb-1 font-serif text-3xl tracking-tight">Announcement bar</h1>
+  <p class="mb-6 text-sm text-gray-500">
+    A strip above your storefront header for sales, shipping notices and the like. Changes apply
+    right after you save; a scheduled start or end can take up to 10 minutes to appear on cached
+    pages.
+  </p>
+
+  {
+    flash && (
+      <p data-flash class="mb-6 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700">
+        {flash}
+      </p>
+    )
+  }
+  {
+    hasErrors && (
+      <p role="alert" class="mb-6 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        Nothing was saved. Fix the highlighted fields and save again.
+      </p>
+    )
+  }
+
+  <p class="mb-4 flex items-center gap-2 text-sm" data-announcement-status>
+    <span
+      aria-hidden="true"
+      class={`inline-block size-2.5 rounded-full ${status.tone === 'live' ? 'bg-green-500' : 'bg-gray-300'}`}
+    ></span>
+    <span class="font-medium">{status.label}</span>
+  </p>
+
+  <form
+    method="POST"
+    novalidate
+    data-announcement-form
+    data-default-bg={defaultBg}
+    data-default-fg={defaultFg}
+    data-max={ANNOUNCEMENT_MAX_LENGTH}
+    class="space-y-6 rounded-lg border border-gray-200 bg-white p-4 sm:p-6"
+  >
+    {/* Live preview. Inline colours so it matches what the storefront will render. */}
+    <div>
+      <p class="mb-2 text-xs uppercase tracking-widest text-gray-400">Preview</p>
+      <div
+        data-preview
+        class="relative flex min-h-11 items-center justify-center overflow-hidden rounded-md px-11 py-2 text-center text-xs tracking-wide"
+        style={`background-color:${previewBg};color:${previewFg}`}
+      >
+        <p>
+          <span data-preview-text>{form.text || 'Your message appears here'}</span>
+          <span data-preview-link class="underline underline-offset-2" hidden={!(form.href && form.link_label)}>
+            {' '}{form.link_label}
+          </span>
+        </p>
+        <span
+          data-preview-close
+          aria-hidden="true"
+          class="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-lg leading-none"
+          hidden={!checked('dismissible')}
+        >
+          &times;
+        </span>
+      </div>
+      <p
+        data-contrast-warning
+        role="status"
+        class="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+        hidden={!contrast}
+      >
+        {contrast}
+      </p>
+    </div>
+
+    <label class="flex items-start gap-3">
+      <input type="checkbox" name="enabled" value="1" checked={checked('enabled')} class="mt-1 size-4" data-field="enabled" />
+      <span>
+        <span class="block font-medium">Show the bar</span>
+        <span class="block text-xs text-gray-500">
+          Turn this off to hide the bar and keep your message for later.
+        </span>
+      </span>
+    </label>
+
+    <div class="space-y-4">
+      <label class={labelClass}>
+        Message
+        <input
+          type="text"
+          name="text"
+          value={form.text ?? ''}
+          placeholder="e.g. Free shipping on orders over $50"
+          data-field="text"
+          aria-invalid={errors.text ? 'true' : undefined}
+          aria-describedby="announcement-text-help"
+          class={`${input} ${border('text')} normal-case tracking-normal`}
+        />
+        <span id="announcement-text-help" class="flex justify-between normal-case tracking-normal">
+          <span class={errors.text ? 'text-red-700' : 'text-gray-400'}>
+            {errors.text ?? `Up to ${ANNOUNCEMENT_MAX_LENGTH} characters.`}
+          </span>
+          <span class="text-gray-400" data-text-count>{(form.text ?? '').length}/{ANNOUNCEMENT_MAX_LENGTH}</span>
+        </span>
+      </label>
+
+      <div class="grid gap-4 sm:grid-cols-2">
+        <label class={labelClass}>
+          Link URL (optional)
+          <input
+            type="text"
+            name="href"
+            value={form.href ?? ''}
+            placeholder="/categories/sale or https://example.com"
+            data-field="href"
+            aria-invalid={errors.href ? 'true' : undefined}
+            class={`${input} ${border('href')} normal-case tracking-normal`}
+          />
+          {errors.href && <span class="normal-case tracking-normal text-red-700">{errors.href}</span>}
+        </label>
+        <label class={labelClass}>
+          Link label (optional)
+          <input
+            type="text"
+            name="link_label"
+            value={form.link_label ?? ''}
+            placeholder="Shop now"
+            data-field="link_label"
+            aria-invalid={errors.linkLabel ? 'true' : undefined}
+            class={`${input} ${border('linkLabel')} normal-case tracking-normal`}
+          />
+          <span class={errors.linkLabel ? 'normal-case tracking-normal text-red-700' : 'normal-case tracking-normal text-gray-400'}>
+            {errors.linkLabel ?? 'Without a label the whole message is the link.'}
+          </span>
+        </label>
+      </div>
+      <p class="-mt-2 text-xs text-gray-400">
+        Links on your own store open in the same tab; other sites open in a new tab.
+      </p>
+    </div>
+
+    <fieldset class="space-y-3">
+      <legend class="mb-1 text-xs uppercase tracking-widest text-gray-400">Colours</legend>
+      <div class="grid gap-4 sm:grid-cols-2">
+        {
+          [
+            { name: 'bg_color', field: 'bgColor' as const, label: 'Background', fallback: defaultBg },
+            { name: 'text_color', field: 'textColor' as const, label: 'Text', fallback: defaultFg },
+          ].map((c) => (
+            <div class="flex flex-col gap-1">
+              <label for={`announcement-${c.name}`} class="text-xs uppercase tracking-widest text-gray-400">
+                {c.label}
+              </label>
+              <div class="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={HEX6.test(form[c.name] ?? '') ? form[c.name] : c.fallback}
+                  aria-label={`${c.label} colour picker`}
+                  data-picker={c.name}
+                  class="h-10 w-12 shrink-0 cursor-pointer rounded-md border border-gray-300 bg-white p-1"
+                />
+                <input
+                  id={`announcement-${c.name}`}
+                  type="text"
+                  name={c.name}
+                  value={form[c.name] ?? ''}
+                  placeholder={`Theme colour (${c.fallback})`}
+                  spellcheck="false"
+                  autocomplete="off"
+                  data-field={c.name}
+                  aria-invalid={errors[c.field] ? 'true' : undefined}
+                  class={`${input} ${border(c.field)} font-mono`}
+                />
+                <button
+                  type="button"
+                  data-reset={c.name}
+                  class="shrink-0 rounded-md border border-gray-300 px-3 py-2 text-xs uppercase tracking-wider text-gray-600 hover:border-brand hover:text-brand"
+                >
+                  Reset
+                </button>
+              </div>
+              {errors[c.field] && <span class="text-xs text-red-700">{errors[c.field]}</span>}
+            </div>
+          ))
+        }
+      </div>
+      <p class="text-xs text-gray-400">
+        Leave a colour empty to follow your theme. A low-contrast pair is allowed, but you will see a warning.
+      </p>
+    </fieldset>
+
+    <fieldset class="space-y-3">
+      <legend class="mb-1 text-xs uppercase tracking-widest text-gray-400">Schedule (optional)</legend>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <label class={labelClass}>
+          Show from
+          <input
+            type="datetime-local"
+            name="starts_at"
+            value={form.starts_at ?? ''}
+            data-field="starts_at"
+            aria-invalid={errors.startsAt ? 'true' : undefined}
+            class={`${input} ${border('startsAt')}`}
+          />
+          {errors.startsAt && <span class="normal-case tracking-normal text-red-700">{errors.startsAt}</span>}
+        </label>
+        <label class={labelClass}>
+          Hide after
+          <input
+            type="datetime-local"
+            name="ends_at"
+            value={form.ends_at ?? ''}
+            data-field="ends_at"
+            aria-invalid={errors.endsAt ? 'true' : undefined}
+            class={`${input} ${border('endsAt')}`}
+          />
+          {errors.endsAt && <span class="normal-case tracking-normal text-red-700">{errors.endsAt}</span>}
+        </label>
+      </div>
+      <p class="text-xs text-gray-500">
+        Times are in <strong class="font-medium text-gray-700">{timeZone}</strong>
+        {
+          storeZone ? (
+            <>
+              , your store time zone (
+              <a href={adminPath('/settings')} class="underline hover:text-brand">Settings</a>
+              ).
+            </>
+          ) : (
+            <>
+              . No store time zone is set, so this default is used; set one in{' '}
+              <a href={adminPath('/settings')} class="underline hover:text-brand">Settings</a>.
+            </>
+          )
+        }
+        Outside this window the bar is hidden. Leave both empty to show it until you turn it off.
+      </p>
+    </fieldset>
+
+    <label class="flex items-start gap-3">
+      <input type="checkbox" name="dismissible" value="1" checked={checked('dismissible')} class="mt-1 size-4" data-field="dismissible" />
+      <span>
+        <span class="block font-medium">Let shoppers close it</span>
+        <span class="block text-xs text-gray-500">
+          Adds a close button. A shopper who closes it will not see it again on this browser until you
+          change the message or link.
+        </span>
+      </span>
+    </label>
+
+    <button
+      type="submit"
+      class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover"
+    >
+      Save
+    </button>
+  </form>
+</AdminLayout>
+
+<script>
+  // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
+  // Progressive enhancement only: the form posts and validates without it.
+  import { contrastWarning } from '../../features/announcement/contrast';
+
+  const form = document.querySelector('[data-announcement-form]');
+  if (form) {
+    const HEX = /^#[0-9a-f]{6}$/i;
+    const field = (name) => form.querySelector(`[data-field="${name}"]`);
+    const preview = form.querySelector('[data-preview]');
+    const warning = form.querySelector('[data-contrast-warning]');
+    const defaults = { bg: form.dataset.defaultBg, fg: form.dataset.defaultFg };
+
+    const colour = (name, fallback) => {
+      const v = field(name).value.trim();
+      return HEX.test(v) ? v : fallback;
+    };
+
+    const render = () => {
+      const bg = colour('bg_color', defaults.bg);
+      const fg = colour('text_color', defaults.fg);
+      preview.style.backgroundColor = bg;
+      preview.style.color = fg;
+      const text = field('text').value.trim();
+      preview.querySelector('[data-preview-text]').textContent = text || 'Your message appears here';
+      const label = field('link_label').value.trim();
+      const link = preview.querySelector('[data-preview-link]');
+      link.textContent = ' ' + label;
+      link.hidden = !(label && field('href').value.trim());
+      preview.querySelector('[data-preview-close]').hidden = !field('dismissible').checked;
+      form.querySelector('[data-text-count]').textContent = `${field('text').value.length}/${form.dataset.max}`;
+      const message = contrastWarning(bg, fg);
+      warning.textContent = message ?? '';
+      warning.hidden = !message;
+    };
+
+    for (const name of ['bg_color', 'text_color']) {
+      const picker = form.querySelector(`[data-picker="${name}"]`);
+      picker.addEventListener('input', () => {
+        field(name).value = picker.value;
+        render();
+      });
+      field(name).addEventListener('input', () => {
+        if (HEX.test(field(name).value.trim())) picker.value = field(name).value.trim();
+      });
+      form.querySelector(`[data-reset="${name}"]`).addEventListener('click', () => {
+        field(name).value = '';
+        picker.value = name === 'bg_color' ? defaults.bg : defaults.fg;
+        render();
+      });
+    }
+    form.addEventListener('input', render);
+    form.addEventListener('change', render);
+    render();
+  }
+</script>

@@ -11,6 +11,7 @@ import { themeFor } from '../themes/resolve';
 import { themeImageKey } from '../features/theme/installs';
 import { buildThemeVars } from '../features/theme/vars';
 import { adminPath } from '../config/addressing';
+import { buildAnnouncementView } from '../features/announcement/announcement';
 
 interface Props {
   title?: string;
@@ -64,10 +65,15 @@ const accountsOn =
   accountsFlag && !!env.AUTH_SECRET && Astro.locals.settings
     ? (await getEmailProvider(Astro.locals.settings)) !== null
     : false;
-// Announcement bar: the message is its own on/off switch (empty = hidden). Astro
-// escapes both values on render, so admin-entered text can't inject markup.
-const announcement = Astro.locals.settings?.announcement ?? '';
-const announcementHref = Astro.locals.settings?.announcementHref ?? '';
+// Announcement bar: decided here, once per request, from the store's settings (already loaded by middleware) and the
+// clock. Off, empty and out-of-schedule bars become null, so themes never see them. A relative link goes through
+// storeUrl() so it is right in path mode; an absolute link to this store's own host stays in the same tab.
+const announcement = Astro.locals.settings
+  ? buildAnnouncementView(Astro.locals.settings.announcementBar, new Date(), {
+      resolveHref: (path) => storeUrl(currentTenant(), path),
+      internalOrigins: [storeOrigin(currentTenant()), new URL(Astro.request.url).origin],
+    })
+  : null;
 const pageTitle = title ? `${title} — ${storeName}` : storeName;
 const query =
   Astro.url.pathname === '/search'
@@ -97,7 +103,6 @@ const shell = buildShellModel({
   logoImageKey,
   imageBaseUrl: config.images.baseUrl,
   announcement,
-  announcementHref,
   headerItems,
   footerItems,
   searchQuery: query,

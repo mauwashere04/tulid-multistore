@@ -71,7 +71,12 @@ export function capabilityFor(pathname: string): Capability {
   ) {
     return 'catalog';
   }
-  if (under(p, '/app/settings') || under(p, '/app/shipping') || under(p, '/app/api/email')) return 'settings';
+  if (
+    under(p, '/app/settings') || under(p, '/app/shipping') || under(p, '/app/announcement') ||
+    under(p, '/app/api/email')
+  ) {
+    return 'settings';
+  }
   if (under(p, '/app/setup')) return 'setup';
   if (under(p, '/app/theme') || under(p, '/app/api/theme')) return 'theme';
   if (under(p, '/app/users') || under(p, '/app/api/users')) return 'users';

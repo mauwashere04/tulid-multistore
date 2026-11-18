@@ -1,5 +1,6 @@
 import type { TenantDb } from '../tenant/tenantDb';
 import { normalizeTimeZone } from './timeZone';
+import { parseAnnouncementSettings, type AnnouncementConfig } from '../announcement/announcement';
 import {
   parseRuntimeShippingConfig,
   type ParsedRuntimeShippingConfig,
@@ -40,8 +41,16 @@ export type SettingKey =
   | 'email_provider' // 'resend' | 'cloudflare'; absent = resend
   | 'logo_image_key' // media image_key shown instead of the text store name; absent = text
   | 'home_page' // what / renders: 'page:<id>' | 'product:<id>'; absent = the catalog list
-  | 'announcement' // storefront announcement bar text; absent/empty = bar hidden
-  | 'announcement_href' // optional link for the announcement bar
+  // Announcement bar (see features/announcement). Only 'announcement' and 'announcement_href' predate it.
+  | 'announcement' // message text; kept while the bar is switched off
+  | 'announcement_href' // optional link (path or http(s) URL)
+  | 'announcement_enabled' // '0' = bar off; absent = on (so stores that only had text stay on)
+  | 'announcement_label' // optional link text; absent = the whole message is the link
+  | 'announcement_bg' // #rrggbb background; absent = theme colour
+  | 'announcement_fg' // #rrggbb text colour; absent = theme colour
+  | 'announcement_start' // UTC ISO start of the schedule; absent = no start
+  | 'announcement_end' // UTC ISO end of the schedule; absent = no end
+  | 'announcement_dismissible' // '1' = shoppers get a close button
   | 'email_from' // sender address; absent = build-time default
   | 'store_url' // origin last seen serving a settlement, so the cron can build order links
   | 'email_from_name' // sender display name; absent = store name
@@ -91,12 +100,9 @@ export interface StoreSettings {
   /** What `/` renders: 'page:<id>', 'product:<id>', or null for the catalog
    *  list. Stored as an id so renaming the target cannot break it. */
   homePage: string | null;
-  /** Announcement bar message, or null to hide the bar entirely. The message IS
-   *  the on/off switch — an empty value deletes the row, so there is no separate
-   *  enabled flag to fall out of sync with it. */
-  announcement: string | null;
-  /** Optional destination making the whole announcement bar clickable. */
-  announcementHref: string | null;
+  /** The announcement bar as configured (text, link, colours, schedule, switches). Whether it is showing
+   *  RIGHT NOW is decided at render time (buildAnnouncementView), not here. */
+  announcementBar: AnnouncementConfig;
   emailFrom: string | null;
   emailFromName: string | null;
   emailNotifyTo: string | null;
@@ -198,8 +204,7 @@ export function parseStoreSettings(
     emailProvider: map.get('email_provider') === 'cloudflare' ? 'cloudflare' : 'resend',
     logoImageKey: map.get('logo_image_key') ?? null,
     homePage: map.get('home_page') ?? null,
-    announcement: map.get('announcement') ?? null,
-    announcementHref: map.get('announcement_href') ?? null,
+    announcementBar: parseAnnouncementSettings(map),
     emailFrom: map.get('email_from') ?? null,
     emailFromName: map.get('email_from_name') ?? null,
     emailNotifyTo: map.get('email_notify_to') ?? null,

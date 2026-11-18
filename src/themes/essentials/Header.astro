@@ -1,5 +1,6 @@
 ---
 import type { StorefrontShellModel } from '../../features/storefront/models';
+import StoreAnnouncement from '../../features/storefront/controls/StoreAnnouncement.astro';
 import StoreNav from '../../features/storefront/controls/StoreNav.astro';
 import StoreSearch from '../../features/storefront/controls/StoreSearch.astro';
 import StoreCartControl from '../../features/storefront/controls/StoreCartControl.astro';
@@ -21,25 +22,7 @@ interface Props {
 const { model } = Astro.props;
 ---
 
-{/* Announcement bar. Deliberately NOT fixed: the header below is sticky, so a
-    fixed bar would need the header offset by the bar's height — which varies
-    as the message wraps on narrow screens. Static means it's seen on load,
-    scrolls away, and costs no vertical space on mobile. */}
-{
-  model.announcement && (
-    <div class="bg-brand text-on-brand">
-      <div class="mx-auto max-w-6xl px-6 py-2 text-center text-xs tracking-wide">
-        {model.announcement.href ? (
-          <a href={model.announcement.href} class="underline-offset-2 hover:underline">
-            {model.announcement.text}
-          </a>
-        ) : (
-          model.announcement.text
-        )}
-      </div>
-    </div>
-  )
-}
+<StoreAnnouncement announcement={model.announcement} />
 
 <header class="sticky top-0 z-20 border-b border-line bg-paper/85 backdrop-blur">
   <div class="mx-auto flex max-w-6xl items-center gap-6 px-6 py-5">

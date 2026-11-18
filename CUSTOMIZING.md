@@ -12,7 +12,7 @@ theme engine and no code editor in Admin — you edit source, build, and deploy.
 | --- | --- |
 | `src/themes/<your-theme>/` | Your theme — templates and tokens. Created for you at setup. |
 | `src/styles/overrides.css` | Optional overrides applied after your theme's tokens. |
-| `src/themes/<your-theme>/Header.astro` | Logo, announcement bar, navigation, search, cart and account placement. |
+| `src/themes/<your-theme>/Header.astro` | Logo, where the announcement bar sits, navigation, search, cart and account placement. |
 | `src/themes/<your-theme>/Footer.astro` | Footer navigation and store attribution. |
 | `src/themes/<your-theme>/ProductCard.astro` | Every product card — catalog, category, search, and the "You may also like" row. |
 | `src/themes/<your-theme>/Catalog.astro` | The catalog page at both `/` and `/products`: headings, category links, grid, empty state. |
@@ -99,6 +99,12 @@ pass `class` instead.
 resolved logo, announcement, header and footer links, and `enabled`/`href` pairs
 for search, cart, account, and blog. Merchant links are pre-filtered to targets
 that are actually publishable, so you cannot render a dead link.
+
+The announcement bar is owner-controlled in Admin → Announcement bar (message, link, colours, schedule, close
+button). Render it with `<StoreAnnouncement announcement={model.announcement} />`; `model.announcement` is already
+`null` when the bar is off or outside its schedule. Pass `class` for your theme's default colours and type, and
+`padding` for its spacing; the owner's colours override them. Don't reimplement the bar: the close button, the
+reserved height and the dismissal memory live in the control.
 
 Four controls carry behavior your template must not reimplement:
 

@@ -6,16 +6,29 @@ import AltHeader from './fixtures/shell/AltHeader.astro';
 import StoreNav from '../../src/features/storefront/controls/StoreNav.astro';
 import { buildShellModel, type ShellInput } from '../../src/features/storefront/shell';
 import type { MenuItem } from '../../src/features/navigation/db';
+import type { StorefrontAnnouncement } from '../../src/features/storefront/models';
 
 const menuItem = (text: string, href: string): MenuItem =>
   ({ text, href, available: true }) as MenuItem;
+
+const bar = (o: Partial<StorefrontAnnouncement> = {}): StorefrontAnnouncement => ({
+  text: 'Free shipping',
+  href: null,
+  linkLabel: null,
+  external: false,
+  bgColor: null,
+  textColor: null,
+  dismissible: false,
+  version: 'v1',
+  endsAt: null,
+  ...o,
+});
 
 const input = (overrides: Partial<ShellInput> = {}): ShellInput => ({
   storeName: 'My Shop',
   logoImageKey: null,
   imageBaseUrl: '',
-  announcement: '',
-  announcementHref: '',
+  announcement: null,
   headerItems: [],
   footerItems: [],
   searchQuery: '',
@@ -56,18 +69,9 @@ describe('buildShellModel', () => {
     expect(logo?.priority).toBe(true);
   });
 
-  it('treats an empty announcement as absent, not as empty markup', () => {
+  it('passes the decided announcement through untouched, and null as absent', () => {
     expect(buildShellModel(input()).announcement).toBeNull();
-    expect(buildShellModel(input({ announcement: 'Free shipping' })).announcement).toEqual({
-      text: 'Free shipping',
-      href: null,
-    });
-  });
-
-  it('normalizes an empty announcement link to null', () => {
-    const model = buildShellModel(input({ announcement: 'Sale', announcementHref: '' }));
-
-    expect(model.announcement?.href).toBeNull();
+    expect(buildShellModel(input({ announcement: bar() })).announcement).toEqual(bar());
   });
 });
 
@@ -162,13 +166,14 @@ describe('the store-owned header', () => {
   });
 
   it('renders the announcement link only when one is set', async () => {
-    const plain = await render(Header, buildShellModel(input({ announcement: 'Sale' })));
+    const plain = await render(Header, buildShellModel(input({ announcement: bar({ text: 'Sale' }) })));
     const linked = await render(
       Header,
-      buildShellModel(input({ announcement: 'Sale', announcementHref: '/products' })),
+      buildShellModel(input({ announcement: bar({ text: 'Sale', href: '/products' }) })),
     );
 
     expect(plain).toContain('Sale');
+    expect(plain).not.toContain('href="/products"');
     expect(linked).toContain('href="/products"');
   });
 
@@ -242,7 +247,7 @@ describe('an independently authored shell', () => {
   it('satisfies the same model with different structure', async () => {
     const model = buildShellModel(
       input({
-        announcement: 'Free shipping',
+        announcement: bar({ text: 'Free shipping' }),
         headerItems: [menuItem('About', '/pages/about')],
         accountsEnabled: true,
       }),

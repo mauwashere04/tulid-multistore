@@ -1,0 +1,86 @@
+---
+import type { StorefrontAnnouncement } from '../models';
+import { DISMISS_SCRIPT } from './announcementScript';
+
+/**
+ * The announcement bar, shared by every theme so the owner's controls (colours, schedule, link, dismiss) behave the
+ * same whichever theme a store runs. A theme supplies only its own look through `class` (default colours and type) and
+ * `padding`; the model already says whether the bar is showing, so there is no visibility logic here.
+ *
+ * Layout: the bar is server-rendered and never inserted by script, with a minimum height (36px, or a 44px row when
+ * there is a close button) so nothing below it moves. Deliberately NOT fixed — the header is sticky, and a fixed bar
+ * would need the header offset by a height that changes as the message wraps.
+ */
+interface Props {
+  announcement: StorefrontAnnouncement | null;
+  /** Theme default look: background, text colour, type. Owner colours override via inline style. */
+  class?: string;
+  /** Horizontal and vertical padding when there is no close button. */
+  padding?: string;
+}
+
+const { announcement: a, class: themeClass = 'bg-brand text-on-brand text-xs tracking-wide', padding = 'px-6 py-2' } =
+  Astro.props;
+
+const style = a
+  ? [a.bgColor && `background-color:${a.bgColor}`, a.textColor && `color:${a.textColor}`].filter(Boolean).join(';')
+  : '';
+const linkClass = 'underline-offset-2 hover:underline';
+// No label: the whole message is the link (how the bar always worked). With a label: plain message, then the link.
+const wholeLink = !!a?.href && !a?.linkLabel;
+const labelLink = !!a?.href && !!a?.linkLabel;
+const newTab = a?.external ? '_blank' : undefined;
+const relValue = a?.external ? 'noopener noreferrer' : undefined;
+---
+
+{
+  a && (
+    <div
+      data-announcement
+      data-version={a.version}
+      data-ends-at={a.endsAt ?? undefined}
+      class:list={['relative', themeClass]}
+      style={style || undefined}
+    >
+      <div
+        class:list={[
+          'mx-auto flex w-full max-w-6xl items-center justify-center text-center',
+          a.dismissible ? 'min-h-11 px-11' : ['min-h-9', padding],
+        ]}
+      >
+        <p>
+          {
+            wholeLink ? (
+              <a href={a.href} class={linkClass} target={newTab} rel={relValue}>
+                {a.text}
+              </a>
+            ) : (
+              a.text
+            )
+          }
+          {
+            labelLink && (
+              <>
+                {' '}
+                <a href={a.href} class={`underline ${linkClass}`} target={newTab} rel={relValue}>
+                  {a.linkLabel}
+                </a>
+              </>
+            )
+          }
+        </p>
+      </div>
+      {a.dismissible && (
+        <button
+          type="button"
+          data-announcement-close
+          aria-label="Close announcement"
+          class="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-lg leading-none opacity-80 hover:opacity-100"
+        >
+          <span aria-hidden="true">&times;</span>
+        </button>
+      )}
+    </div>
+    <script is:inline set:html={DISMISS_SCRIPT} />
+  )
+}

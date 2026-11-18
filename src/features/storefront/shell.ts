@@ -1,6 +1,6 @@
 import type { MenuItem } from '../navigation/db';
 import { mediaUrl } from '../media/url';
-import type { StorefrontLink, StorefrontShellModel } from './models';
+import type { StorefrontAnnouncement, StorefrontLink, StorefrontShellModel } from './models';
 
 /**
  * Builds the header/footer model.
@@ -17,10 +17,8 @@ export interface ShellInput {
   logoImageKey: string | null;
   /** config.images.baseUrl — empty string keeps `/images/...` delivery. */
   imageBaseUrl: string;
-  /** Empty message means "no announcement"; the message is its own switch. */
-  announcement: string;
-  /** Already validated upstream. Empty string renders the text unlinked. */
-  announcementHref: string;
+  /** Already decided upstream (buildAnnouncementView): off, empty and out-of-schedule bars arrive as null. */
+  announcement: StorefrontAnnouncement | null;
   /** Menu items, already filtered to the publishable ones. */
   headerItems: MenuItem[];
   footerItems: MenuItem[];
@@ -45,9 +43,7 @@ export function buildShellModel(input: ShellInput): StorefrontShellModel {
           priority: true,
         }
       : null,
-    announcement: input.announcement
-      ? { text: input.announcement, href: input.announcementHref || null }
-      : null,
+    announcement: input.announcement,
     headerLinks: input.headerItems.map(toLink),
     footerLinks: input.footerItems.map(toLink),
     search: { action: '/search', query: input.searchQuery },

@@ -1,5 +1,6 @@
 ---
 import type { StorefrontShellModel } from '../../features/storefront/models';
+import StoreAnnouncement from '../../features/storefront/controls/StoreAnnouncement.astro';
 import StoreNav from '../../features/storefront/controls/StoreNav.astro';
 import StoreSearch from '../../features/storefront/controls/StoreSearch.astro';
 import StoreCartControl from '../../features/storefront/controls/StoreCartControl.astro';
@@ -25,19 +26,11 @@ const small =
   'text-[10px] font-medium uppercase tracking-[0.24em] text-[color:var(--studio-muted)] hover:text-[color:var(--studio-bone)]';
 ---
 
-{
-  model.announcement && (
-    <div class="bg-brand px-4 py-2.5 text-center text-[10px] font-semibold uppercase tracking-[0.2em] text-[color:var(--color-paper)]">
-      {model.announcement.href ? (
-        <a href={model.announcement.href} class="underline-offset-4 hover:underline">
-          {model.announcement.text}
-        </a>
-      ) : (
-        model.announcement.text
-      )}
-    </div>
-  )
-}
+<StoreAnnouncement
+  announcement={model.announcement}
+  class="bg-brand text-[10px] font-semibold uppercase tracking-[0.2em] text-[color:var(--color-paper)]"
+  padding="px-4 py-2.5"
+/>
 
 <header class="border-b border-line">
   <div class="mx-auto flex max-w-[96rem] flex-wrap items-baseline gap-x-10 gap-y-4 px-12 pb-6 pt-8">

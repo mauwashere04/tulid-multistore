@@ -61,6 +61,28 @@ export interface StorefrontLink {
 }
 
 /**
+ * The announcement bar, already decided: link resolved through the store's address, colours validated, schedule
+ * applied. A theme only lays it out (see controls/StoreAnnouncement.astro, which owns the dismiss behaviour).
+ */
+export interface StorefrontAnnouncement {
+  text: string;
+  /** Resolved destination, or null for an unlinked bar. */
+  href: string | null;
+  /** Optional link text. When null and `href` is set, the whole message is the link. */
+  linkLabel: string | null;
+  /** External links open in a new tab with rel=noopener; internal ones stay in the tab. */
+  external: boolean;
+  /** #rrggbb overrides, or null to keep the theme's own colours. */
+  bgColor: string | null;
+  textColor: string | null;
+  dismissible: boolean;
+  /** Short hash of text + link; a shopper's dismissal is remembered per version. */
+  version: string;
+  /** UTC ISO end of the schedule, or null. The client hides an expired bar on a cached page. */
+  endsAt: string | null;
+}
+
+/**
  * Everything the header and footer need, for every route that renders them.
  *
  * The shell is not browse-only: it wraps cart, checkout, payment, account, and
@@ -71,8 +93,8 @@ export interface StorefrontShellModel {
   storeName: string;
   /** Resolved header logo, or null to fall back to the store name as text. */
   logo: StorefrontImage | null;
-  /** Escaped message plus an already-validated link, or null when unset. */
-  announcement: { text: string; href: string | null } | null;
+  /** The bar to show right now, or null (off, empty, or outside its schedule). Resolved server-side. */
+  announcement: StorefrontAnnouncement | null;
   headerLinks: StorefrontLink[];
   footerLinks: StorefrontLink[];
   /** Form action plus the current query, so the field repopulates on /search. */
