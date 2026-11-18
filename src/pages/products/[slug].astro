@@ -1,10 +1,10 @@
 ---
-import { tenantDb, canonicalOrigin } from '../../features/tenant/context';
+import { tenantDb, currentTenant } from '../../features/tenant/context';
 import Layout from '../../layouts/Layout.astro';
 import { themeFor } from '../../themes/resolve';
 import { loadProductDetail } from '../../features/storefront/productDetail';
 import { getConfig } from '../../config';
-import { publicOrigin } from '../../features/http/origin';
+import { storeBasePath, storeOrigin } from '../../features/tenant/storeUrl';
 import { addCacheTags, productCacheTags } from '../../features/cache/tags';
 
 const ProductDetail = themeFor(Astro.locals).components.ProductDetail;
@@ -15,7 +15,8 @@ const loaded = await loadProductDetail(tenantDb(), {
   imageBaseUrl: getConfig().images.baseUrl,
   delivery: Astro.locals.settings?.imageDelivery,
   currency: getConfig().currency,
-  origin: publicOrigin(Astro.url.origin, canonicalOrigin()),
+  origin: storeOrigin(currentTenant()),
+  basePath: storeBasePath(currentTenant()),
   pathname: Astro.url.pathname,
   homeHasSections: (Astro.locals.theme?.sections.length ?? 0) > 0,
 });

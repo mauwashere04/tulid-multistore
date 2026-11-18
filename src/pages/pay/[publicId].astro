@@ -1,4 +1,6 @@
 ---
+import { currentTenant } from '../../features/tenant/context';
+import { storeBaseUrl } from '../../features/tenant/storeUrl';
 import { tenantDb } from '../../features/tenant/context';
 export const prerender = false;
 import Layout from '../../layouts/Layout.astro';
@@ -69,7 +71,7 @@ if (isDemo && Astro.request.method === 'POST' && !payExpired) {
   const result = await settleDemoCheckout(
     pending,
     await Astro.request.formData(),
-    Astro.url.origin,
+    storeBaseUrl(currentTenant()),
     Astro.locals.settings,
     waitUntil,
   );
@@ -81,7 +83,7 @@ if (isDemo && Astro.request.method === 'POST' && !payExpired) {
 if (
   isLightning &&
   !payExpired &&
-  (await settleLightningOnLoad(pending, Astro.url.origin, Astro.locals.settings, waitUntil))
+  (await settleLightningOnLoad(pending, storeBaseUrl(currentTenant()), Astro.locals.settings, waitUntil))
 ) {
   return Astro.redirect(`/order/${guestParam}`, 303);
 }

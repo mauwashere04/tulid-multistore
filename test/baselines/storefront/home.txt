@@ -5,7 +5,7 @@ cache-control: public, max-age=0, s-maxage=600
 cache-tag: catalog,shell
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-store-base>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -23,6 +23,7 @@ cache-tag: catalog,shell
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="My Shop">
 <meta name="twitter:description" content="Shop My Shop.">
+<link rel="stylesheet" href="/_themes/essentials/1.0.0/theme.css">
 <script>
       document.documentElement.classList.add('image-fade-enabled');
       const finishImageFade = (event) => {
@@ -34,7 +35,6 @@ cache-tag: catalog,shell
       document.addEventListener('load', finishImageFade, true);
       document.addEventListener('error', finishImageFade, true);
     </script>
-<link rel="stylesheet" href="/_astro/Layout.<hash>.css">
 </head>
 <body class="flex min-h-screen flex-col bg-paper text-ink antialiased">
 <header class="sticky top-0 z-20 border-b border-line bg-paper/85 backdrop-blur">
@@ -328,6 +328,6 @@ cache-tag: catalog,shell
 </div>
 </aside>
 </div>
-<script type="module">globalThis.process??={},globalThis.process.env??={};var e=document.querySelector(`[data-cart-drawer]`);if(e instanceof HTMLElement){let t=e.querySelector(`[data-cart-panel]`),n=e.querySelector(`[data-cart-backdrop]`),r=e.querySelector(`[data-cart-body]`),i=document.querySelector(`[data-cart-count-label]`),a=`minshop_cart_count`,o=e=>{let t=Math.max(0,Number(e)||0);return i&&(i.textContent=t>0?` (${t>99?`99+`:t})`:``),t},s=()=>{let e=document.cookie.match(/(?:^|;\s*)cart_n=(\d+)/);return e?Number(e[1]):0},c=e=>{let t=o(e);try{localStorage.setItem(a,String(t))}catch{}};i&&(o(s()),window.addEventListener(`storage`,e=>{e.key===a&&o(s())}),window.addEventListener(`pageshow`,()=>o(s())));let l=()=>{document.querySelector(`[data-nav-disclosure]`)?.removeAttribute(`open`),e.classList.remove(`invisible`,`pointer-events-none`),requestAnimationFrame(()=>requestAnimationFrame(()=>{t?.classList.remove(`translate-x-full`),n?.classList.remove(`opacity-0`)})),document.body.style.overflow=`hidden`},u=()=>{t?.classList.add(`translate-x-full`),n?.classList.add(`opacity-0`),document.body.style.overflow=``,setTimeout(()=>e.classList.add(`invisible`,`pointer-events-none`),300)},d=async()=>{let e=await fetch(`/partials/cart`,{headers:{"X-Partial":`1`}}).then(e=>e.text());r&&(r.innerHTML=e);let t=r?.querySelector(`[data-cart-count]`);c(t?Number(t.getAttribute(`data-cart-count`)):0)};for(let e of document.querySelectorAll(`[data-cart-open]`))e.addEventListener(`click`,async e=>{e.preventDefault(),await d(),l()});e.querySelector(`[data-cart-close]`)?.addEventListener(`click`,u),n?.addEventListener(`click`,u),document.addEventListener(`keydown`,t=>{t.key===`Escape`&&!e.classList.contains(`invisible`)&&u()}),document.addEventListener(`submit`,async e=>{let t=e.target;t instanceof HTMLFormElement&&(t.getAttribute(`action`)||``)===`/api/cart`&&(t.hasAttribute(`data-fullpage`)||e.submitter instanceof HTMLElement&&e.submitter.hasAttribute(`data-fullpage`)||location.pathname!==`/cart`&&(e.preventDefault(),await fetch(`/api/cart`,{method:`POST`,headers:{"X-Partial":`1`},body:new URLSearchParams(new FormData(t))}),await d(),l()))})}</script>
+<script type="module">var e=document.querySelector(`[data-cart-drawer]`);if(e instanceof HTMLElement){let t=e.querySelector(`[data-cart-panel]`),n=e.querySelector(`[data-cart-backdrop]`),r=e.querySelector(`[data-cart-body]`),i=document.querySelector(`[data-cart-count-label]`),a=document.documentElement.dataset.storeBase||``,o=`minshop_cart_count${a}`,s=e=>{let t=Math.max(0,Number(e)||0);return i&&(i.textContent=t>0?` (${t>99?`99+`:t})`:``),t},c=()=>{let e=document.cookie.match(/(?:^|;\s*)cart_n=(\d+)/);return e?Number(e[1]):0},l=e=>{let t=s(e);try{localStorage.setItem(o,String(t))}catch{}};i&&(s(c()),window.addEventListener(`storage`,e=>{e.key===o&&s(c())}),window.addEventListener(`pageshow`,()=>s(c())));let u=()=>{document.querySelector(`[data-nav-disclosure]`)?.removeAttribute(`open`),e.classList.remove(`invisible`,`pointer-events-none`),requestAnimationFrame(()=>requestAnimationFrame(()=>{t?.classList.remove(`translate-x-full`),n?.classList.remove(`opacity-0`)})),document.body.style.overflow=`hidden`},d=()=>{t?.classList.add(`translate-x-full`),n?.classList.add(`opacity-0`),document.body.style.overflow=``,setTimeout(()=>e.classList.add(`invisible`,`pointer-events-none`),300)},f=async()=>{let e=await fetch(`${a}/partials/cart`,{headers:{"X-Partial":`1`}}).then(e=>e.text());r&&(r.innerHTML=e);let t=r?.querySelector(`[data-cart-count]`);l(t?Number(t.getAttribute(`data-cart-count`)):0)};for(let e of document.querySelectorAll(`[data-cart-open]`))e.addEventListener(`click`,async e=>{e.preventDefault(),await f(),u()});e.querySelector(`[data-cart-close]`)?.addEventListener(`click`,d),n?.addEventListener(`click`,d),document.addEventListener(`keydown`,t=>{t.key===`Escape`&&!e.classList.contains(`invisible`)&&d()}),document.addEventListener(`submit`,async e=>{let t=e.target;if(!(t instanceof HTMLFormElement))return;let n=t.getAttribute(`action`)||``;n!==`/api/cart`&&n!==`${a}/api/cart`||t.hasAttribute(`data-fullpage`)||e.submitter instanceof HTMLElement&&e.submitter.hasAttribute(`data-fullpage`)||location.pathname!==`${a}/cart`&&(e.preventDefault(),await fetch(`${a}/api/cart`,{method:`POST`,headers:{"X-Partial":`1`},body:new URLSearchParams(new FormData(t))}),await f(),u())})}</script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 
 // The outbox's collaborators are mocked; what is under test here is the state
 // machine — claim exclusivity, sent/skipped/dead transitions, retry counting.
@@ -36,7 +36,7 @@ interface Row {
  * exact statements outbox.ts issues (recognized by their SET clauses). Leases
  * are compared as ISO strings, same as SQLite's datetime() text ordering.
  */
-function fakeDb(rows: Row[]): D1Database {
+function fakeDb(rows: Row[]): TenantDb {
   const now = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
   const find = (id: number, kind: string) => rows.find((r) => r.order_id === id && r.kind === kind);
   return {
@@ -127,7 +127,7 @@ function fakeDb(rows: Row[]): D1Database {
         },
       };
     },
-  } as unknown as D1Database;
+  } as unknown as TenantDb;
 }
 
 const SETTINGS = {

@@ -16,7 +16,9 @@ npm run provision:local -- --seed
 npm run dev
 ```
 
-That gives you a seeded local store at the printed URL, with Admin at `/admin`.
+That builds the Worker, creates the local pooled database and seeds three sample stores (alpha, beta, gamma, on
+`<store>.localhost`). Each store's admin is at `/app` and the operator console at `/op` on `platform.localhost`. See the
+README's "Scripts" section for what each script does.
 
 ## The one command that matters
 

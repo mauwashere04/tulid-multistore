@@ -1,5 +1,7 @@
 import type { AstroCookies } from 'astro';
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
+import { currentTenant } from '../tenant/context';
+import { storeCookiePath } from '../tenant/storeUrl';
 import { getProductsByPublicIds, type Product } from '../products/db';
 import {
   getActiveExtrasByPublicIds,
@@ -61,9 +63,13 @@ function sanitize(obj: unknown): Cart {
   return out;
 }
 
+/** '/s/<slug>' on the shared platform host (every store there shares one origin), '/' on the store's own hostname. */
+const cookiePath = () => storeCookiePath(currentTenant());
+
 export function writeCart(cookies: AstroCookies, cart: Cart, secure: boolean): void {
+  const path = cookiePath();
   cookies.set(COOKIE, { v: CART_VERSION, items: cart }, {
-    path: '/',
+    path,
     httpOnly: true,
     sameSite: 'lax',
     secure,
@@ -74,7 +80,7 @@ export function writeCart(cookies: AstroCookies, cart: Cart, secure: boolean): v
   // reader learns "3 items" and nothing else). Written and cleared with the cart,
   // so the two share a lifetime and can't drift the way localStorage would.
   cookies.set(COUNT_COOKIE, String(cartCount(cart)), {
-    path: '/',
+    path,
     httpOnly: false,
     sameSite: 'lax',
     secure,
@@ -83,8 +89,9 @@ export function writeCart(cookies: AstroCookies, cart: Cart, secure: boolean): v
 }
 
 export function clearCart(cookies: AstroCookies): void {
-  cookies.delete(COOKIE, { path: '/' });
-  cookies.delete(COUNT_COOKIE, { path: '/' });
+  const path = cookiePath();
+  cookies.delete(COOKIE, { path });
+  cookies.delete(COUNT_COOKIE, { path });
 }
 
 export function cartCount(cart: Cart): number {
@@ -97,7 +104,7 @@ export function cartCount(cart: Cart): number {
  * comes from the DB, never the cookie.
  */
 export async function resolveCart(
-  db: D1Database,
+  db: TenantDb,
   cart: Cart,
 ): Promise<{ lines: CartLine[]; subtotalCents: number }> {
   const requested = Object.entries(cart).flatMap(([key, qty]) => {

@@ -16,7 +16,7 @@
 export const THEME_LIVE_SQL = `
 SELECT id, theme_id, theme_version, name, role, settings_json, sections_json, updated_at
 FROM theme_installs
-WHERE role = 'live'
+WHERE tenant_id = :tenant AND role = 'live'
 ORDER BY updated_at DESC
 LIMIT 1`;
 

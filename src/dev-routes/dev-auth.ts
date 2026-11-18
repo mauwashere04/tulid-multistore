@@ -23,17 +23,17 @@ export const POST: APIRoute = async ({ request, url }) => {
 
   if (action === 'reset') {
     await db.batch([
-      db.prepare('DELETE FROM admin_users'),
-      db.prepare('DELETE FROM auth_tokens'),
-      db.prepare('DELETE FROM admin_audit'),
-      db.prepare("DELETE FROM settings WHERE key IN ('admin_password_hash', 'admin_legacy_reset', 'platform_credential_version')"),
+      db.prepare('DELETE FROM admin_users WHERE tenant_id = :tenant'),
+      db.prepare('DELETE FROM auth_tokens WHERE tenant_id = :tenant'),
+      db.prepare('DELETE FROM admin_audit WHERE tenant_id = :tenant'),
+      db.prepare("DELETE FROM settings WHERE tenant_id = :tenant AND key IN ('admin_password_hash', 'admin_legacy_reset', 'platform_credential_version')"),
     ]);
     return Response.json({ ok: true });
   }
   if (action === 'legacy') {
     await db.batch([
-      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_password_hash', 'pbkdf2$100000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=')"),
-      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_legacy_reset', '1')"),
+      db.prepare("INSERT OR REPLACE INTO settings (tenant_id, key, value) VALUES (:tenant, 'admin_password_hash', 'pbkdf2$100000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=')"),
+      db.prepare("INSERT OR REPLACE INTO settings (tenant_id, key, value) VALUES (:tenant, 'admin_legacy_reset', '1')"),
     ]);
     return Response.json({ ok: true });
   }

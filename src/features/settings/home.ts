@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 
 /**
  * What `/` renders. The catalog list is the default and the fallback — a store
@@ -50,7 +50,7 @@ export function catalogPath(homePage: string | null | undefined, homeHasSections
  * failure here — a 404 homepage would be served, and edge-cached, for everyone.
  */
 export async function resolveHomePath(
-  db: D1Database,
+  db: TenantDb,
   value: string | null | undefined,
 ): Promise<string | null> {
   const target = parseHomeTarget(value);
@@ -58,14 +58,14 @@ export async function resolveHomePath(
 
   if (target.kind === 'page') {
     const row = await db
-      .prepare('SELECT slug FROM pages WHERE id = ? AND published = 1')
+      .prepare('SELECT slug FROM pages WHERE tenant_id = :tenant AND id = ? AND published = 1')
       .bind(target.id)
       .first<{ slug: string }>();
     return row ? `/pages/${row.slug}` : null;
   }
 
   const row = await db
-    .prepare('SELECT slug FROM products WHERE id = ? AND active = 1')
+    .prepare('SELECT slug FROM products WHERE tenant_id = :tenant AND id = ? AND active = 1')
     .bind(target.id)
     .first<{ slug: string }>();
   return row ? `/products/${row.slug}` : null;
@@ -76,7 +76,7 @@ export async function resolveHomePath(
  * cannot be saved pointing at a draft or an inactive product.
  */
 export async function homeTargetIsValid(
-  db: D1Database,
+  db: TenantDb,
   value: string,
 ): Promise<boolean> {
   if (!value) return true; // the default

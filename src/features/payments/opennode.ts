@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import type {
   PaymentProvider,
   CreateCheckoutParams,
@@ -12,6 +12,8 @@ import {
   pendingToPaidOrder,
 } from './lightning/pending';
 import { toMajorUnits } from '../../money';
+import { currentTenant } from '../tenant/context';
+import { hooksUrl } from '../tenant/storeUrl';
 
 /**
  * OpenNode — hosted Lightning checkout (custodial processor). Behaves like Stripe:
@@ -37,7 +39,7 @@ async function hmacSha256Hex(key: string, message: string): Promise<string> {
 }
 
 export function createOpenNodeProvider(
-  db: D1Database,
+  db: TenantDb,
   apiKey: string,
   baseUrl: string = DEFAULT_BASE,
 ): PaymentProvider {
@@ -51,7 +53,6 @@ export function createOpenNodeProvider(
       const shippingCents = params.selectedShipping?.amountCents ?? 0;
       const totalCents =
         params.lineItems.reduce((s, l) => s + l.amountCents * l.quantity, 0) + shippingCents;
-      const origin = new URL(params.successUrl).origin;
       const publicId = params.metadata?.public_id ?? crypto.randomUUID();
 
       const res = await fetch(`${base}/v1/charges`, {
@@ -66,7 +67,7 @@ export function createOpenNodeProvider(
           // ISN'T the store's default rail (the bare /api/webhook route verifies
           // as the DEFAULT provider — would reject an OpenNode callback if e.g.
           // Stripe is default). Matches the Lightning webhook pattern.
-          callback_url: `${origin}/api/webhook/opennode`,
+          callback_url: hooksUrl(currentTenant(), 'opennode'),
           success_url: params.successUrl,
           auto_settle: false,
           ttl: Math.floor(OPENNODE_CHECKOUT_TTL_SECONDS / 60),

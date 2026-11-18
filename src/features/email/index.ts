@@ -1,4 +1,4 @@
-import { tenantDb } from '../tenant/context';
+import { platformDb, tenantDb } from '../tenant/context';
 import { env } from 'cloudflare:workers';
 import { getConfig } from '../../config';
 import { getStoreSettings, type StoreSettings } from '../settings/db';
@@ -6,6 +6,9 @@ import { getSecret } from '../secrets/store';
 import type { EmailProvider } from './provider';
 import { createCloudflareEmail } from './cloudflare';
 import { createResendEmail } from './resend';
+import { createBrevoEmail } from './brevo';
+import { withDailyCap } from './dailyCap';
+import { withOverflowQueue } from './queue';
 
 export type { EmailProvider, EmailMessage } from './provider';
 
@@ -20,9 +23,34 @@ export type { EmailProvider, EmailMessage } from './provider';
  * `locals.settings`, the webhook routes load them to pick a rail) — the settings
  * read is a full-table scan on a path that may already have done it, and on a
  * distant D1 primary each avoided round trip is worth ~100ms+.
+ *
+ * Storepier: a store that has not set up its own provider (no Resend key, no Cloudflare binding) sends through the
+ * PLATFORM's Brevo account when one is configured (the BREVO_API_KEY secret and BREVO_SENDER_EMAIL), so email works
+ * with no domain and no per-store setup. That account is shared and capped per day (dailyCap.ts). By default a send
+ * over the cap is queued in the store's outbox and delivered later by the cron (queue.ts); pass
+ * `{ overflow: 'throw' }` to get the cap error instead, which is what the cron itself does.
  */
+export interface EmailProviderOptions {
+  overflow?: 'queue' | 'throw';
+}
+
+/** The platform's shared Brevo account for this store, or null when it is not configured. */
+function platformBrevo(s: StoreSettings, options: EmailProviderOptions): EmailProvider | null {
+  const vars = env as unknown as { BREVO_API_KEY?: string; BREVO_SENDER_EMAIL?: string };
+  const apiKey = vars.BREVO_API_KEY?.trim();
+  const senderEmail = vars.BREVO_SENDER_EMAIL?.trim();
+  if (!apiKey || !senderEmail) return null;
+  const storeName = s.emailFromName ?? s.storeName ?? getConfig().email.fromName;
+  const capped = withDailyCap(
+    createBrevoEmail(apiKey, { email: senderEmail, name: `${storeName} via Storepier`, replyTo: s.emailFrom }),
+    platformDb(),
+  );
+  return options.overflow === 'throw' ? capped : withOverflowQueue(capped, tenantDb());
+}
+
 export async function getEmailProvider(
   settings?: StoreSettings,
+  options: EmailProviderOptions = {},
 ): Promise<EmailProvider | null> {
   const s = settings ?? (await getStoreSettings(tenantDb()));
   if (!s.emailEnabled) return null;
@@ -33,12 +61,12 @@ export async function getEmailProvider(
 
   if (s.emailProvider === 'resend') {
     const apiKey = await getSecret(tenantDb(), 'resend_api_key');
-    if (!apiKey) return null;
+    if (!apiKey) return platformBrevo(s, options);
     return createResendEmail(apiKey, from);
   }
 
   // 'cloudflare' — the send_email binding (Workers Paid plan).
   const binding = env.EMAIL;
-  if (!binding) return null;
+  if (!binding) return platformBrevo(s, options);
   return createCloudflareEmail(binding, from);
 }

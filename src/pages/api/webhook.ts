@@ -1,3 +1,5 @@
+import { currentTenant } from '../../features/tenant/context';
+import { storeBaseUrl } from '../../features/tenant/storeUrl';
 import { tenantDb } from '../../features/tenant/context';
 import type { APIRoute } from 'astro';
 import { getPaymentProvider, defaultMethod } from '../../features/payments';
@@ -12,7 +14,7 @@ export const prerender = false;
 // Provider-agnostic: the provider verifies + normalizes; the helper persists + emails.
 export const POST: APIRoute = async ({ request }) => {
   const payload = await request.text();
-  const origin = new URL(request.url).origin;
+  const origin = storeBaseUrl(currentTenant());
   const settings = await getStoreSettings(tenantDb());
   const method = defaultMethod(settings);
 

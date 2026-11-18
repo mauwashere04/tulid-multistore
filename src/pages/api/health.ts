@@ -14,7 +14,8 @@ export const GET: APIRoute = async () => {
   const started = Date.now();
   let db: 'ok' | 'down' = 'ok';
   try {
-    await tenantDb().prepare('SELECT 1').first();
+    // A probe must touch a tenant table to pass the tenant guard; settings is always present.
+    await tenantDb().prepare('SELECT 1 FROM settings WHERE tenant_id = :tenant LIMIT 1').first();
   } catch {
     db = 'down';
   }

@@ -1,10 +1,11 @@
-// Sign-in, invite, reset, logout and role checks for the M1 admin scheme, against a running `wrangler dev` of this
-// build with BENCH_ENABLED=1 in dist/server/.dev.vars (links are captured instead of emailed) and seeded tenants.
+// Sign-in, invite, reset, logout and role checks for the admin scheme, against a running `wrangler dev` of this
+// build with BENCH_ENABLED=1 in dist/server/.dev.vars (links are captured instead of emailed) and seeded stores
+// (node tools/seed-tenants.mjs). The admin lives at /app (its API at /app/api); the retired /admin paths are checked
+// only as redirects. Store rows are read from the one pooled database (DB_POOL), scoped by tenant_id.
 //
 //   node tools/auth-check.mjs [--base http://127.0.0.1:8787]
 //
-// It resets the auth tables of the alpha and beta test databases first (users, links, audit; local files only),
-// so it can be re-run. Exit code 0 only if every check passes. Results: .spike/auth-check.json.
+// It resets the auth rows of the alpha and beta stores first (users, links, audit; local files only), so it can be re-run. Exit code 0 only if every check passes. Results: .spike/auth-check.json.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FORM_HEADERS, form, noKeepAlive, req, waitForServer } from './lib/req.mjs';
@@ -15,7 +16,6 @@ noKeepAlive();
 const args = process.argv.slice(2);
 const base = args.includes('--base') ? args[args.indexOf('--base') + 1] : 'http://127.0.0.1:8787';
 const HOST = { alpha: 'alpha.localhost:8787', beta: 'beta.localhost:8787' };
-const BINDING = { alpha: 'DB_ALPHA', beta: 'DB_BETA' };
 
 const checks = [];
 const quiet = args.includes('--quiet'); // print failures and the summary only
@@ -57,27 +57,37 @@ await dev('beta', { action: 'legacy' });
 async function acceptInvite(slug, email, role) {
   const url = JSON.parse((await dev(slug, { action: 'invite', email, role })).body).url;
   const token = new URL(url).searchParams.get('token');
-  const preview = await get(slug, `/admin/verify?token=${encodeURIComponent(token)}`);
-  const res = await post(slug, '/admin/verify', { token });
+  const preview = await get(slug, `/app/verify?token=${encodeURIComponent(token)}`);
+  const res = await post(slug, '/app/verify', { token });
   return { token, preview, res, cookie: sessionCookie(res) };
 }
 
 // ── anonymous visitors and the closed wizard ───────────────────────────────────────────────────────────────────
 for (const slug of ['alpha', 'beta']) {
-  const a = await get(slug, '/admin');
-  check(`${slug}: /admin without a session redirects to sign-in`, a.status === 303 && a.headers.location === '/admin/login', `${a.status} ${a.headers.location}`);
-  const s = await get(slug, '/admin/setup');
-  check(`${slug}: /admin/setup without an invitation is refused (sign-in)`, s.status === 303 && s.headers.location === '/admin/login', `${s.status}`);
-  const sp = await post(slug, '/admin/setup', { store_name: 'x', time_zone: 'UTC' });
-  check(`${slug}: POST /admin/setup without a session is refused`, sp.status === 303 && sp.headers.location === '/admin/login', `${sp.status}`);
-  const api = await get(slug, '/api/admin/users');
+  const a = await get(slug, '/app');
+  check(`${slug}: /app without a session redirects to sign-in`, a.status === 303 && a.headers.location === '/app/login', `${a.status} ${a.headers.location}`);
+  const s = await get(slug, '/app/setup');
+  check(`${slug}: /app/setup without an invitation is refused (sign-in)`, s.status === 303 && s.headers.location === '/app/login', `${s.status}`);
+  const sp = await post(slug, '/app/setup', { store_name: 'x', time_zone: 'UTC' });
+  check(`${slug}: POST /app/setup without a session is refused`, sp.status === 303 && sp.headers.location === '/app/login', `${sp.status}`);
+  const api = await get(slug, '/app/api/users');
   check(`${slug}: admin API without a session is 401`, api.status === 401, `${api.status}`);
 }
 
+// ── the retired /admin prefix is a permanent redirect to /app, keeping subpath and query; a POST is replayed (308) ────
+for (const slug of ['alpha', 'beta']) {
+  for (const [from, to] of [['/admin', '/app'], ['/admin/orders/5?tab=items', '/app/orders/5?tab=items'], ['/admin/login', '/app/login'], ['/api/admin/users', '/app/api/users']]) {
+    const r = await get(slug, from);
+    check(`${slug}: ${from} redirects to ${to}`, r.status === 301 && r.headers.location === to, `${r.status} ${r.headers.location}`);
+  }
+  const rp = await post(slug, '/admin/login', { email: 'x@y.test' });
+  check(`${slug}: POST /admin/login is replayed at /app/login (308)`, rp.status === 308 && rp.headers.location === '/app/login', `${rp.status} ${rp.headers.location}`);
+}
+
 // ── legacy password hash: flagged, never accepted ──────────────────────────────────────────────────────────────
-const legacyPage = await get('beta', '/admin/login');
+const legacyPage = await get('beta', '/app/login');
 check('beta: retired password hash shows the "needs an owner invitation" notice', legacyPage.body.includes('retired'));
-const legacyTry = await post('beta', '/admin/login', { password: 'anything-at-all' });
+const legacyTry = await post('beta', '/app/login', { password: 'anything-at-all' });
 check('beta: a password POST signs nobody in (no session cookie)', !sessionCookie(legacyTry) && legacyTry.status !== 303, `${legacyTry.status}`);
 
 // ── invite -> session (alpha and beta) ─────────────────────────────────────────────────────────────────────────
@@ -87,111 +97,111 @@ for (const slug of ['alpha', 'beta']) {
   const r = await acceptInvite(slug, email, 'owner');
   owner[slug] = { email, ...r };
   check(`${slug}: invite link opens a confirm page and GET does not spend it`, r.preview.status === 200 && r.preview.body.includes('Accept invitation'));
-  check(`${slug}: accepting the invite signs the owner in (303 to /admin)`, r.res.status === 303 && !!r.cookie, `${r.res.status} ${r.res.headers.location}`);
+  check(`${slug}: accepting the invite signs the owner in (303 to /app)`, r.res.status === 303 && !!r.cookie, `${r.res.status} ${r.res.headers.location}`);
   const raw = r.res.setCookie.find((c) => c.startsWith('admin_session=')) ?? '';
-  check(`${slug}: session cookie is host-only, HttpOnly, SameSite=Lax`, raw && !/domain=/i.test(raw) && /httponly/i.test(raw) && /samesite=lax/i.test(raw), raw.replace(/=[^;]+/, '=…').slice(0, 90));
-  const replay = await post(slug, '/admin/verify', { token: r.token });
+  check(`${slug}: session cookie is host-only, HttpOnly, SameSite=Lax, and scoped to Path=/app`, raw && !/domain=/i.test(raw) && /httponly/i.test(raw) && /samesite=lax/i.test(raw) && /path=\/app(;|$)/i.test(raw), raw.replace(/=[^;]+/, '=…').slice(0, 110));
+  const replay = await post(slug, '/app/verify', { token: r.token });
   check(`${slug}: the same invite link cannot be used twice`, !sessionCookie(replay) && replay.body.includes('already used'), `${replay.status}`);
-  const home = await get(slug, '/admin', r.cookie);
-  check(`${slug}: owner reaches /admin`, home.status === 200, `${home.status}`);
+  const home = await get(slug, '/app', r.cookie);
+  check(`${slug}: owner reaches /app`, home.status === 200, `${home.status}`);
 }
-const legacyLeft = d1Row(BINDING.beta, "SELECT COUNT(*) AS n FROM settings WHERE key IN ('admin_password_hash', 'admin_legacy_reset')");
+const legacyLeft = d1Row('beta', "SELECT COUNT(*) AS n FROM settings WHERE tenant_id = :tenant AND key IN ('admin_password_hash', 'admin_legacy_reset')");
 check('beta: the first owner removes the retired password hash and the reset flag', legacyLeft?.n === 0, `rows left ${legacyLeft?.n}`);
 
 // ── a session from one host is rejected on the other ───────────────────────────────────────────────────────────
 for (const [from, to] of [['alpha', 'beta'], ['beta', 'alpha']]) {
-  const page = await get(to, '/admin', owner[from].cookie);
-  check(`${from} session sent to ${to}: page redirects to sign-in`, page.status === 303 && page.headers.location === '/admin/login', `${page.status}`);
-  const api = await get(to, '/api/admin/users', owner[from].cookie);
+  const page = await get(to, '/app', owner[from].cookie);
+  check(`${from} session sent to ${to}: page redirects to sign-in`, page.status === 303 && page.headers.location === '/app/login', `${page.status}`);
+  const api = await get(to, '/app/api/users', owner[from].cookie);
   check(`${from} session sent to ${to}: admin API is 401`, api.status === 401, `${api.status}`);
 }
 
 // ── owner pages ────────────────────────────────────────────────────────────────────────────────────────────────
-for (const path of ['/admin/users', '/admin/products', '/admin/stock', '/admin/orders', '/admin/settings']) {
+for (const path of ['/app/users', '/app/products', '/app/stock', '/app/orders', '/app/settings']) {
   const r = await get('alpha', path, owner.alpha.cookie);
   check(`alpha owner: ${path} is 200`, r.status === 200, `${r.status}`);
 }
 
 // ── sign in again by emailed link (the reset path) ─────────────────────────────────────────────────────────────
-const unknown = await post('alpha', '/admin/login', { email: 'nobody@alpha.test' });
+const unknown = await post('alpha', '/app/login', { email: 'nobody@alpha.test' });
 check('alpha: sign-in form answers the same for an unknown address', unknown.status === 200 && unknown.body.includes('on its way'));
 check('alpha: ... and no link exists for it', (await links('alpha', 'nobody@alpha.test', 'login')).length === 0);
-const ask = await post('alpha', '/admin/login', { email: owner.alpha.email.toUpperCase() });
+const ask = await post('alpha', '/app/login', { email: owner.alpha.email.toUpperCase() });
 check('alpha: sign-in form accepts the owner address (any case)', ask.status === 200 && ask.body.includes('on its way'));
 const login = await links('alpha', owner.alpha.email, 'login');
 check('alpha: exactly one sign-in link was issued (captured, no email provider called)', login.length === 1, `${login.length}`);
-await post('alpha', '/admin/login', { email: owner.alpha.email });
+await post('alpha', '/app/login', { email: owner.alpha.email });
 check('alpha: a second request within a minute issues no second link', (await links('alpha', owner.alpha.email, 'login')).length === 1);
 const loginToken = new URL(login[0].url).searchParams.get('token');
-check('alpha: the sign-in link points at the store\'s own origin', login[0].url.startsWith('http://alpha.localhost:8787/admin/verify'));
-const wrongStore = await get('beta', `/admin/verify?token=${encodeURIComponent(loginToken)}`);
+check('alpha: the sign-in link points at the store\'s own origin', login[0].url.startsWith('http://alpha.localhost:8787/app/verify'));
+const wrongStore = await get('beta', `/app/verify?token=${encodeURIComponent(loginToken)}`);
 check('beta: alpha\'s sign-in link is rejected', wrongStore.body.includes('invalid, expired'));
-const wrongStorePost = await post('beta', '/admin/verify', { token: loginToken });
+const wrongStorePost = await post('beta', '/app/verify', { token: loginToken });
 check('beta: alpha\'s sign-in link cannot be spent', !sessionCookie(wrongStorePost));
-const spent = await post('alpha', '/admin/verify', { token: loginToken });
+const spent = await post('alpha', '/app/verify', { token: loginToken });
 const cookie2 = sessionCookie(spent);
 check('alpha: the emailed link signs the owner in', spent.status === 303 && !!cookie2, `${spent.status}`);
-check('alpha: the sign-in link is single use', !sessionCookie(await post('alpha', '/admin/verify', { token: loginToken })));
+check('alpha: the sign-in link is single use', !sessionCookie(await post('alpha', '/app/verify', { token: loginToken })));
 
 // ── logout ─────────────────────────────────────────────────────────────────────────────────────────────────────
-const out = await get('alpha', '/admin/logout', cookie2);
-check('alpha: logout clears the cookie and returns to sign-in', out.status === 303 && out.headers.location === '/admin/login' && cleared(out), `${out.status}`);
-check('alpha: without the cookie /admin is closed again', (await get('alpha', '/admin')).status === 303);
+const out = await get('alpha', '/app/logout', cookie2);
+check('alpha: logout clears the cookie and returns to sign-in', out.status === 303 && out.headers.location === '/app/login' && cleared(out), `${out.status}`);
+check('alpha: without the cookie /app is closed again', (await get('alpha', '/app')).status === 303);
 
 // ── staff: invited by the owner, limited by role ───────────────────────────────────────────────────────────────
 const staffEmail = 'staff@alpha.test';
-const inv = await post('alpha', '/api/admin/users', { _action: 'invite', email: staffEmail, role: 'staff' }, owner.alpha.cookie);
+const inv = await post('alpha', '/app/api/users', { _action: 'invite', email: staffEmail, role: 'staff' }, owner.alpha.cookie);
 check('alpha owner: can invite a staff member', inv.status === 303 && /notice=/.test(inv.headers.location ?? ''), `${inv.headers.location}`);
-const ownerInv = await post('alpha', '/api/admin/users', { _action: 'invite', email: 'x@alpha.test', role: 'owner' }, owner.alpha.cookie);
+const ownerInv = await post('alpha', '/app/api/users', { _action: 'invite', email: 'x@alpha.test', role: 'owner' }, owner.alpha.cookie);
 check('alpha owner: cannot invite another owner (platform only)', /error=/.test(ownerInv.headers.location ?? ''), `${ownerInv.headers.location}`);
 const staffLink = (await links('alpha', staffEmail, 'invite'))[0];
 check('alpha: the staff invitation was captured', !!staffLink);
 const staffToken = new URL(staffLink.url).searchParams.get('token');
-const staffRes = await post('alpha', '/admin/verify', { token: staffToken });
+const staffRes = await post('alpha', '/app/verify', { token: staffToken });
 const staff = sessionCookie(staffRes);
 check('alpha: staff accepts the invitation', staffRes.status === 303 && !!staff, `${staffRes.status}`);
 
-for (const path of ['/admin', '/admin/orders', '/admin/stock']) {
+for (const path of ['/app', '/app/orders', '/app/stock']) {
   const r = await get('alpha', path, staff);
   check(`alpha staff: ${path} is allowed`, r.status === 200, `${r.status}`);
 }
-for (const path of ['/admin/products', '/admin/products/new', '/admin/settings', '/admin/shipping', '/admin/users', '/admin/setup', '/admin/categories', '/admin/media', '/admin/pages', '/admin/navigation']) {
+for (const path of ['/app/products', '/app/products/new', '/app/settings', '/app/shipping', '/app/users', '/app/setup', '/app/categories', '/app/media', '/app/pages', '/app/navigation']) {
   const r = await get('alpha', path, staff);
   check(`alpha staff: ${path} is forbidden (403)`, r.status === 403, `${r.status}`);
 }
-const productId = d1Row(BINDING.alpha, "SELECT public_id FROM products WHERE slug = 'alpha-anvil'")?.public_id;
-const stockSet = await post('alpha', '/api/admin/stock', { product_id: productId, stock: '33' }, staff);
+const productId = d1Row('alpha', "SELECT public_id FROM products WHERE tenant_id = :tenant AND slug = 'alpha-anvil'")?.public_id;
+const stockSet = await post('alpha', '/app/api/stock', { product_id: productId, stock: '33' }, staff);
 check('alpha staff: can set stock', stockSet.status === 303 && /saved=1/.test(stockSet.headers.location ?? ''), `${stockSet.headers.location}`);
-check('alpha staff: the stock change landed', d1Row(BINDING.alpha, "SELECT stock FROM products WHERE slug = 'alpha-anvil'")?.stock === 33);
+check('alpha staff: the stock change landed', d1Row('alpha', "SELECT stock FROM products WHERE tenant_id = :tenant AND slug = 'alpha-anvil'")?.stock === 33);
 for (const [label, path, fields] of [
-  ['create a product', '/api/admin/products', { name: 'x', price: '1', stock: '1' }],
-  ['issue a refund', '/api/admin/orders/ord_aaaaaaaaaaaaaaaaaaaa', { _action: 'refund' }],
-  ['open the refund queue', '/api/admin/refunds', { _action: 'dismiss_refund_event', event_id: 'x' }],
-  ['manage users', '/api/admin/users', { _action: 'invite', email: 'y@alpha.test', role: 'staff' }],
-  ['edit settings via the email API', '/api/admin/email/test', {}],
+  ['create a product', '/app/api/products', { name: 'x', price: '1', stock: '1' }],
+  ['issue a refund', '/app/api/orders/ord_aaaaaaaaaaaaaaaaaaaa', { _action: 'refund' }],
+  ['open the refund queue', '/app/api/refunds', { _action: 'dismiss_refund_event', event_id: 'x' }],
+  ['manage users', '/app/api/users', { _action: 'invite', email: 'y@alpha.test', role: 'staff' }],
+  ['edit settings via the email API', '/app/api/email/test', {}],
 ]) {
   const r = await post('alpha', path, fields, staff);
   check(`alpha staff: cannot ${label} (403)`, r.status === 403, `${r.status}`);
 }
 
 // ── sign out everywhere, and re-invite, end old sessions ───────────────────────────────────────────────────────
-const staffId = d1Row(BINDING.alpha, `SELECT id FROM admin_users WHERE email = '${staffEmail}'`)?.id;
-const revoke = await post('alpha', '/api/admin/users', { _action: 'revoke_sessions', user_id: String(staffId) }, owner.alpha.cookie);
+const staffId = d1Row('alpha', `SELECT id FROM admin_users WHERE tenant_id = :tenant AND email = '${staffEmail}'`)?.id;
+const revoke = await post('alpha', '/app/api/users', { _action: 'revoke_sessions', user_id: String(staffId) }, owner.alpha.cookie);
 check('alpha owner: can sign a staff member out everywhere', revoke.status === 303 && /notice=/.test(revoke.headers.location ?? ''));
-check('alpha: the staff cookie stops working immediately', (await get('alpha', '/admin/orders', staff)).status === 303);
+check('alpha: the staff cookie stops working immediately', (await get('alpha', '/app/orders', staff)).status === 303);
 const reinvite = await acceptInvite('alpha', owner.alpha.email, 'owner');
 check('alpha: re-inviting the owner works', !!reinvite.cookie);
-check('alpha: ... and the owner\'s earlier session is dead', (await get('alpha', '/admin', owner.alpha.cookie)).status === 303);
-const disable = await post('alpha', '/api/admin/users', { _action: 'disable', user_id: String(staffId) }, reinvite.cookie);
+check('alpha: ... and the owner\'s earlier session is dead', (await get('alpha', '/app', owner.alpha.cookie)).status === 303);
+const disable = await post('alpha', '/app/api/users', { _action: 'disable', user_id: String(staffId) }, reinvite.cookie);
 check('alpha owner: can disable staff', disable.status === 303);
-const ownerId = d1Row(BINDING.alpha, `SELECT id FROM admin_users WHERE email = '${owner.alpha.email}'`)?.id;
-const self = await post('alpha', '/api/admin/users', { _action: 'disable', user_id: String(ownerId) }, reinvite.cookie);
+const ownerId = d1Row('alpha', `SELECT id FROM admin_users WHERE tenant_id = :tenant AND email = '${owner.alpha.email}'`)?.id;
+const self = await post('alpha', '/app/api/users', { _action: 'disable', user_id: String(ownerId) }, reinvite.cookie);
 check('alpha owner: cannot disable themself', /error=/.test(self.headers.location ?? ''));
 
 // ── audit trail ────────────────────────────────────────────────────────────────────────────────────────────────
 const actions = d1Row(
-  BINDING.alpha,
-  "SELECT group_concat(DISTINCT action) AS a FROM admin_audit",
+  'alpha',
+  "SELECT group_concat(DISTINCT action) AS a FROM admin_audit WHERE tenant_id = :tenant",
 )?.a ?? '';
 for (const a of ['invite_accepted', 'login', 'logout', 'invite_issued', 'stock_changed', 'sessions_revoked', 'user_disabled']) {
   check(`alpha audit trail has "${a}"`, actions.split(',').includes(a), actions);

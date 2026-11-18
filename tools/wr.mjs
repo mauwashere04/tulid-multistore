@@ -1,6 +1,6 @@
 // Run the repo's local wrangler non-interactively (CI=1 skips the "continue? Y/n" prompts that hang a
 // non-TTY shell). Same binary as `npx wrangler`; no shell, so arguments are passed through untouched.
-// Usage: node tools/wr.mjs d1 migrations apply DB --local
+// Usage: node tools/wr.mjs d1 migrations apply DB_POOL --local
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

@@ -68,8 +68,11 @@ export function toCatalogProduct(
   p: Product,
   categoryNames: string[],
   origin: string,
-  options?: { variants?: ProductVariant[]; extras?: ProductExtra[]; imageBaseUrl?: string },
+  options?: { variants?: ProductVariant[]; extras?: ProductExtra[]; imageBaseUrl?: string; basePath?: string },
 ): CatalogProduct {
+  // '/s/<slug>' for a store on the shared platform host (see tenant/storeUrl.ts), '' on its own hostname.
+  const base = options?.basePath ?? '';
+  const image = productImageUrl(p.image_key, options?.imageBaseUrl ?? '');
   const variants = options?.variants;
   const extras = options?.extras;
   const hasVariants = !!variants && variants.length > 0;
@@ -84,8 +87,8 @@ export function toCatalogProduct(
     in_stock: hasVariants ? variants!.some((v) => v.stock > 0) : p.stock > 0,
     variant_label: p.variant_label,
     categories: categoryNames,
-    image: new URL(productImageUrl(p.image_key, options?.imageBaseUrl ?? ''), origin).href,
-    url: new URL(`/products/${p.slug}`, origin).href,
+    image: new URL(image.startsWith('/') ? base + image : image, origin).href,
+    url: new URL(`${base}/products/${p.slug}`, origin).href,
   };
 
   if (variants) {

@@ -1,5 +1,5 @@
-import type { D1Database } from '@cloudflare/workers-types';
 import { tenantDb } from '../tenant/context';
+import type { TenantDb } from '../tenant/tenantDb';
 import type { Role } from './roles';
 
 /**
@@ -46,12 +46,14 @@ export async function audit(
   target?: string | null,
   detail?: unknown,
   request?: Request,
-  db: D1Database = tenantDb(),
+  db: TenantDb = tenantDb(),
 ): Promise<void> {
   try {
     const text = detail === undefined ? null : (typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 1000);
     await db
-      .prepare('INSERT INTO admin_audit (actor_id, actor_email, actor_role, action, target, detail, ip) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)')
+      .prepare(
+        'INSERT INTO admin_audit (tenant_id, actor_id, actor_email, actor_role, action, target, detail, ip) VALUES (:tenant, ?1, ?2, ?3, ?4, ?5, ?6, ?7)',
+      )
       .bind(
         actor?.id ?? null,
         actor?.email ?? null,

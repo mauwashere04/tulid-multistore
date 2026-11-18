@@ -1,5 +1,5 @@
-import type { D1Database } from '@cloudflare/workers-types';
 import { currentTenant, tenantDb } from '../tenant/context';
+import type { TenantDb } from '../tenant/tenantDb';
 import { deriveSecret } from './derive';
 import { b64urlDecode, b64urlEncode, constantTimeEqual, hmacHex, randomNonce } from './hmac';
 import { isRole, type Role } from './roles';
@@ -79,7 +79,7 @@ export async function issueLink(opts: {
   ttlSeconds?: number;
   issuedBy?: string | null;
   slug?: string;
-  db?: D1Database;
+  db?: TenantDb;
 }): Promise<IssuedLink> {
   const db = opts.db ?? tenantDb();
   const slug = opts.slug ?? currentTenant().slug;
@@ -90,9 +90,11 @@ export async function issueLink(opts: {
   const token = await signLink(payload);
   // Housekeeping rides in the same batch (one D1 round trip): drop links that expired more than a day ago.
   await db.batch([
-    db.prepare("DELETE FROM auth_tokens WHERE expires_at < datetime('now', '-1 day')"),
+    db.prepare("DELETE FROM auth_tokens WHERE tenant_id = :tenant AND expires_at < datetime('now', '-1 day')"),
     db
-      .prepare('INSERT INTO auth_tokens (nonce, kind, email, role, issued_by, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
+      .prepare(
+        'INSERT INTO auth_tokens (tenant_id, nonce, kind, email, role, issued_by, expires_at) VALUES (:tenant, ?1, ?2, ?3, ?4, ?5, ?6)',
+      )
       .bind(payload.n, payload.k, email, opts.role ?? null, opts.issuedBy ?? null, sqlTime(x)),
   ]);
   return { token, nonce: payload.n, expiresAt: sqlTime(x) };
@@ -105,7 +107,7 @@ export async function consumeLink(token: string | null | undefined, kind?: LinkK
   const res = await tenantDb()
     .prepare(
       `UPDATE auth_tokens SET used_at = datetime('now')
-        WHERE nonce = ?1 AND kind = ?2 AND email = ?3
+        WHERE tenant_id = :tenant AND nonce = ?1 AND kind = ?2 AND email = ?3
           AND used_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')`,
     )
     .bind(payload.n, payload.k, payload.e)
@@ -114,9 +116,11 @@ export async function consumeLink(token: string | null | undefined, kind?: LinkK
 }
 
 /** Revoke an outstanding link by nonce. True if it was still pending. */
-export async function revokeLink(nonce: string, db: D1Database = tenantDb()): Promise<boolean> {
+export async function revokeLink(nonce: string, db: TenantDb = tenantDb()): Promise<boolean> {
   const res = await db
-    .prepare("UPDATE auth_tokens SET revoked_at = datetime('now') WHERE nonce = ?1 AND used_at IS NULL AND revoked_at IS NULL")
+    .prepare(
+      "UPDATE auth_tokens SET revoked_at = datetime('now') WHERE tenant_id = :tenant AND nonce = ?1 AND used_at IS NULL AND revoked_at IS NULL",
+    )
     .bind(nonce)
     .run();
   return res.meta.changes === 1;
@@ -132,11 +136,11 @@ export interface PendingInvite {
 }
 
 /** Invites that are neither used, revoked nor expired. */
-export async function listPendingInvites(db: D1Database = tenantDb()): Promise<PendingInvite[]> {
+export async function listPendingInvites(db: TenantDb = tenantDb()): Promise<PendingInvite[]> {
   const { results } = await db
     .prepare(
       `SELECT nonce, email, role, issued_by, expires_at, created_at FROM auth_tokens
-        WHERE kind = 'invite' AND used_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')
+        WHERE tenant_id = :tenant AND kind = 'invite' AND used_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')
         ORDER BY created_at DESC LIMIT 100`,
     )
     .all<PendingInvite>();
@@ -147,7 +151,7 @@ export async function listPendingInvites(db: D1Database = tenantDb()): Promise<P
 export async function recentLoginLink(email: string, seconds = 60): Promise<boolean> {
   const row = await tenantDb()
     .prepare(
-      `SELECT 1 AS hit FROM auth_tokens WHERE kind = 'login' AND email = ?1
+      `SELECT 1 AS hit FROM auth_tokens WHERE tenant_id = :tenant AND kind = 'login' AND email = ?1
         AND created_at > datetime('now', ?2) LIMIT 1`,
     )
     .bind(normalizeEmail(email), `-${seconds} seconds`)

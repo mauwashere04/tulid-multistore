@@ -48,37 +48,55 @@ export function signJumpToken({ slug, email = 'operator@tulid.test', ttlSeconds 
   return `${body}.${sign(derive(secret, 'jump', slug), body)}`;
 }
 
+/** The local sample stores (tools/sample-tenants.json). The Worker never reads this file: it resolves stores from the registry. */
 export function tenants() {
-  return JSON.parse(readFileSync(join(root, 'src', 'features', 'tenant', 'tenants.json'), 'utf8')).tenants;
+  return JSON.parse(readFileSync(join(root, 'tools', 'sample-tenants.json'), 'utf8')).tenants;
 }
 
-/** Run a wrangler d1 command against a local tenant DB through tools/wr.mjs. Returns stdout. */
-export function d1(binding, sql, { json = false } = {}) {
-  const args = [join(root, 'tools', 'wr.mjs'), 'd1', 'execute', binding, '--local', ...(json ? ['--json'] : []), '--command', sql];
+/** The one local database every store lives in. */
+export const POOL = 'DB_POOL';
+
+/** Run a wrangler d1 command against the LOCAL pooled database (DB_POOL) through tools/wr.mjs. Returns stdout. */
+export function d1(sql, { json = false } = {}) {
+  const args = [join(root, 'tools', 'wr.mjs'), 'd1', 'execute', POOL, '--local', ...(json ? ['--json'] : []), '--command', sql];
   const res = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8', timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'] });
-  if (res.status !== 0) throw new Error(`d1 ${binding} failed: ${(res.stdout ?? '').slice(-600)} ${(res.stderr ?? '').slice(-600)}`);
+  if (res.status !== 0) throw new Error(`d1 ${POOL} failed: ${(res.stdout ?? '').slice(-600)} ${(res.stderr ?? '').slice(-600)}`);
   return res.stdout ?? '';
 }
 
-/** First row of a SELECT as an object, or null. */
-export function d1Row(binding, sql) {
-  const out = d1(binding, sql, { json: true });
+/** First row of a SELECT against the pool as an object, or null. For registry (platform) tables and cross-store counts. */
+export function poolRow(sql) {
+  const out = d1(sql, { json: true });
   return JSON.parse(out.slice(out.indexOf('[')))[0]?.results?.[0] ?? null;
 }
 
+const TENANT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
 /**
- * Issue an invite for a local tenant: sign it, record it in the tenant's auth_tokens, return the link.
- * Only emails and roles matching the strict patterns below reach the SQL string.
+ * First row of a SELECT scoped to one store, or null. `sql` names the store with the same `:tenant` token the Worker's
+ * tenantDb uses (`WHERE tenant_id = :tenant AND ...`); it is replaced with the validated, quoted tenant id here.
+ */
+export function d1Row(tenantId, sql) {
+  if (!TENANT_ID.test(tenantId)) throw new Error(`Bad tenant id ${JSON.stringify(tenantId)}`);
+  if (!sql.includes(':tenant')) throw new Error('A tenant query must contain :tenant (WHERE tenant_id = :tenant).');
+  return poolRow(sql.replaceAll(':tenant', `'${tenantId}'`));
+}
+
+/**
+ * Issue an invite for a local store: sign it, record it in that store's auth_tokens (tenant_id = the store), and return
+ * the link. The link is /app/verify on the store's canonical origin: its own hostname, or the platform host for a store
+ * that has no hostname (the token names the store, so the shared /app can find it). Only emails and roles matching the
+ * strict patterns below reach the SQL string.
  */
 export function issueInvite({ slug, email, role = 'owner', ttlSeconds = 7 * 24 * 3600 }) {
-  const tenant = tenants().find((t) => t.slug === slug);
-  if (!tenant) throw new Error(`No tenant "${slug}" in tenants.json`);
+  if (!TENANT_ID.test(slug)) throw new Error('Bad store id');
+  const tenant = poolRow(`SELECT id, canonical_origin FROM tenants WHERE id = '${slug}'`);
+  if (!tenant) throw new Error(`No store "${slug}" in the local registry (run: npm run db:seed, or scripts/add-store.mjs)`);
   if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email)) throw new Error('Bad email');
   if (!['owner', 'staff', 'platform'].includes(role)) throw new Error('Bad role');
   const { token, payload, expiresAt } = signLink({ kind: 'invite', slug, email, role, ttlSeconds });
   d1(
-    tenant.dbBinding,
-    `INSERT INTO auth_tokens (nonce, kind, email, role, issued_by, expires_at) VALUES ('${payload.n}', 'invite', '${payload.e}', '${role}', 'tools/issue-invite', '${expiresAt}')`,
+    `INSERT INTO auth_tokens (tenant_id, nonce, kind, email, role, issued_by, expires_at) VALUES ('${slug}', '${payload.n}', 'invite', '${payload.e}', '${role}', 'tools/issue-invite', '${expiresAt}')`,
   );
-  return { url: `${tenant.canonicalOrigin}/admin/verify?token=${encodeURIComponent(token)}`, token, tenant };
+  return { url: `${tenant.canonical_origin}/app/verify?token=${encodeURIComponent(token)}`, token, tenant };
 }

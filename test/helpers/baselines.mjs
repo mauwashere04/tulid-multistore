@@ -6,17 +6,61 @@
  * verify chain — a customized storefront is expected to fail it. See
  * npm run test:storefront-contract for the checks that survive a redesign.
  *
- * Usage: node test/helpers/baselines.mjs <port> [--update]
+ * Usage: node test/helpers/baselines.mjs <port> <store-host> [--update]
+ *
+ * Storepier: every request goes to 127.0.0.1:<port> with the Host header of ONE store (<store-host>, e.g.
+ * demo.localhost), which is how the Worker picks the store. node:http is used instead of fetch because fetch will not
+ * let a script choose the Host header.
  */
+import http from 'node:http';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { normalizeHeaders, normalizeHtml } from './normalize-html.mjs';
 
 const BASELINE_DIR = 'test/baselines/storefront';
 
-/** Node's fetch waits forever by default. A wedged Worker should fail this
- *  script in seconds, not hang whatever is running it. */
+/** A wedged Worker should fail this script in seconds, not hang whatever is running it. */
 const REQUEST_TIMEOUT_MS = 30_000;
+
+/**
+ * One request to the Worker as the store `host`. Resolves with { status, headers (a Headers), setCookie (array), text }.
+ * Redirects are never followed: a redirect is a baseline in its own right.
+ */
+function request(port, host, path, { method = 'GET', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const payload = body === undefined ? undefined : String(body);
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port,
+        path,
+        method,
+        headers: {
+          ...headers,
+          host: host + ':' + port,
+          ...(payload === undefined ? {} : { 'content-length': Buffer.byteLength(payload), 'content-type': 'application/x-www-form-urlencoded' }),
+        },
+        timeout: REQUEST_TIMEOUT_MS,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const out = new Headers();
+          for (const [name, value] of Object.entries(res.headers)) {
+            if (name === 'set-cookie') continue;
+            out.set(name, Array.isArray(value) ? value.join(', ') : String(value));
+          }
+          resolve({ status: res.statusCode, headers: out, setCookie: res.headers['set-cookie'] ?? [], text: Buffer.concat(chunks).toString('utf8') });
+        });
+      },
+    );
+    req.on('timeout', () => req.destroy(new Error(method + ' ' + path + ' timed out after ' + REQUEST_TIMEOUT_MS + ' ms')));
+    req.on('error', reject);
+    if (payload !== undefined) req.write(payload);
+    req.end();
+  });
+}
 
 /**
  * Every surface that renders a product card, plus the Layout.astro consumers an
@@ -33,9 +77,11 @@ const REQUEST_TIMEOUT_MS = 30_000;
  *   /account, /account/login          baseline their 303. Accounts require a
  *                                     configured email provider in the encrypted
  *                                     vault, which the fixture cannot mint.
- *   /admin/login                      baselines its 303 to /admin/setup, which
- *                                     is where it goes until a credential hash
- *                                     exists.
+ *   /app/login                        baselines the sign-in page (admins sign in
+ *                                     with an emailed link; there is no password).
+ *   /admin/login                      baselines its permanent redirect to
+ *                                     /app/login: the retired prefix survives
+ *                                     only as a redirect.
  *
  * Those four still render the shared shell in production, so they stay on the
  * manual visual-review list. The redirect itself is worth pinning: a changed
@@ -75,7 +121,9 @@ export const ROUTES = [
   { name: 'payment-setup', path: '/payment-setup' },
   { name: 'account', path: '/account' },
   { name: 'account-login', path: '/account/login' },
-  { name: 'admin-login', path: '/admin/login' },
+  // The admin lives at /app. The retired /admin/login is pinned as a redirect only.
+  { name: 'admin-login', path: '/app/login' },
+  { name: 'admin-login-retired-path', path: '/admin/login' },
 ];
 
 /**
@@ -85,11 +133,9 @@ export const ROUTES = [
  * (the cookie is application-owned; forging it would test a shape rather than
  * the contract) and reuse its cookie for those routes.
  */
-async function cartCookie(origin) {
-  const catalog = await fetch(new URL('/api/products?limit=50', origin), {
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  const { products } = await catalog.json();
+async function cartCookie(port, host) {
+  const catalog = await request(port, host, '/api/products?limit=50');
+  const { products } = JSON.parse(catalog.text);
   // A product WITH variants requires one to be chosen, and `add` redirects back
   // to the product page instead of setting a cookie. Pick a plain, in-stock line.
   const productId = products?.find((p) => p.variant_label === null && p.in_stock)?.id;
@@ -97,20 +143,15 @@ async function cartCookie(origin) {
     throw new Error('baseline fixture has no variant-free, in-stock product to add to the cart');
   }
 
-  const response = await fetch(new URL('/api/cart', origin), {
+  const response = await request(port, host, '/api/cart', {
     method: 'POST',
-    redirect: 'manual',
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     // The middleware rejects cross-site form posts by comparing Origin with the
     // request origin (astro.config disables Astro's own checkOrigin in favour of
     // it). Without this header the add is a 403, not a redirect.
-    headers: { origin },
+    headers: { origin: 'http://' + host + ':' + port },
     body: new URLSearchParams({ _action: 'add', product_id: productId, qty: '1' }),
   });
-  const cookies = response.headers
-    .getSetCookie()
-    .map((cookie) => cookie.split(';')[0])
-    .join('; ');
+  const cookies = response.setCookie.map((cookie) => cookie.split(';')[0]).join('; ');
   if (!cookies.includes('cart')) {
     throw new Error(
       `add-to-cart did not establish a cart cookie (status ${response.status})`,
@@ -119,13 +160,9 @@ async function cartCookie(origin) {
   return cookies;
 }
 
-async function capture(origin, route, cookie) {
-  const response = await fetch(new URL(route.path, origin), {
-    redirect: 'manual',
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    headers: route.withCart && cookie ? { cookie } : {},
-  });
-  const body = await response.text();
+async function capture(port, host, route, cookie) {
+  const response = await request(port, host, route.path, { headers: route.withCart && cookie ? { cookie } : {} });
+  const body = response.text;
   return [
     `# ${route.path}`,
     `status: ${response.status}`,
@@ -152,17 +189,20 @@ function firstDifference(expected, actual) {
   return '  (files differ only in trailing content)';
 }
 
-const [, , portArg, ...flags] = process.argv;
-const origin = `http://127.0.0.1:${portArg}`;
+const [, , portArg, hostArg, ...flags] = process.argv;
+if (!portArg || !hostArg) {
+  console.error('usage: node test/helpers/baselines.mjs <port> <store-host> [--update]');
+  process.exit(2);
+}
 const update = flags.includes('--update');
 
 await mkdir(BASELINE_DIR, { recursive: true });
 
-const cookie = await cartCookie(origin);
+const cookie = await cartCookie(portArg, hostArg);
 
 const failures = [];
 for (const route of ROUTES) {
-  const current = await capture(origin, route, cookie);
+  const current = await capture(portArg, hostArg, route, cookie);
   const file = join(BASELINE_DIR, `${route.name}.txt`);
 
   if (update) {

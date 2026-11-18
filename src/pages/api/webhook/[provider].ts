@@ -1,3 +1,5 @@
+import { currentTenant } from '../../../features/tenant/context';
+import { storeBaseUrl } from '../../../features/tenant/storeUrl';
 import { tenantDb } from '../../../features/tenant/context';
 import type { APIRoute } from 'astro';
 import {
@@ -24,7 +26,7 @@ export const POST: APIRoute = async ({ request, params }) => {
   }
 
   const payload = await request.text();
-  const origin = new URL(request.url).origin;
+  const origin = storeBaseUrl(currentTenant());
 
   let result;
   try {

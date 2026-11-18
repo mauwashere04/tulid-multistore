@@ -17,6 +17,7 @@
 // settlement path uses (orders/db.ts).
 
 import type { Order } from '../orders/db';
+import type { TenantDb } from '../tenant/tenantDb';
 import { generatePublicId, isPublicIdConflict } from '../ids/publicId.ts';
 
 /** Ledger kinds. See migration 0025 for what each one means. */
@@ -28,8 +29,8 @@ import { generatePublicId, isPublicIdConflict } from '../ids/publicId.ts';
  * (ON CONFLICT DO NOTHING) and never reach this retry.
  */
 async function batchWithRefundId<T>(
-  db: D1Database,
-  build: (publicId: string) => ReturnType<D1Database['prepare']>[],
+  db: TenantDb,
+  build: (publicId: string) => ReturnType<TenantDb['prepare']>[],
 ): Promise<D1Result<T>[]> {
   let lastErr: unknown;
   for (let i = 0; i < 3; i++) {
@@ -100,21 +101,21 @@ export function refundableCents(order: Order): number {
 }
 
 async function findByIdempotencyKey(
-  db: D1Database,
+  db: TenantDb,
   key: string,
 ): Promise<Refund | null> {
   return db
-    .prepare('SELECT * FROM refunds WHERE idempotency_key = ?')
+    .prepare('SELECT * FROM refunds WHERE tenant_id = :tenant AND idempotency_key = ?')
     .bind(key)
     .first<Refund>();
 }
 
 async function orderTotals(
-  db: D1Database,
+  db: TenantDb,
   orderId: number,
 ): Promise<{ refunded_cents: number; amount_total_cents: number } | null> {
   return db
-    .prepare('SELECT refunded_cents, amount_total_cents FROM orders WHERE id = ?')
+    .prepare('SELECT refunded_cents, amount_total_cents FROM orders WHERE tenant_id = :tenant AND id = ?')
     .bind(orderId)
     .first();
 }
@@ -148,7 +149,7 @@ export interface ExternalRefundInput {
  * serialized, so no concurrent writer can move the balance between them.
  */
 export async function recordExternalRefund(
-  db: D1Database,
+  db: TenantDb,
   input: ExternalRefundInput,
 ): Promise<RefundResult> {
   const {
@@ -171,15 +172,15 @@ export async function recordExternalRefund(
     db
       .prepare(
         `INSERT INTO refunds (
-           public_id, order_id, kind, status, amount_cents, provider,
+           tenant_id, public_id, order_id, kind, status, amount_cents, provider,
            reason, note, created_by, idempotency_key, created_at, updated_at
          )
-         SELECT ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now')
+         SELECT :tenant, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now')
            FROM orders
-          WHERE id = ?
+          WHERE tenant_id = :tenant AND id = ?
             AND status IN ${REFUNDABLE_STATUSES}
             AND provider_refunded_cents + external_refunded_cents + ? <= amount_total_cents
-         ON CONFLICT(idempotency_key) DO NOTHING
+         ON CONFLICT(tenant_id, idempotency_key) DO NOTHING
          RETURNING id`,
       )
       .bind(
@@ -205,11 +206,12 @@ export async function recordExternalRefund(
                 status = CASE
                   WHEN provider_refunded_cents + external_refunded_cents + ? >= amount_total_cents
                   THEN 'refunded' ELSE status END
-          WHERE id = ?
+          WHERE tenant_id = :tenant AND id = ?
             AND status IN ${REFUNDABLE_STATUSES}
             AND provider_refunded_cents + external_refunded_cents + ? <= amount_total_cents
             AND EXISTS (
-              SELECT 1 FROM refunds WHERE idempotency_key = ? AND status = 'pending'
+              SELECT 1 FROM refunds
+               WHERE tenant_id = :tenant AND idempotency_key = ? AND status = 'pending'
             )
          RETURNING id`,
       )
@@ -219,7 +221,7 @@ export async function recordExternalRefund(
     db
       .prepare(
         `UPDATE refunds SET status = 'succeeded', updated_at = datetime('now')
-          WHERE idempotency_key = ? AND status = 'pending'`,
+          WHERE tenant_id = :tenant AND idempotency_key = ? AND status = 'pending'`,
       )
       .bind(idempotencyKey),
   ];
@@ -281,7 +283,7 @@ export type ProviderSyncResult =
  * sums to the provider component rather than double-counting it.
  */
 export async function syncProviderRefund(
-  db: D1Database,
+  db: TenantDb,
   input: ProviderSyncInput,
 ): Promise<ProviderSyncResult> {
   const {
@@ -297,7 +299,7 @@ export async function syncProviderRefund(
 
   const current = await db
     .prepare(
-      'SELECT provider_refunded_cents AS p, amount_total_cents AS t FROM orders WHERE id = ?',
+      'SELECT provider_refunded_cents AS p, amount_total_cents AS t FROM orders WHERE tenant_id = :tenant AND id = ?',
     )
     .bind(orderId)
     .first<{ p: number; t: number }>();
@@ -316,15 +318,15 @@ export async function syncProviderRefund(
     db
       .prepare(
         `INSERT INTO refunds (
-           public_id, order_id, kind, status, amount_cents, provider,
+           tenant_id, public_id, order_id, kind, status, amount_cents, provider,
            provider_refund_id, provider_event_id, reason, created_by,
            idempotency_key, created_at, updated_at
          )
-         SELECT ?, ?, 'provider_sync', 'pending', ? - provider_refunded_cents, ?,
+         SELECT :tenant, ?, ?, 'provider_sync', 'pending', ? - provider_refunded_cents, ?,
                 ?, ?, ?, ?, ?, datetime('now'), datetime('now')
            FROM orders
-          WHERE id = ? AND provider_refunded_cents < ?
-         ON CONFLICT(idempotency_key) DO NOTHING
+          WHERE tenant_id = :tenant AND id = ? AND provider_refunded_cents < ?
+         ON CONFLICT(tenant_id, idempotency_key) DO NOTHING
          RETURNING id`,
       )
       .bind(
@@ -349,10 +351,11 @@ export async function syncProviderRefund(
                   WHEN MAX(provider_refunded_cents, ?) + external_refunded_cents
                        >= amount_total_cents
                   THEN 'refunded' ELSE status END
-          WHERE id = ?
+          WHERE tenant_id = :tenant AND id = ?
             AND provider_refunded_cents < ?
             AND EXISTS (
-              SELECT 1 FROM refunds WHERE idempotency_key = ? AND status = 'pending'
+              SELECT 1 FROM refunds
+               WHERE tenant_id = :tenant AND idempotency_key = ? AND status = 'pending'
             )
          RETURNING id`,
       )
@@ -367,7 +370,7 @@ export async function syncProviderRefund(
     db
       .prepare(
         `UPDATE refunds SET status = 'succeeded', updated_at = datetime('now')
-          WHERE idempotency_key = ? AND status = 'pending'`,
+          WHERE tenant_id = :tenant AND idempotency_key = ? AND status = 'pending'`,
       )
       .bind(idempotencyKey),
   ];
@@ -401,7 +404,7 @@ export async function syncProviderRefund(
  * the second attempt loses the claim insert and the batch applies nothing.
  */
 export async function voidRecordedRefund(
-  db: D1Database,
+  db: TenantDb,
   input: {
     refundId: number;
     idempotencyKey: string;
@@ -412,7 +415,7 @@ export async function voidRecordedRefund(
   const { refundId, idempotencyKey, reason = null, createdBy = null } = input;
 
   const target = await db
-    .prepare('SELECT * FROM refunds WHERE id = ?')
+    .prepare('SELECT * FROM refunds WHERE tenant_id = :tenant AND id = ?')
     .bind(refundId)
     .first<Refund>();
   if (!target) return { ok: false, reason: 'not_refundable' };
@@ -425,18 +428,21 @@ export async function voidRecordedRefund(
     db
       .prepare(
         `INSERT INTO refunds (
-           public_id, order_id, kind, status, amount_cents, provider,
+           tenant_id, public_id, order_id, kind, status, amount_cents, provider,
            reason, created_by, idempotency_key, reverses_refund_id,
            created_at, updated_at
          )
-         SELECT ?, ?, 'manual_reversal', 'pending', -amount_cents, provider,
+         SELECT :tenant, ?, ?, 'manual_reversal', 'pending', -amount_cents, provider,
                 ?, ?, ?, id, datetime('now'), datetime('now')
            FROM refunds
-          WHERE id = ?
+          WHERE tenant_id = :tenant AND id = ?
             AND status = 'succeeded'
             AND kind IN ('manual_external', 'demo')
-            AND NOT EXISTS (SELECT 1 FROM refunds r2 WHERE r2.reverses_refund_id = refunds.id)
-         ON CONFLICT(idempotency_key) DO NOTHING
+            AND NOT EXISTS (
+              SELECT 1 FROM refunds r2
+               WHERE r2.tenant_id = :tenant AND r2.reverses_refund_id = refunds.id
+            )
+         ON CONFLICT(tenant_id, idempotency_key) DO NOTHING
          RETURNING id`,
       )
       .bind(publicId, target.order_id, reason, createdBy, idempotencyKey, refundId),
@@ -453,9 +459,10 @@ export async function voidRecordedRefund(
                   THEN 'refunded'
                   WHEN status = 'refunded' THEN 'paid'
                   ELSE status END
-          WHERE id = ?
+          WHERE tenant_id = :tenant AND id = ?
             AND EXISTS (
-              SELECT 1 FROM refunds WHERE idempotency_key = ? AND status = 'pending'
+              SELECT 1 FROM refunds
+               WHERE tenant_id = :tenant AND idempotency_key = ? AND status = 'pending'
             )
          RETURNING id`,
       )
@@ -464,7 +471,7 @@ export async function voidRecordedRefund(
     db
       .prepare(
         `UPDATE refunds SET status = 'succeeded', updated_at = datetime('now')
-          WHERE idempotency_key = ? AND status = 'pending'`,
+          WHERE tenant_id = :tenant AND idempotency_key = ? AND status = 'pending'`,
       )
       .bind(idempotencyKey),
   ];
@@ -508,16 +515,21 @@ export function reversedRefundIds(history: Refund[]): Set<number> {
 
 /** Refund by its public ID — rfnd_ or a preserved legacy UUID (boundary resolution). */
 export async function getRefundByPublicId(
-  db: D1Database,
+  db: TenantDb,
   publicId: string,
 ): Promise<Refund | null> {
-  return db.prepare('SELECT * FROM refunds WHERE public_id = ?').bind(publicId).first<Refund>();
+  return db
+    .prepare('SELECT * FROM refunds WHERE tenant_id = :tenant AND public_id = ?')
+    .bind(publicId)
+    .first<Refund>();
 }
 
 /** Refund history for an order, newest first. */
-export async function listRefunds(db: D1Database, orderId: number): Promise<Refund[]> {
+export async function listRefunds(db: TenantDb, orderId: number): Promise<Refund[]> {
   const { results } = await db
-    .prepare('SELECT * FROM refunds WHERE order_id = ? ORDER BY created_at DESC, id DESC')
+    .prepare(
+      'SELECT * FROM refunds WHERE tenant_id = :tenant AND order_id = ? ORDER BY created_at DESC, id DESC',
+    )
     .bind(orderId)
     .all<Refund>();
   return results ?? [];
@@ -529,7 +541,7 @@ export async function listRefunds(db: D1Database, orderId: number): Promise<Refu
  * than staying quietly resolved.
  */
 export async function openRefundReview(
-  db: D1Database,
+  db: TenantDb,
   orderId: number,
   reason: string,
 ): Promise<void> {
@@ -537,7 +549,7 @@ export async function openRefundReview(
     .prepare(
       `UPDATE orders
           SET refund_review_reason = ?, refund_reviewed_at = NULL, refund_reviewed_by = NULL
-        WHERE id = ?`,
+        WHERE tenant_id = :tenant AND id = ?`,
     )
     .bind(reason, orderId)
     .run();
@@ -556,13 +568,13 @@ export async function openRefundReview(
  * Returns the review reason when one was opened, otherwise null.
  */
 export async function openReviewIfOverRefunded(
-  db: D1Database,
+  db: TenantDb,
   orderId: number,
 ): Promise<string | null> {
   const over = await db
     .prepare(
       `SELECT id FROM orders
-        WHERE id = ?
+        WHERE tenant_id = :tenant AND id = ?
           AND provider_refunded_cents + external_refunded_cents > amount_total_cents`,
     )
     .bind(orderId)
@@ -574,7 +586,7 @@ export async function openReviewIfOverRefunded(
 }
 
 export async function acknowledgeRefundReview(
-  db: D1Database,
+  db: TenantDb,
   orderId: number,
   reviewedBy: string | null,
 ): Promise<void> {
@@ -582,7 +594,7 @@ export async function acknowledgeRefundReview(
     .prepare(
       `UPDATE orders
           SET refund_reviewed_at = datetime('now'), refund_reviewed_by = ?
-        WHERE id = ? AND refund_review_reason IS NOT NULL`,
+        WHERE tenant_id = :tenant AND id = ? AND refund_review_reason IS NOT NULL`,
     )
     .bind(reviewedBy, orderId)
     .run();
@@ -610,7 +622,7 @@ export interface RefundSyncEvent {
  * moved, so they are surfaced for reconciliation rather than dropped.
  */
 export async function listUnmatchedRefundEvents(
-  db: D1Database,
+  db: TenantDb,
   limit = 20,
 ): Promise<RefundSyncEvent[]> {
   // The join separates the two very different cases sharing this queue:
@@ -621,8 +633,8 @@ export async function listUnmatchedRefundEvents(
     .prepare(
       `SELECT e.*, o.id AS order_id
          FROM refund_sync_events e
-         LEFT JOIN orders o ON o.provider_payment_id = e.provider_payment_id
-        WHERE e.status IN ('unmatched', 'failed')
+         LEFT JOIN orders o ON o.provider_payment_id = e.provider_payment_id AND o.tenant_id = :tenant
+        WHERE e.tenant_id = :tenant AND e.status IN ('unmatched', 'failed')
         ORDER BY e.created_at DESC LIMIT ?`,
     )
     .bind(limit)
@@ -646,7 +658,7 @@ export async function listUnmatchedRefundEvents(
  * record still says what the conflict actually was.
  */
 export async function dismissRefundEvent(
-  db: D1Database,
+  db: TenantDb,
   eventId: string,
   dismissedBy: string | null,
 ): Promise<boolean> {
@@ -656,7 +668,7 @@ export async function dismissRefundEvent(
           SET status = 'dismissed',
               processed_at = datetime('now'),
               last_error = COALESCE(last_error, 'conflict') || ?
-        WHERE provider_event_id = ? AND status = 'failed'
+        WHERE tenant_id = :tenant AND provider_event_id = ? AND status = 'failed'
         RETURNING provider_event_id`,
     )
     .bind(dismissedBy ? ` — dismissed by ${dismissedBy}` : ' — dismissed', eventId)
@@ -665,11 +677,11 @@ export async function dismissRefundEvent(
 }
 
 /** Orders flagged for refund reconciliation and not yet acknowledged. */
-export async function countOpenRefundReviews(db: D1Database): Promise<number> {
+export async function countOpenRefundReviews(db: TenantDb): Promise<number> {
   const row = await db
     .prepare(
       `SELECT COUNT(*) AS n FROM orders
-        WHERE refund_review_reason IS NOT NULL AND refund_reviewed_at IS NULL`,
+        WHERE tenant_id = :tenant AND refund_review_reason IS NOT NULL AND refund_reviewed_at IS NULL`,
     )
     .first<{ n: number }>();
   return row?.n ?? 0;

@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
 #
-# Tear down an instance created by scripts/provision-cf.sh: deletes the Worker, its
-# Vectorize index, both R2 buckets, D1 database, and the auto-provisioned sessions KV.
+# Tear down a platform created by scripts/provision-cf.sh: deletes the Worker, its Vectorize index (if any), both R2
+# buckets, the POOLED D1 database (every store's data), the operator KV namespace, and the auto-provisioned sessions KV.
 #
-#   Usage:  scripts/destroy-cf.sh <slug>
+#   Usage:  scripts/destroy-cf.sh <name>      (<name> is the Worker name you gave provision-cf.sh)
 #
-# ⚠  IRREVERSIBLE — permanently deletes that instance's data (orders, products,
-#    images). Deleting the Worker also removes its secrets. Some wrangler commands
-#    prompt for their own confirmation; answer them.
+# ⚠  IRREVERSIBLE — permanently deletes EVERY store's data (orders, products, images, secrets), because they all live
+#    in the one pooled database. Deleting the Worker also removes its secrets. Some wrangler commands prompt for
+#    their own confirmation; answer them.
 set -euo pipefail
 
 SLUG="${1:-}"
-[[ -n "$SLUG" ]] || { echo "usage: scripts/destroy-cf.sh <slug>" >&2; exit 1; }
+[[ -n "$SLUG" ]] || { echo "usage: scripts/destroy-cf.sh <name>" >&2; exit 1; }
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 W="npx --yes wrangler"
-DB_NAME="${SLUG}-db"
+DB_NAME="${SLUG}-pool"
+PLATFORM_KV_TITLE="${SLUG}-platform-kv" # operator KV, created by provision-cf.sh
 BUCKET="${SLUG}-images"
 FILES_BUCKET="${SLUG}-files"
 INDEX="${SLUG}-products"
@@ -27,6 +28,10 @@ if [[ -f "$META" ]]; then
   if [[ "$recorded_files_bucket" =~ ^[a-z][a-z0-9-]{1,63}$ ]]; then
     FILES_BUCKET="$recorded_files_bucket"
   fi
+  recorded_db="$(sed -n 's/^DB_NAME=//p' "$META" | head -1)"
+  if [[ "$recorded_db" =~ ^[a-z][a-z0-9-]{1,63}$ ]]; then
+    DB_NAME="$recorded_db"
+  fi
 fi
 
 echo "About to DELETE instance '$SLUG':"
@@ -34,7 +39,8 @@ echo "  • Worker          $SLUG"
 echo "  • Vectorize index $INDEX"
 echo "  • R2 bucket       $BUCKET   (must be empty)"
 echo "  • Private files   $FILES_BUCKET   (must be empty)"
-echo "  • D1 database     $DB_NAME"
+echo "  • D1 database     $DB_NAME   (the pool: ALL stores' data)"
+echo "  • KV namespace    $PLATFORM_KV_TITLE   (operator console state)"
 echo "  • KV namespace    $KV_TITLE"
 read -rp "This is IRREVERSIBLE. Type the slug to confirm: " confirm
 [[ "$confirm" == "$SLUG" ]] || { echo "aborted."; exit 0; }
@@ -60,16 +66,21 @@ fi
 echo "▸ Deleting D1 database '$DB_NAME'…"
 $W d1 delete "$DB_NAME" || echo "  (database not found)"
 
-echo "▸ Deleting KV namespace '$KV_TITLE' (Astro sessions)…"
-# KV can only be deleted by id, so resolve it from the namespace list by title.
+# KV can only be deleted by id, so resolve each from the namespace list by title.
 # node (already required by wrangler) keeps this portable — no jq/python dependency.
-KV_ID="$($W kv namespace list 2>/dev/null \
-  | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const m=d.match(/\[[\s\S]*\]/);const a=m?JSON.parse(m[0]):[];const n=a.find(x=>x.title===process.argv[1]);process.stdout.write(n&&n.id?n.id:"")}catch(e){}})' "$KV_TITLE" 2>/dev/null || true)"
-if [[ -n "$KV_ID" ]]; then
-  $W kv namespace delete --namespace-id "$KV_ID" || echo "  (KV delete failed / already gone)"
-else
-  echo "  (no KV namespace '$KV_TITLE' found — nothing to delete)"
-fi
+delete_kv() {
+  local title="$1" id
+  echo "▸ Deleting KV namespace '$title'…"
+  id="$($W kv namespace list 2>/dev/null \
+    | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const m=d.match(/\[[\s\S]*\]/);const a=m?JSON.parse(m[0]):[];const n=a.find(x=>x.title===process.argv[1]);process.stdout.write(n&&n.id?n.id:"")}catch(e){}})' "$title" 2>/dev/null || true)"
+  if [[ -n "$id" ]]; then
+    $W kv namespace delete --namespace-id "$id" || echo "  (KV delete failed / already gone)"
+  else
+    echo "  (no KV namespace '$title' found — nothing to delete)"
+  fi
+}
+delete_kv "$PLATFORM_KV_TITLE"
+delete_kv "$KV_TITLE" # Astro sessions
 
 if [[ "$files_bucket_deleted" == "1" ]]; then
   rm -f "$META"

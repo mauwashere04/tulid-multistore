@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import type {
   PaymentProvider,
   CreateCheckoutParams,
@@ -18,7 +18,7 @@ export const DEMO_CHECKOUT_TTL_SECONDS = 24 * 60 * 60;
  * excluded from revenue and badged in the admin. Lets a freshly-deployed store be
  * exercised end-to-end before any Stripe key is added.
  */
-export function createDemoProvider(db: D1Database): PaymentProvider {
+export function createDemoProvider(db: TenantDb): PaymentProvider {
   return {
     async createCheckout(params: CreateCheckoutParams): Promise<CheckoutResult> {
       const subtotal = params.lineItems.reduce((s, li) => s + li.amountCents * li.quantity, 0);

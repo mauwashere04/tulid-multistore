@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import { listProductImages } from './db';
 import { toMinorUnits } from '../../money';
 import { toGrams, type WeightUnit } from '../shipping/weight';
@@ -36,13 +36,15 @@ export interface ProductExtra {
 
 /** Variants for a product, in display order. Active-only unless includeInactive. */
 export async function listVariants(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   includeInactive = false,
 ): Promise<ProductVariant[]> {
   const where = includeInactive ? '' : ' AND active = 1';
   const { results } = await db
-    .prepare(`SELECT * FROM product_variants WHERE product_id = ?${where} ORDER BY position, id`)
+    .prepare(
+      `SELECT * FROM product_variants WHERE tenant_id = :tenant AND product_id = ?${where} ORDER BY position, id`,
+    )
     .bind(productId)
     .all<ProductVariant>();
   return results ?? [];
@@ -50,33 +52,38 @@ export async function listVariants(
 
 /** Extras for a product, in display order. Active-only unless includeInactive. */
 export async function listExtras(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   includeInactive = false,
 ): Promise<ProductExtra[]> {
   const where = includeInactive ? '' : ' AND active = 1';
   const { results } = await db
-    .prepare(`SELECT * FROM product_extras WHERE product_id = ?${where} ORDER BY position, id`)
+    .prepare(
+      `SELECT * FROM product_extras WHERE tenant_id = :tenant AND product_id = ?${where} ORDER BY position, id`,
+    )
     .bind(productId)
     .all<ProductExtra>();
   return results ?? [];
 }
 
 /** One variant by id (any product), or null. */
-export async function getVariant(db: D1Database, id: number): Promise<ProductVariant | null> {
-  return db.prepare('SELECT * FROM product_variants WHERE id = ?').bind(id).first<ProductVariant>();
+export async function getVariant(db: TenantDb, id: number): Promise<ProductVariant | null> {
+  return db
+    .prepare('SELECT * FROM product_variants WHERE tenant_id = :tenant AND id = ?')
+    .bind(id)
+    .first<ProductVariant>();
 }
 
 /** Active variants for many ids in one cart-resolution read. */
 export async function getActiveVariantsByIds(
-  db: D1Database,
+  db: TenantDb,
   ids: number[],
 ): Promise<ProductVariant[]> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return [];
   const ph = unique.map(() => '?').join(',');
   const { results } = await db
-    .prepare(`SELECT * FROM product_variants WHERE active = 1 AND id IN (${ph})`)
+    .prepare(`SELECT * FROM product_variants WHERE tenant_id = :tenant AND active = 1 AND id IN (${ph})`)
     .bind(...unique)
     .all<ProductVariant>();
   return results ?? [];
@@ -84,34 +91,37 @@ export async function getActiveVariantsByIds(
 
 /** Active variants for many public IDs in one cart-resolution read. */
 export async function getActiveVariantsByPublicIds(
-  db: D1Database,
+  db: TenantDb,
   publicIds: string[],
 ): Promise<ProductVariant[]> {
   const unique = [...new Set(publicIds)];
   if (unique.length === 0) return [];
   const ph = unique.map(() => '?').join(',');
   const { results } = await db
-    .prepare(`SELECT * FROM product_variants WHERE active = 1 AND public_id IN (${ph})`)
+    .prepare(`SELECT * FROM product_variants WHERE tenant_id = :tenant AND active = 1 AND public_id IN (${ph})`)
     .bind(...unique)
     .all<ProductVariant>();
   return results ?? [];
 }
 
 /** One extra by id (any product), or null. */
-export async function getExtra(db: D1Database, id: number): Promise<ProductExtra | null> {
-  return db.prepare('SELECT * FROM product_extras WHERE id = ?').bind(id).first<ProductExtra>();
+export async function getExtra(db: TenantDb, id: number): Promise<ProductExtra | null> {
+  return db
+    .prepare('SELECT * FROM product_extras WHERE tenant_id = :tenant AND id = ?')
+    .bind(id)
+    .first<ProductExtra>();
 }
 
 /** Active extras for many ids in one cart-resolution read. */
 export async function getActiveExtrasByIds(
-  db: D1Database,
+  db: TenantDb,
   ids: number[],
 ): Promise<ProductExtra[]> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return [];
   const ph = unique.map(() => '?').join(',');
   const { results } = await db
-    .prepare(`SELECT * FROM product_extras WHERE active = 1 AND id IN (${ph})`)
+    .prepare(`SELECT * FROM product_extras WHERE tenant_id = :tenant AND active = 1 AND id IN (${ph})`)
     .bind(...unique)
     .all<ProductExtra>();
   return results ?? [];
@@ -119,14 +129,14 @@ export async function getActiveExtrasByIds(
 
 /** Active extras for many public IDs in one cart-resolution read (any product). */
 export async function getActiveExtrasByPublicIds(
-  db: D1Database,
+  db: TenantDb,
   publicIds: string[],
 ): Promise<ProductExtra[]> {
   const unique = [...new Set(publicIds)];
   if (unique.length === 0) return [];
   const ph = unique.map(() => '?').join(',');
   const { results } = await db
-    .prepare(`SELECT * FROM product_extras WHERE active = 1 AND public_id IN (${ph})`)
+    .prepare(`SELECT * FROM product_extras WHERE tenant_id = :tenant AND active = 1 AND public_id IN (${ph})`)
     .bind(...unique)
     .all<ProductExtra>();
   return results ?? [];
@@ -134,7 +144,7 @@ export async function getActiveExtrasByPublicIds(
 
 /** Extras belonging to a product, selected by prefixed public IDs. */
 export async function getExtrasByPublicIds(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   publicIds: string[],
 ): Promise<ProductExtra[]> {
@@ -142,7 +152,7 @@ export async function getExtrasByPublicIds(
   const ph = publicIds.map(() => '?').join(',');
   const { results } = await db
     .prepare(
-      `SELECT * FROM product_extras WHERE product_id = ? AND active = 1 AND public_id IN (${ph}) ORDER BY position, id`,
+      `SELECT * FROM product_extras WHERE tenant_id = :tenant AND product_id = ? AND active = 1 AND public_id IN (${ph}) ORDER BY position, id`,
     )
     .bind(productId, ...publicIds)
     .all<ProductExtra>();
@@ -151,7 +161,7 @@ export async function getExtrasByPublicIds(
 
 /** Active extras for the given ids that belong to `productId` (drops foreign/inactive). */
 export async function getExtrasByIds(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   ids: number[],
 ): Promise<ProductExtra[]> {
@@ -159,7 +169,7 @@ export async function getExtrasByIds(
   const ph = ids.map(() => '?').join(',');
   const { results } = await db
     .prepare(
-      `SELECT * FROM product_extras WHERE product_id = ? AND active = 1 AND id IN (${ph}) ORDER BY position, id`,
+      `SELECT * FROM product_extras WHERE tenant_id = :tenant AND product_id = ? AND active = 1 AND id IN (${ph}) ORDER BY position, id`,
     )
     .bind(productId, ...ids)
     .all<ProductExtra>();
@@ -170,15 +180,18 @@ export async function getExtrasByIds(
 
 /** The variant group's display name on a product (e.g. "Size"); null = none. */
 export async function setVariantLabel(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   label: string | null,
 ): Promise<void> {
-  await db.prepare('UPDATE products SET variant_label = ? WHERE id = ?').bind(label, productId).run();
+  await db
+    .prepare('UPDATE products SET variant_label = ? WHERE tenant_id = :tenant AND id = ?')
+    .bind(label, productId)
+    .run();
 }
 
 export async function createVariant(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   v: {
     label: string;
@@ -195,8 +208,8 @@ export async function createVariant(
   await withPublicId('variant', (publicId) =>
     db
       .prepare(
-        `INSERT INTO product_variants (product_id, label, price_cents, stock, sku, image_id, position, weight_grams, public_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO product_variants (tenant_id, product_id, label, price_cents, stock, sku, image_id, position, weight_grams, public_id)
+         VALUES (:tenant, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(productId, v.label, v.price_cents, v.stock, v.sku, v.image_id ?? null, position, v.weight_grams ?? null, publicId)
       .run(),
@@ -204,7 +217,7 @@ export async function createVariant(
 }
 
 export async function updateVariant(
-  db: D1Database,
+  db: TenantDb,
   id: number,
   v: {
     label: string;
@@ -217,26 +230,26 @@ export async function updateVariant(
 ): Promise<void> {
   await db
     .prepare(
-      `UPDATE product_variants SET label = ?, price_cents = ?, stock = ?, sku = ?, image_id = ?, weight_grams = ? WHERE id = ?`,
+      `UPDATE product_variants SET label = ?, price_cents = ?, stock = ?, sku = ?, image_id = ?, weight_grams = ? WHERE tenant_id = :tenant AND id = ?`,
     )
     .bind(v.label, v.price_cents, v.stock, v.sku, v.image_id ?? null, v.weight_grams ?? null, id)
     .run();
 }
 
 /** Null out any variant that referenced a now-deleted gallery image. */
-export async function clearVariantImage(db: D1Database, imageId: number): Promise<void> {
+export async function clearVariantImage(db: TenantDb, imageId: number): Promise<void> {
   await db
-    .prepare('UPDATE product_variants SET image_id = NULL WHERE image_id = ?')
+    .prepare('UPDATE product_variants SET image_id = NULL WHERE tenant_id = :tenant AND image_id = ?')
     .bind(imageId)
     .run();
 }
 
-export async function deleteVariant(db: D1Database, id: number): Promise<void> {
-  await db.prepare('DELETE FROM product_variants WHERE id = ?').bind(id).run();
+export async function deleteVariant(db: TenantDb, id: number): Promise<void> {
+  await db.prepare('DELETE FROM product_variants WHERE tenant_id = :tenant AND id = ?').bind(id).run();
 }
 
 export async function createExtra(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   e: { label: string; price_delta_cents: number; position?: number },
 ): Promise<void> {
@@ -244,8 +257,8 @@ export async function createExtra(
   await withPublicId('extra', (publicId) =>
     db
       .prepare(
-        `INSERT INTO product_extras (product_id, label, price_delta_cents, position, public_id)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO product_extras (tenant_id, product_id, label, price_delta_cents, position, public_id)
+         VALUES (:tenant, ?, ?, ?, ?, ?)`,
       )
       .bind(productId, e.label, e.price_delta_cents, position, publicId)
       .run(),
@@ -254,30 +267,30 @@ export async function createExtra(
 
 /** Next position (MAX+1) for a product's variant/extra list — keeps new rows at the end. */
 async function nextPosition(
-  db: D1Database,
+  db: TenantDb,
   table: 'product_variants' | 'product_extras',
   productId: number,
 ): Promise<number> {
   const row = await db
-    .prepare(`SELECT COALESCE(MAX(position), -1) AS m FROM ${table} WHERE product_id = ?`)
+    .prepare(`SELECT COALESCE(MAX(position), -1) AS m FROM ${table} WHERE tenant_id = :tenant AND product_id = ?`)
     .bind(productId)
     .first<{ m: number }>();
   return (row?.m ?? -1) + 1;
 }
 
 export async function updateExtra(
-  db: D1Database,
+  db: TenantDb,
   id: number,
   e: { label: string; price_delta_cents: number },
 ): Promise<void> {
   await db
-    .prepare('UPDATE product_extras SET label = ?, price_delta_cents = ? WHERE id = ?')
+    .prepare('UPDATE product_extras SET label = ?, price_delta_cents = ? WHERE tenant_id = :tenant AND id = ?')
     .bind(e.label, e.price_delta_cents, id)
     .run();
 }
 
-export async function deleteExtra(db: D1Database, id: number): Promise<void> {
-  await db.prepare('DELETE FROM product_extras WHERE id = ?').bind(id).run();
+export async function deleteExtra(db: TenantDb, id: number): Promise<void> {
+  await db.prepare('DELETE FROM product_extras WHERE tenant_id = :tenant AND id = ?').bind(id).run();
 }
 
 /**
@@ -324,7 +337,7 @@ export function validateVariantWeights(
 }
 
 export async function applyVariantForm(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   form: FormData,
   currency: string,
@@ -425,12 +438,12 @@ export async function applyVariantForm(
 
 /** Decrement a variant's stock (clamped at 0) — the variant is the inventory unit. */
 export async function decrementVariantStock(
-  db: D1Database,
+  db: TenantDb,
   variantId: number,
   qty: number,
 ): Promise<void> {
   await db
-    .prepare('UPDATE product_variants SET stock = MAX(0, stock - ?) WHERE id = ?')
+    .prepare('UPDATE product_variants SET stock = MAX(0, stock - ?) WHERE tenant_id = :tenant AND id = ?')
     .bind(qty, variantId)
     .run();
 }

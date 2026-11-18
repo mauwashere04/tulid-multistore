@@ -1,3 +1,5 @@
+import { currentTenant } from '../../../../features/tenant/context';
+import { storeBaseUrl } from '../../../../features/tenant/storeUrl';
 import { tenantDb } from '../../../../features/tenant/context';
 import type { APIRoute } from 'astro';
 import {
@@ -140,7 +142,7 @@ export const POST: APIRoute = async ({ request, params, locals, redirect }) => {
       return fail('Only settled orders with a guest link can be reissued.');
     }
     try {
-      await deliverOrderNotifications(tenantDb(), id, new URL(request.url).origin);
+      await deliverOrderNotifications(tenantDb(), id, storeBaseUrl(currentTenant()));
     } catch (err) {
       // The row stays queued; the piggyback sweep will retry it.
       console.error('Guest-link reissue delivery failed:', err);
@@ -201,7 +203,7 @@ export const POST: APIRoute = async ({ request, params, locals, redirect }) => {
     // either — so this path has to. Whichever of the two recognises the money
     // first sends exactly one notice.
     if (synced.ok && synced.advanced) {
-      await sendRefundNotice(id, synced.deltaCents, new URL(request.url).origin);
+      await sendRefundNotice(id, synced.deltaCents, storeBaseUrl(currentTenant()));
       await audit(locals.admin, 'refund', publicId, { cents: synced.deltaCents, provider: order.payment_method ?? 'stripe' }, request);
     }
     return back;
@@ -241,7 +243,7 @@ export const POST: APIRoute = async ({ request, params, locals, redirect }) => {
       return fail('This order cannot be refunded.');
     }
     // sendRefundNotice applies the demo rule itself, so demo orders stay silent.
-    await sendRefundNotice(id, amount, new URL(request.url).origin);
+    await sendRefundNotice(id, amount, storeBaseUrl(currentTenant()));
     await audit(locals.admin, 'refund_recorded', publicId, { cents: amount }, request);
     return back;
   }
@@ -276,7 +278,7 @@ export const POST: APIRoute = async ({ request, params, locals, redirect }) => {
     // without this the conflict would be absorbed silently — the webhook path
     // has always checked, and this path must too.
     const conflict = await openReviewIfOverRefunded(tenantDb(), id);
-    await sendRefundNotice(id, result.deltaCents, new URL(request.url).origin);
+    await sendRefundNotice(id, result.deltaCents, storeBaseUrl(currentTenant()));
     await audit(locals.admin, 'refund_synced', publicId, { total_cents: amount }, request);
     if (conflict) {
       return fail(
@@ -325,7 +327,7 @@ export const POST: APIRoute = async ({ request, params, locals, redirect }) => {
       !!(await getEmailProvider(settings));
     if (willEmail) {
       try {
-        await deliverOrderNotifications(tenantDb(), orderId, new URL(request.url).origin, settings);
+        await deliverOrderNotifications(tenantDb(), orderId, storeBaseUrl(currentTenant()), settings);
       } catch (err) {
         // Row stays queued; the piggyback sweep retries it.
         console.error('Shipped-notification delivery failed:', err);
@@ -626,7 +628,7 @@ export const POST: APIRoute = async ({ request, params, locals, redirect }) => {
   await queueNotification(tenantDb(), id, 'order-shipped');
   await audit(locals.admin, 'order_fulfilled', publicId, { carrier, trackingNumber }, request);
   try {
-    await deliverOrderNotifications(tenantDb(), id, new URL(request.url).origin);
+    await deliverOrderNotifications(tenantDb(), id, storeBaseUrl(currentTenant()));
   } catch (err) {
     console.error('Shipped-notification delivery failed:', err);
   }

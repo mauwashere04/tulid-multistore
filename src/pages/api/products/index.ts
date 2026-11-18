@@ -1,4 +1,4 @@
-import { tenantDb, canonicalOrigin } from '../../../features/tenant/context';
+import { tenantDb, currentTenant } from '../../../features/tenant/context';
 import type { APIRoute } from 'astro';
 import { listProducts, countProducts } from '../../../features/products/db';
 import { categoriesForProducts } from '../../../features/categories/db';
@@ -7,7 +7,7 @@ import { toCatalogProduct } from '../../../features/catalog/serialize';
 import { catalogJson, catalogPreflight } from '../../../features/catalog/http';
 import { parseCatalogListQuery } from '../../../features/catalog/query';
 import { getConfig } from '../../../config';
-import { publicOrigin } from '../../../features/http/origin';
+import { storeBasePath, storeOrigin } from '../../../features/tenant/storeUrl';
 import { addCacheTags, productCacheTags } from '../../../features/cache/tags';
 
 export const prerender = false;
@@ -23,7 +23,8 @@ export const OPTIONS: APIRoute = () => catalogPreflight();
  */
 export const GET: APIRoute = async ({ url }) => {
   const { query: q, limit, offset } = parseCatalogListQuery(url.searchParams);
-  const origin = publicOrigin(url.origin, canonicalOrigin());
+  const origin = storeOrigin(currentTenant());
+  const basePath = storeBasePath(currentTenant());
 
   let page;
   let total;
@@ -46,7 +47,7 @@ export const GET: APIRoute = async ({ url }) => {
       p,
       (categories.get(p.id) ?? []).map((c) => c.name),
       origin,
-      { imageBaseUrl },
+      { imageBaseUrl, basePath },
     ),
   );
 

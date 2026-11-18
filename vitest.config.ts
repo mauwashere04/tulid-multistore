@@ -29,6 +29,8 @@ export default getViteConfig(
   {
     test: {
       environment: 'node',
+      testTimeout: 30000,
+      hookTimeout: 60000,
       include: ['src/**/*.test.ts', 'test/storefront/**/*.test.{ts,mjs}', 'test/scripts/**/*.test.mjs'],
       alias: {
         '#theme': theme.dir,

@@ -4,6 +4,7 @@ import type { KVNamespace } from '@cloudflare/workers-types';
 import { deriveSecret } from '../auth/derive';
 import { b64urlDecode, b64urlEncode, constantTimeEqual, hmacHex, randomNonce } from '../auth/hmac';
 import { isRole, type Role } from '../auth/roles';
+import { OPERATOR_COOKIE_PATH } from '../tenant/storeUrl';
 
 /**
  * Sign-in for the platform operator, on the platform hostname only. Separate from the store admins on purpose:
@@ -15,7 +16,7 @@ import { isRole, type Role } from '../auth/roles';
  *               payload { k:'plogin', s:'_platform', e, n, x }. Single use is a KV key pl:<nonce> (TTL 10 min) deleted on use.
  *               KV is not atomic, so two simultaneous requests could both spend one link. The link goes only to the
  *               operator's own mailbox, so this is accepted and listed in M1-RESULTS.md.
- *   session     cookie "platform_session", host-only, HttpOnly, SameSite=Lax, 8 h. payload { s, u:0, r, v, x, m:email }
+ *   session     cookie "platform_session", host-only, Path=/op, HttpOnly, SameSite=Lax, 8 h. payload { s, u:0, r, v, x, m:email }
  *               signed with derive("psession", "_platform"). `v` is platform:cv in KV ("sign out everywhere").
  *               A validly signed cookie whose role is not 'platform' is answered 403, never served.
  *
@@ -136,11 +137,11 @@ export async function startOperatorSession(cookies: AstroCookies, email: string,
     x: Math.floor(Date.now() / 1000) + PLATFORM_SESSION_TTL,
     m: normalizeOperatorEmail(email),
   });
-  cookies.set(PLATFORM_COOKIE, token, { httpOnly: true, secure, sameSite: 'lax', path: '/', maxAge: PLATFORM_SESSION_TTL });
+  cookies.set(PLATFORM_COOKIE, token, { httpOnly: true, secure, sameSite: 'lax', path: OPERATOR_COOKIE_PATH, maxAge: PLATFORM_SESSION_TTL });
 }
 
 export function clearOperatorSession(cookies: AstroCookies): void {
-  cookies.delete(PLATFORM_COOKIE, { path: '/' });
+  cookies.delete(PLATFORM_COOKIE, { path: OPERATOR_COOKIE_PATH });
 }
 
 export type OperatorResult =

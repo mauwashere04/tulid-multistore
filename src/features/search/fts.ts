@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import type { SearchProvider, SearchResult } from './provider';
 import { countSearchProducts, searchProducts, suggestQuery } from '../products/search';
 import { normalizeSearchQuery } from './query';
@@ -8,7 +8,7 @@ import { normalizeSearchQuery } from './query';
  * backend: $0, fully local, exact-match-friendly. Encapsulates the "search → if
  * empty, suggest a correction → search again" flow the /search page used inline.
  */
-export function createFtsSearch(db: D1Database): SearchProvider {
+export function createFtsSearch(db: TenantDb): SearchProvider {
   return {
     async search(query, options = {}): Promise<SearchResult> {
       const normalized = normalizeSearchQuery(query);

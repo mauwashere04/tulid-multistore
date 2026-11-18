@@ -148,7 +148,7 @@ const ops = {
   readStamp: () => (existsSync(stampPath) ? readFileSync(stampPath, 'utf8') : null),
   build: () => run('npx', ['astro', 'build']),
   loadCacheConfig: () => deploymentCacheConfig(),
-  migrate: () => run('npx', ['wrangler', 'd1', 'migrations', 'apply', 'DB', '--remote']),
+  migrate: () => run('npx', ['wrangler', 'd1', 'migrations', 'apply', 'DB_POOL', '--remote']),
   deploy: () => run('npx', ['wrangler', 'deploy']),
   purge: (cacheConfig) => purgeAfterDeploy(cacheConfig.origin, cacheConfig.secret),
 };

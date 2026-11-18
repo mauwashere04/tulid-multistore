@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import {
   NOTIFICATION_KINDS,
   claimNotification as claim,
@@ -20,6 +20,8 @@ import { orderConfirmationEmail, orderNotificationEmail, orderShippedEmail } fro
 import { guestLinkReissueEmail } from './guestLinkReissue';
 import { guestOrderUrl, getGuestAccess, sweepAbandonedGuestAccess } from '../orders/guestAccess.ts';
 import { shouldSendCustomerOrderEmail } from './orderPolicy';
+import { tryCurrentTenant } from '../tenant/context';
+import { storeBaseUrl } from '../tenant/storeUrl';
 
 /**
  * Transactional-email outbox (see migration 0032). recordPaidOrder commits one
@@ -54,11 +56,15 @@ const SWEEP_BATCH = 3;
  * already recorded calls this instead of returning with the emails unsent.
  */
 export async function deliverOrderNotifications(
-  db: D1Database,
+  db: TenantDb,
   orderId: number,
-  origin: string,
+  requestOrigin: string,
   settings?: StoreSettings,
 ): Promise<void> {
+  // Links in these emails are built as `${origin}/order/...`. The store's base URL (its own hostname, or
+  // https://<platform host>/s/<slug>) replaces the caller's request origin, which cannot express a path-mode store.
+  const scoped = tryCurrentTenant();
+  const origin = scoped && scoped.id === db.tenantId ? storeBaseUrl(scoped) : requestOrigin;
   // Settings resolve once per delivery pass, at send time — a store that
   // enabled email after the order was placed still gets the sends.
   const s = settings ?? (await getStoreSettings(db));
@@ -185,7 +191,7 @@ export async function deliverOrderNotifications(
  * for them. Piggybacks on live settlements (no cron in the Astro worker yet),
  * so it is deliberately tiny — a backlog drains a little on every sale.
  */
-export async function sweepStaleNotifications(db: D1Database, origin: string): Promise<void> {
+export async function sweepStaleNotifications(db: TenantDb, origin: string): Promise<void> {
   // Piggyback the guest-credential reconciliation here too: same cadence and
   // the same bounded-work philosophy. Reached both from live settlements and
   // from the scheduled handler (src/worker.ts).
@@ -197,8 +203,9 @@ export async function sweepStaleNotifications(db: D1Database, origin: string): P
   const { results } = await db
     .prepare(
       `SELECT DISTINCT order_id FROM order_notifications
-        WHERE (state = 'pending' AND created_at < datetime('now', '-${SWEEP_MIN_AGE_SECONDS} seconds'))
-           OR (state = 'processing' AND lease_expires_at < datetime('now'))
+        WHERE tenant_id = :tenant
+          AND ((state = 'pending' AND created_at < datetime('now', '-${SWEEP_MIN_AGE_SECONDS} seconds'))
+               OR (state = 'processing' AND lease_expires_at < datetime('now')))
         ORDER BY created_at
         LIMIT ${SWEEP_BATCH}`,
     )

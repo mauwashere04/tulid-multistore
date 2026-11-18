@@ -24,7 +24,10 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
   const product = await getProductByPublicId(tenantDb(), publicId);
   if (!product) return fail('Unknown product.');
   if (product.stock !== stock) {
-    await tenantDb().prepare('UPDATE products SET stock = ?1 WHERE id = ?2').bind(stock, product.id).run();
+    await tenantDb()
+      .prepare('UPDATE products SET stock = ?1 WHERE tenant_id = :tenant AND id = ?2')
+      .bind(stock, product.id)
+      .run();
     await audit(locals.admin, 'stock_changed', publicId, { from: product.stock, to: stock }, request);
     try {
       await purgeProductCache([publicId]);

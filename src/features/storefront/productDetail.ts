@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import type { StoreSettings } from '../settings/db';
 import { getProductBySlug, listProductImages, type Product } from '../products/db';
 import { listVariants, listExtras } from '../products/variants';
@@ -61,6 +61,8 @@ export interface ProductDetailOptions {
   currency: string;
   /** Absolute origin for SEO URLs. */
   origin: string;
+  /** Path prefix of the store on that origin: '/s/<slug>' in path mode, '' otherwise. */
+  basePath?: string;
   pathname: string;
   /** True when `/` renders theme sections instead of the catalog. */
   homeHasSections?: boolean;
@@ -87,7 +89,7 @@ function heroImage(
 }
 
 export async function loadProductDetail(
-  db: D1Database,
+  db: TenantDb,
   options: ProductDetailOptions,
 ): Promise<LoadedProductDetail> {
   const product = options.slug ? await getProductBySlug(db, options.slug) : null;
@@ -167,7 +169,7 @@ export async function loadProductDetail(
     name: product.name,
     // Structured data wants prose, not Markdown syntax characters.
     ...(product.description ? { description: markdownExcerpt(product.description, 5000) } : {}),
-    image: new URL(imagePath, options.origin).href,
+    image: new URL(imagePath.startsWith('/') ? (options.basePath ?? '') + imagePath : imagePath, options.origin).href,
     offers: {
       '@type': 'Offer',
       // The SAME currency the page displays. These previously disagreed: the
@@ -180,7 +182,7 @@ export async function loadProductDetail(
       ),
       priceCurrency: options.currency.toUpperCase(),
       availability: soldOut ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
-      url: new URL(options.pathname, options.origin).href,
+      url: new URL((options.basePath ?? '') + options.pathname, options.origin).href,
     },
   };
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import { createOpenNodeProvider } from './opennode';
 
 const KEY = 'opennode-api-key';
@@ -35,7 +35,7 @@ const pendingRow = {
 };
 
 // Minimal D1 stand-in: SELECT returns the pending row, UPDATE is a no-op.
-function fakeDb(row: unknown): D1Database {
+function fakeDb(row: unknown): TenantDb {
   return {
     prepare(sql: string) {
       return {
@@ -47,7 +47,7 @@ function fakeDb(row: unknown): D1Database {
         },
       };
     },
-  } as unknown as D1Database;
+  } as unknown as TenantDb;
 }
 
 function webhookBody(fields: Record<string, string>): string {

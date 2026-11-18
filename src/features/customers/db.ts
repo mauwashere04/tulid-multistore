@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import type { Order } from '../orders/db';
 
 /**
@@ -15,7 +15,7 @@ export interface CustomerSummary {
 
 /** Distinct customers (by email) with order count, lifetime value, last order. */
 export async function listCustomers(
-  db: D1Database,
+  db: TenantDb,
   orderBy = 'lifetime_cents DESC',
   limit = 50,
   offset = 0,
@@ -27,7 +27,7 @@ export async function listCustomers(
               SUM(amount_total_cents - refunded_cents) AS lifetime_cents,
               MAX(created_at)                       AS last_order
          FROM orders
-        WHERE email IS NOT NULL AND email != ''
+        WHERE tenant_id = :tenant AND email IS NOT NULL AND email != ''
         GROUP BY email
         ORDER BY ${orderBy}
         LIMIT ? OFFSET ?`,
@@ -38,10 +38,10 @@ export async function listCustomers(
 }
 
 /** Distinct customer count (for the dashboard). */
-export async function countCustomers(db: D1Database): Promise<number> {
+export async function countCustomers(db: TenantDb): Promise<number> {
   const row = await db
     .prepare(
-      "SELECT COUNT(DISTINCT email) AS n FROM orders WHERE email IS NOT NULL AND email != ''",
+      "SELECT COUNT(DISTINCT email) AS n FROM orders WHERE tenant_id = :tenant AND email IS NOT NULL AND email != ''",
     )
     .first<{ n: number }>();
   return row?.n ?? 0;
@@ -49,7 +49,7 @@ export async function countCustomers(db: D1Database): Promise<number> {
 
 /** Aggregate for one customer, used by the detail header independently of its page. */
 export async function getCustomerSummary(
-  db: D1Database,
+  db: TenantDb,
   email: string,
 ): Promise<CustomerSummary | null> {
   return db
@@ -59,7 +59,7 @@ export async function getCustomerSummary(
               SUM(amount_total_cents - refunded_cents) AS lifetime_cents,
               MAX(created_at) AS last_order
          FROM orders
-        WHERE email = ?
+        WHERE tenant_id = :tenant AND email = ?
         GROUP BY email`,
     )
     .bind(email)
@@ -68,13 +68,15 @@ export async function getCustomerSummary(
 
 /** One page of orders for a customer email, newest first. */
 export async function getCustomerOrders(
-  db: D1Database,
+  db: TenantDb,
   email: string,
   limit = 50,
   offset = 0,
 ): Promise<Order[]> {
   const { results } = await db
-    .prepare('SELECT * FROM orders WHERE email = ? ORDER BY created_at DESC LIMIT ? OFFSET ?')
+    .prepare(
+      'SELECT * FROM orders WHERE tenant_id = :tenant AND email = ? ORDER BY created_at DESC LIMIT ? OFFSET ?',
+    )
     .bind(email, limit, offset)
     .all<Order>();
   return results ?? [];

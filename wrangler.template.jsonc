@@ -1,8 +1,8 @@
 {
-  // Template for a provisioned instance. scripts/provision-cf.sh fills the __…__
-  // placeholders, renders this to ./wrangler.jsonc, deploys, then restores the
-  // original. Keep shared runtime settings in sync with wrangler.jsonc; bindings
-  // intentionally differ because this template defaults to free-plan resources.
+  // Template for a Storepier deployment: ONE Worker that serves every store from ONE pooled D1 database. scripts/provision-cf.sh fills
+  // the __…__ placeholders, renders this to ./wrangler.jsonc, deploys, then restores the original. Keep shared runtime settings in sync with
+  // wrangler.jsonc; bindings intentionally differ because this template defaults to free-plan resources. Adding a store afterwards
+  // writes rows (see /op, or provisionStore in src/features/tenant/provision.ts): it never needs a new binding or a redeploy.
   //
   // FREE-PLAN DEFAULT: only D1 + R2 — both included on the Cloudflare free plan.
   // Every other integration degrades gracefully when its binding is absent; add a
@@ -23,9 +23,12 @@
   "main": "./src/worker.ts",
   "compatibility_date": "2026-07-20",
   "compatibility_flags": ["nodejs_compat"],
-  // Recurring jobs (handler: src/worker.ts) — retries queued notifications and
-  // releases expired inventory holds without waiting for the next shopper.
-  "triggers": { "crons": ["*/5 * * * *"] },
+  // Launch mode: workers.dev, stores at /s/<slug>, no routes. workers_dev is set explicitly because adding any `routes` later
+  // would otherwise switch workers.dev off on the next deploy.
+  "workers_dev": true,
+  // ONE trigger drives the job dispatcher (src/features/cron/dispatcher.ts) every 2 minutes: order-email retries, inventory
+  // holds, and the queued-email outbox. Jobs have their own intervals; adding one never adds a trigger.
+  "triggers": { "crons": ["*/2 * * * *"] },
   "observability": { "enabled": true, "traces": { "enabled": true, "head_sampling_rate": 1 } },
   // Fresh instances begin on workers.dev and therefore stay uncached. A later
   // custom-domain config may enable this only alongside CANONICAL_ORIGIN and
@@ -49,14 +52,17 @@
       "simple": { "limit": 60, "period": 60 }
     }
   ],
+  // The pooled database: every store's rows (tenant_id on each) plus the tenant registry.
   "d1_databases": [
     {
-      "binding": "DB",
+      "binding": "DB_POOL",
       "database_name": "__DB_NAME__",
       "database_id": "__DB_ID__",
-      "migrations_dir": "migrations"
+      "migrations_dir": "migrations-pool"
     }
   ],
+  // Operator sign-in nonces and platform job state (/op).
+  "kv_namespaces": [{ "binding": "PLATFORM_KV", "id": "__KV_ID__" }],
   "r2_buckets": [
     { "binding": "BUCKET", "bucket_name": "__BUCKET__" },
     // Private deliverables: never enable r2.dev or attach a custom domain.
@@ -64,7 +70,14 @@
   ],
   "vars": {
     "STORE_NAME": "My Shop",
-    "TIME_ZONE": "UTC"
+    "TIME_ZONE": "UTC",
+    // The platform host's origin, e.g. https://storepier.<account>.workers.dev. scripts/provision-cf.sh fills it from the
+    // deploy output when you do not pass --base-origin. Empty = any host that is not a store's own hostname is the platform host.
+    "STOREPIER_BASE_ORIGIN": "__BASE_ORIGIN__",
+    // Comma-separated operator emails allowed to sign in at /op.
+    "PLATFORM_ADMINS": "__PLATFORM_ADMINS__",
+    // Verified sender address on the platform's Brevo account (the API key is the secret BREVO_API_KEY). Leave empty to keep Brevo off.
+    "BREVO_SENDER_EMAIL": "__BREVO_SENDER__"
     // Serve product images from an R2 custom domain (bypasses the Worker /images
     // route and unlocks on-demand delivery in Admin); connect a public custom
     // domain to the bucket first. See README.

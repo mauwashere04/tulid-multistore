@@ -1,11 +1,12 @@
-// Create and seed the LOCAL tenant databases: for every tenant in src/features/tenant/tenants.json, apply the repo's
-// migrations to its D1 binding, then load seed-<slug>.sql if that file exists (different products and store names
-// per store). Local only (--local); nothing touches Cloudflare.
-//   node tools/seed-tenants.mjs                 migrate + seed every active tenant
+// Create and seed the LOCAL pooled database (DB_POOL): apply migrations-pool/, then for every sample store in
+// tools/sample-tenants.json write its registry rows (tenants + tenant_hostnames), load seed-<slug>.sql (products,
+// settings and theme install, every row carrying the store's tenant_id) and its three categories. Local only
+// (--local); nothing touches Cloudflare. Safe to run again: every statement is skipped when its row already exists.
+//   node tools/seed-tenants.mjs                 migrate + seed every active sample store
 //   node tools/seed-tenants.mjs --migrate-only  migrations only (npm run db:migrate)
-//   node tools/seed-tenants.mjs --slug alpha    one tenant
+//   node tools/seed-tenants.mjs --slug alpha    one store
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,7 +20,7 @@ function run(...a) {
   const res = spawnSync(process.execPath, [wr, ...a], {
     cwd: root,
     encoding: 'utf8',
-    timeout: 600_000, // a fresh 40-file migration run is slow on Windows
+    timeout: 600_000, // a fresh migration run is slow on Windows
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   if (res.status !== 0) {
@@ -28,10 +29,11 @@ function run(...a) {
   }
 }
 
-const registry = JSON.parse(readFileSync(join(root, 'src', 'features', 'tenant', 'tenants.json'), 'utf8'));
-const tenants = registry.tenants.filter((t) => t.status !== 'suspended' && (!only || t.slug === only));
+const sample = JSON.parse(readFileSync(join(root, 'tools', 'sample-tenants.json'), 'utf8'));
+const POOL = sample.pool.binding;
+const tenants = sample.tenants.filter((t) => t.status !== 'suspended' && (!only || t.slug === only));
 if (tenants.length === 0) {
-  console.error('No matching tenants in tenants.json.');
+  console.error('No matching sample stores in tools/sample-tenants.json.');
   process.exit(1);
 }
 
@@ -54,33 +56,61 @@ const CATEGORIES = {
   ],
 };
 
-function categoryStatements(rows) {
+const q = (s) => `'${String(s).replaceAll("'", "''")}'`;
+
+/** The tenants row and its hostnames. INSERT OR IGNORE: an existing store is left exactly as it is. */
+function registrySql(t) {
+  const lines = [
+    `INSERT OR IGNORE INTO tenants (id, slug, name, status, shard, currency, theme_id, canonical_origin, created_at) VALUES (${q(t.slug)}, ${q(t.slug)}, ${q(t.name)}, ${q(t.status)}, ${q(POOL)}, ${q(t.currency)}, ${q(t.themeId)}, ${q(t.canonicalOrigin)}, ${q(t.createdAt)});`,
+  ];
+  t.hostnames.forEach((h, i) => {
+    lines.push(`INSERT OR IGNORE INTO tenant_hostnames (hostname, tenant_id, is_primary) VALUES (${q(h)}, ${q(t.slug)}, ${i === 0 ? 1 : 0});`);
+  });
+  return lines.join('\n');
+}
+
+function categoryStatements(tenantId, rows) {
+  const t = q(tenantId);
   const sql = [];
   for (const [name, slug, products] of rows) {
     sql.push(
-      `INSERT INTO categories (name, slug) SELECT '${name}', '${slug}' WHERE NOT EXISTS (SELECT 1 FROM categories WHERE slug = '${slug}')`,
+      `INSERT INTO categories (tenant_id, name, slug) SELECT ${t}, ${q(name)}, ${q(slug)} WHERE NOT EXISTS (SELECT 1 FROM categories WHERE tenant_id = ${t} AND slug = ${q(slug)})`,
     );
     for (const product of products) {
       sql.push(
-        `INSERT INTO product_categories (product_id, category_id) SELECT p.id, c.id FROM products p JOIN categories c ON c.slug = '${slug}' WHERE p.slug = '${product}' AND NOT EXISTS (SELECT 1 FROM product_categories pc WHERE pc.product_id = p.id AND pc.category_id = c.id)`,
+        `INSERT INTO product_categories (tenant_id, product_id, category_id) SELECT ${t}, p.id, c.id FROM products p JOIN categories c ON c.slug = ${q(slug)} AND c.tenant_id = ${t} WHERE p.tenant_id = ${t} AND p.slug = ${q(product)} AND NOT EXISTS (SELECT 1 FROM product_categories pc WHERE pc.tenant_id = ${t} AND pc.product_id = p.id AND pc.category_id = c.id)`,
       );
     }
   }
   return sql;
 }
 
+run('d1', 'migrations', 'apply', POOL, '--local');
+console.log(`${POOL}: migrations applied`);
+
+const tmp = join(root, '.wrangler', 'tmp');
+mkdirSync(tmp, { recursive: true });
+
 for (const t of tenants) {
-  run('d1', 'migrations', 'apply', t.dbBinding, '--local');
-  console.log(`${t.dbBinding} (${t.slug}): migrations applied`);
-  const seed = `seed-${t.slug}.sql`;
-  if (!migrateOnly && existsSync(join(root, seed))) {
-    run('d1', 'execute', t.dbBinding, '--local', `--file=./${seed}`);
-    console.log(`${t.dbBinding} (${t.slug}): ${seed} loaded`);
+  if (migrateOnly) continue;
+  const registryFile = join(tmp, `seed-registry-${t.slug}.sql`);
+  writeFileSync(registryFile, registrySql(t));
+  try {
+    run('d1', 'execute', POOL, '--local', `--file=${registryFile}`);
+  } finally {
+    rmSync(registryFile, { force: true });
   }
-  if (!migrateOnly && CATEGORIES[t.slug]) {
-    for (const sql of categoryStatements(CATEGORIES[t.slug])) {
-      run('d1', 'execute', t.dbBinding, '--local', '--command', sql);
+  console.log(`${POOL} (${t.slug}): registry rows written`);
+
+  const seed = `seed-${t.slug}.sql`;
+  if (existsSync(join(root, seed))) {
+    run('d1', 'execute', POOL, '--local', `--file=./${seed}`);
+    console.log(`${POOL} (${t.slug}): ${seed} loaded`);
+  }
+  if (CATEGORIES[t.slug]) {
+    for (const sql of categoryStatements(t.slug, CATEGORIES[t.slug])) {
+      run('d1', 'execute', POOL, '--local', '--command', sql);
     }
-    console.log(`${t.dbBinding} (${t.slug}): categories seeded`);
+    console.log(`${POOL} (${t.slug}): categories seeded`);
   }
 }

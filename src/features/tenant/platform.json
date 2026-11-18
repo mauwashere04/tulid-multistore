@@ -1,0 +1,6 @@
+{
+  "platform": {
+    "hostnames": ["platform.localhost"],
+    "canonicalOrigin": "http://platform.localhost:8787"
+  }
+}

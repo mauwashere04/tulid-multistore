@@ -1,0 +1,219 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { D1Database } from '@cloudflare/workers-types';
+import { openPoolDb } from '../../../test/helpers/pool-db';
+import { b64urlEncode } from '../auth/hmac';
+import { resolveAddress, tenantIdHint, type Address, type AddressInput } from './addressing';
+import { provisionStatements, renameStoreSlug, validateNewTenant, type NewTenant } from './provision';
+import { invalidateRegistryCache, resolveSlug } from './registry';
+import { PlatformDb, TenantDb } from './tenantDb';
+
+/**
+ * The request resolver over a real local D1 with the real pooled migrations: host first, then path.
+ *
+ *   alpha   has its own hostname (alpha.example.com)       -> host mode
+ *   acme    has no hostname row at all                     -> path mode, /s/acme on the platform host
+ *   beta    has no hostname row either                     -> the "other store" in the cross-tenant probes
+ */
+const PLATFORM_ORIGIN = 'https://storepier.example.workers.dev';
+const PLATFORM_HOST = 'storepier.example.workers.dev';
+
+let d1: D1Database;
+let dispose: () => Promise<void>;
+let platform: PlatformDb;
+
+async function provision(input: NewTenant): Promise<void> {
+  expect(validateNewTenant(input)).toBeNull();
+  await platform.batch(provisionStatements(platform, new TenantDb(d1, input.id), input));
+}
+
+beforeAll(async () => {
+  ({ d1, dispose } = await openPoolDb());
+  platform = new PlatformDb(d1);
+  await provision({ id: 'alpha', name: 'Alpha', hostname: 'alpha.example.com' });
+  await provision({ id: 'acme', name: 'Acme Mugs', canonicalOrigin: PLATFORM_ORIGIN });
+  await provision({ id: 'beta', name: 'Beta', canonicalOrigin: PLATFORM_ORIGIN });
+});
+
+afterAll(async () => {
+  await dispose?.();
+});
+
+beforeEach(() => invalidateRegistryCache());
+
+function resolve(host: string, url: string, extra: Partial<AddressInput> = {}): Promise<Address> {
+  const u = new URL(url, `https://${host}`);
+  return resolveAddress({ host, pathname: u.pathname, searchParams: u.searchParams, baseOrigin: '', ...extra }, platform);
+}
+
+/** A value shaped like a session cookie or link token for `tenantId`. The signature is not checked by the resolver. */
+const signedFor = (tenantId: string) => `${b64urlEncode(JSON.stringify({ s: tenantId, u: 1 }))}.deadbeef`;
+
+describe('provisioning and slugs', () => {
+  it('gives every store a slug (its id unless one is chosen) and refuses bad or reserved ones', () => {
+    expect(validateNewTenant({ id: 'shop', name: 'Shop', hostname: 'shop.example.com' })).toBeNull();
+    expect(validateNewTenant({ id: 'shop', slug: 'app', name: 'Shop', hostname: 'shop.example.com' })).toMatch(/reserved/);
+    expect(validateNewTenant({ id: 'shop', slug: 'Shop!', name: 'Shop', hostname: 'shop.example.com' })).toMatch(/3 to 40/);
+    expect(validateNewTenant({ id: 'admin', name: 'Shop', hostname: 'shop.example.com' })).toMatch(/reserved/);
+    // No hostname and nowhere to be canonical.
+    expect(validateNewTenant({ id: 'shop', name: 'Shop' })).toMatch(/STOREPIER_BASE_ORIGIN/);
+  });
+
+  it('keeps slugs unique in the database', async () => {
+    await expect(
+      platform
+        .prepare("INSERT INTO tenants (id, name, canonical_origin, slug) VALUES ('dupe', 'Dupe', 'https://x.example.com', 'acme')")
+        .run(),
+    ).rejects.toThrow();
+    await expect(
+      platform
+        .prepare("INSERT INTO tenants (id, name, canonical_origin, slug) VALUES ('shout', 'Shout', 'https://x.example.com', 'NOT-A-SLUG')")
+        .run(),
+    ).rejects.toThrow();
+  });
+});
+
+describe('host mode: a store on its own hostname', () => {
+  it('resolves by Host, case and port ignored', async () => {
+    const a = await resolve('ALPHA.example.com:443', '/products/mug');
+    expect(a).toMatchObject({ kind: 'tenant', mode: 'host', area: 'store', inner: '/products/mug', links: { storeBase: '' } });
+    expect(a.kind === 'tenant' && a.tenant.id).toBe('alpha');
+  });
+
+  it('serves its admin at /app and redirects /admin there', async () => {
+    expect(await resolve('alpha.example.com', '/app/orders')).toMatchObject({ kind: 'tenant', area: 'admin', inner: '/admin/orders' });
+    expect(await resolve('alpha.example.com', '/app/api/products/7')).toMatchObject({ kind: 'tenant', area: 'admin', inner: '/api/admin/products/7' });
+    expect(await resolve('alpha.example.com', '/admin/orders')).toEqual({ kind: 'redirect', to: '/app/orders' });
+  });
+
+  it('cross-tenant probe: the host wins over a path that names another store', async () => {
+    expect(await resolve('alpha.example.com', '/s/acme/products/mug')).toEqual({ kind: 'notfound' });
+    expect(await resolve('alpha.example.com', '/hooks/acme/stripe')).toMatchObject({ kind: 'tenant', inner: '/api/webhook/acme/stripe' });
+    const hook = await resolve('alpha.example.com', '/hooks/acme/stripe');
+    expect(hook.kind === 'tenant' && hook.tenant.id).toBe('alpha');
+    // An admin session for another store does not move the request to that store either.
+    const admin = await resolve('alpha.example.com', '/app/orders', { adminCookie: signedFor('acme') });
+    expect(admin.kind === 'tenant' && admin.tenant.id).toBe('alpha');
+  });
+
+  it("sends the store's own path-mode URL to the short form", async () => {
+    expect(await resolve('alpha.example.com', '/s/alpha/products/mug')).toEqual({ kind: 'redirect', to: '/products/mug' });
+  });
+
+  it('never serves the operator console', async () => {
+    expect(await resolve('alpha.example.com', '/op')).toEqual({ kind: 'notfound' });
+    expect(await resolve('alpha.example.com', '/platform')).toEqual({ kind: 'redirect', to: '/op' });
+  });
+});
+
+describe('path mode: stores on the platform host', () => {
+  it('resolves /s/<slug> with no hostname row', async () => {
+    const a = await resolve(PLATFORM_HOST, '/s/acme/products/mug');
+    expect(a).toMatchObject({ kind: 'tenant', mode: 'path', area: 'store', inner: '/products/mug', links: { storeBase: '/s/acme' } });
+    expect(a.kind === 'tenant' && a.tenant.id).toBe('acme');
+    expect(await resolve(PLATFORM_HOST, '/s/acme')).toMatchObject({ kind: 'tenant', inner: '/' });
+  });
+
+  it('answers 404 for an unknown slug, a reserved slug, and a store page with no store', async () => {
+    expect(await resolve(PLATFORM_HOST, '/s/nosuchstore/')).toEqual({ kind: 'notfound' });
+    expect(await resolve(PLATFORM_HOST, '/s/admin/')).toEqual({ kind: 'notfound' });
+    expect(await resolve(PLATFORM_HOST, '/s/app/products')).toEqual({ kind: 'notfound' });
+    expect(await resolve(PLATFORM_HOST, '/products/mug')).toEqual({ kind: 'notfound' });
+  });
+
+  it('routes webhooks and the public API to the named store', async () => {
+    const hook = await resolve(PLATFORM_HOST, '/hooks/acme/stripe');
+    expect(hook).toMatchObject({ kind: 'tenant', mode: 'path', area: 'hook', inner: '/api/webhook/stripe' });
+    expect(hook.kind === 'tenant' && hook.tenant.id).toBe('acme');
+    expect(await resolve(PLATFORM_HOST, '/api/v1/stores/acme/products')).toMatchObject({ kind: 'tenant', area: 'api', inner: '/api/products' });
+    expect(await resolve(PLATFORM_HOST, '/api/v1/stores/nosuchstore/products')).toEqual({ kind: 'notfound' });
+  });
+
+  it('moves a store that has its own hostname to that hostname', async () => {
+    expect(await resolve(PLATFORM_HOST, '/s/alpha/products/mug')).toEqual({ kind: 'redirect', to: 'https://alpha.example.com/products/mug' });
+  });
+
+  it('serves the operator console and redirects /platform to it', async () => {
+    expect(await resolve(PLATFORM_HOST, '/op/login')).toMatchObject({ kind: 'operator', inner: '/platform/login' });
+    expect(await resolve(PLATFORM_HOST, '/platform/login')).toEqual({ kind: 'redirect', to: '/op/login' });
+    expect(await resolve(PLATFORM_HOST, '/')).toEqual({ kind: 'landing' });
+  });
+});
+
+describe('path mode: /app is shared, so the store comes from the session', () => {
+  it('uses the store in the admin session cookie', async () => {
+    const a = await resolve(PLATFORM_HOST, '/app/orders', { adminCookie: signedFor('acme') });
+    expect(a).toMatchObject({ kind: 'tenant', mode: 'path', area: 'admin', inner: '/admin/orders', links: { storeBase: '/s/acme' } });
+    expect(a.kind === 'tenant' && a.tenant.id).toBe('acme');
+    // A session is enough: the links need no ?store=.
+    expect(a.kind === 'tenant' && a.links.adminQuery).toBeUndefined();
+  });
+
+  it('asks which store when nothing says', async () => {
+    expect(await resolve(PLATFORM_HOST, '/app')).toEqual({ kind: 'choose-store' });
+    expect(await resolve(PLATFORM_HOST, '/app/login')).toEqual({ kind: 'choose-store' });
+    expect(await resolve(PLATFORM_HOST, '/app/orders', { adminCookie: signedFor('nosuchstore') })).toEqual({ kind: 'choose-store' });
+  });
+
+  it('lets the sign-in pages name the store in the URL, by slug or by the link token', async () => {
+    const login = await resolve(PLATFORM_HOST, '/app/login?store=acme');
+    expect(login).toMatchObject({ kind: 'tenant', inner: '/admin/login', links: { adminQuery: 'store=acme' } });
+    const verify = await resolve(PLATFORM_HOST, `/app/verify?token=${signedFor('beta')}`);
+    expect(verify.kind === 'tenant' && verify.tenant.id).toBe('beta');
+    // A store named in the URL does not open any other admin page; it only leads to that store's sign-in.
+    expect(await resolve(PLATFORM_HOST, '/app/orders?store=acme')).toEqual({ kind: 'redirect', to: '/app/login', temporary: true });
+  });
+
+  it('the URL cannot switch an existing session to another store outside the sign-in pages', async () => {
+    const a = await resolve(PLATFORM_HOST, '/app/orders?store=beta', { adminCookie: signedFor('acme') });
+    expect(a.kind === 'tenant' && a.tenant.id).toBe('acme');
+  });
+
+  it('only reads a tenant id out of a signed value; it is a hint, not proof', () => {
+    expect(tenantIdHint(signedFor('acme'))).toBe('acme');
+    expect(tenantIdHint('not-base64!.sig')).toBeNull();
+    expect(tenantIdHint(`${b64urlEncode(JSON.stringify({ s: '../etc' }))}.sig`)).toBeNull();
+    expect(tenantIdHint(null)).toBeNull();
+  });
+});
+
+describe('STOREPIER_BASE_ORIGIN', () => {
+  it('when set, only that host is the platform host', async () => {
+    expect(await resolve(PLATFORM_HOST, '/s/acme/', { baseOrigin: PLATFORM_ORIGIN })).toMatchObject({ kind: 'tenant' });
+    expect(await resolve('stranger.example.net', '/s/acme/', { baseOrigin: PLATFORM_ORIGIN })).toEqual({ kind: 'notfound' });
+    // A store's own hostname still resolves: hosts are checked first.
+    expect(await resolve('alpha.example.com', '/', { baseOrigin: PLATFORM_ORIGIN })).toMatchObject({ kind: 'tenant', mode: 'host' });
+  });
+});
+
+describe('renaming a store', () => {
+  it('redirects the old slug to the new one and frees nothing for other stores', async () => {
+    await renameStoreSlug('beta', 'beta-goods', platform);
+
+    const current = await resolve(PLATFORM_HOST, '/s/beta-goods/products/mug');
+    expect(current.kind === 'tenant' && current.tenant.id).toBe('beta');
+    expect(current.kind === 'tenant' && current.tenant.urlSlug).toBe('beta-goods');
+    // The tenant id (and with it every row, R2 key and signing key) did not change.
+    expect(current.kind === 'tenant' && current.tenant.slug).toBe('beta');
+
+    expect(await resolve(PLATFORM_HOST, '/s/beta/products/mug')).toEqual({ kind: 'redirect', to: '/s/beta-goods/products/mug' });
+    expect(await resolve(PLATFORM_HOST, '/hooks/beta/stripe')).toEqual({ kind: 'redirect', to: '/hooks/beta-goods/stripe' });
+    expect(await resolveSlug('beta', platform)).toEqual({ movedTo: 'beta-goods' });
+
+    // Another store cannot take a slug that still redirects, or one that is in use.
+    await expect(renameStoreSlug('acme', 'beta', platform)).rejects.toThrow(/taken/);
+    await expect(renameStoreSlug('acme', 'beta-goods', platform)).rejects.toThrow(/taken/);
+    await expect(renameStoreSlug('acme', 'admin', platform)).rejects.toThrow(/reserved/);
+  });
+
+  it('stops redirecting once the history row expires', async () => {
+    await d1.prepare("UPDATE tenant_slug_history SET expires_at = datetime('now', '-1 day') WHERE old_slug = 'beta'").run();
+    invalidateRegistryCache();
+    expect(await resolve(PLATFORM_HOST, '/s/beta/products/mug')).toEqual({ kind: 'notfound' });
+    // An expired slug can be claimed again.
+    await renameStoreSlug('beta', 'beta', platform);
+    invalidateRegistryCache();
+    const back = await resolve(PLATFORM_HOST, '/s/beta/');
+    expect(back.kind === 'tenant' && back.tenant.id).toBe('beta');
+    expect(await resolve(PLATFORM_HOST, '/s/beta-goods/')).toEqual({ kind: 'redirect', to: '/s/beta/' });
+  });
+});

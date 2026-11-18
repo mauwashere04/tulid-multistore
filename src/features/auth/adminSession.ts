@@ -1,12 +1,14 @@
 import type { AstroCookies } from 'astro';
 import { currentTenant, tenantDb } from '../tenant/context';
+import { ADMIN_COOKIE_PATH } from '../tenant/storeUrl';
 import { deriveSecret } from './derive';
 import { b64urlDecode, b64urlEncode, constantTimeEqual, hmacHex } from './hmac';
 import { isRole, type Role } from './roles';
 import { getUserById } from './users';
 
 /**
- * Admin session: a host-only cookie.
+ * Admin session: a host-only cookie scoped to the admin (Path=/app), so it is never sent to a storefront, and on
+ * the shared platform host never to another store's pages under /s/<slug>.
  *
  *   value   = base64url(JSON payload) "." hex(HMAC-SHA256(derive(AUTH_SECRET, "session:<slug>"), base64url part))
  *   payload = { s: slug, u: user id, r: role, v: credential_version, x: expiry, m?: email (platform only) }
@@ -69,7 +71,7 @@ export async function readSession(value: string | null | undefined, nowSeconds =
 
 async function platformVersion(): Promise<number> {
   const row = await tenantDb()
-    .prepare("SELECT value FROM settings WHERE key = 'platform_credential_version'")
+    .prepare("SELECT value FROM settings WHERE tenant_id = :tenant AND key = 'platform_credential_version'")
     .first<{ value: string }>();
   return Number(row?.value ?? 1) || 1;
 }
@@ -116,9 +118,9 @@ export async function startPlatformSession(cookies: AstroCookies, email: string,
 }
 
 function setSessionCookie(cookies: AstroCookies, token: string, maxAge: number, secure: boolean): void {
-  cookies.set(SESSION_COOKIE, token, { httpOnly: true, secure, sameSite: 'lax', path: '/', maxAge });
+  cookies.set(SESSION_COOKIE, token, { httpOnly: true, secure, sameSite: 'lax', path: ADMIN_COOKIE_PATH, maxAge });
 }
 
 export function clearSession(cookies: AstroCookies): void {
-  cookies.delete(SESSION_COOKIE, { path: '/' });
+  cookies.delete(SESSION_COOKIE, { path: ADMIN_COOKIE_PATH });
 }

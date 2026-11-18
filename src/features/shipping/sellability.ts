@@ -7,7 +7,7 @@
  * has, so ordinary product saves never pay for it.
  */
 
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 
 /**
  * Active, shippable products with at least one PURCHASABLE choice whose resolved
@@ -21,25 +21,26 @@ import type { D1Database } from '@cloudflare/workers-types';
 const MISSING_WEIGHT_SQL = `
   SELECT COUNT(*) AS n
     FROM products p
-   WHERE p.active = 1
+   WHERE p.tenant_id = :tenant
+     AND p.active = 1
      AND p.requires_shipping = 1
      AND (
            (NOT EXISTS (SELECT 1 FROM product_variants v
-                         WHERE v.product_id = p.id AND v.active = 1)
+                         WHERE v.tenant_id = :tenant AND v.product_id = p.id AND v.active = 1)
             AND p.weight_grams IS NULL)
         OR EXISTS (SELECT 1 FROM product_variants v
-                    WHERE v.product_id = p.id AND v.active = 1
+                    WHERE v.tenant_id = :tenant AND v.product_id = p.id AND v.active = 1
                       AND COALESCE(v.weight_grams, p.weight_grams) IS NULL)
          )`;
 
-export async function countProductsMissingWeight(db: D1Database): Promise<number> {
+export async function countProductsMissingWeight(db: TenantDb): Promise<number> {
   const row = await db.prepare(MISSING_WEIGHT_SQL).first<{ n: number }>();
   return row?.n ?? 0;
 }
 
 /** A few names for the error message, so the merchant knows where to start. */
 export async function sampleProductsMissingWeight(
-  db: D1Database,
+  db: TenantDb,
   limit = 5,
 ): Promise<string[]> {
   const { results } = await db

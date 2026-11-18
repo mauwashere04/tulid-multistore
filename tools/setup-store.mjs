@@ -1,43 +1,44 @@
-// One-off: finish the first-run setup wizard (POST /admin/setup), then log in (POST /admin/login) and save the
-// admin session cookie to .spike/admin-cookie.txt. Without this every storefront page redirects to /admin/setup.
+// Sign in to a LOCAL store's admin and save the session cookie to .spike/admin-cookie.txt, for tools/smoke.mjs.
 //
-// Local-dev quirk: the wizard saves everything, then calls the Workers cache purge API, which does not exist in
-// local workerd ("purger.purge is not a function"), so it answers 500 and sets no cookie. The data IS saved, so the
-// script logs in afterwards instead of relying on the wizard's auto-login.
+// Admins have no password: they sign in with a single-use link. This issues an owner invitation for the store (the same
+// Node signer scripts/add-store.mjs uses, row written into the local pooled database), accepts it at /app/verify, and
+// keeps the admin_session cookie. The seeded stores already have the first-run wizard done (setup_complete), so there is
+// nothing else to set up.
 //
-// Usage: node tools/setup-store.mjs [baseUrl] [host]
-//   host   optional Host header (tenant hostname, e.g. alpha.localhost) for the multi-tenant spike.
+// Usage: node tools/setup-store.mjs [baseUrl] [host] [slug]
+//   baseUrl  where the dev server listens (default http://127.0.0.1:8787)
+//   host     the Host header (default alpha.localhost); a store with no hostname uses the platform host, platform.localhost
+//   slug     the store's id (default: the first label of the host, which fits alpha.localhost, beta.localhost, ...)
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FORM_HEADERS, form, noKeepAlive, req } from './lib/req.mjs';
+import { issueInvite } from './lib/links.mjs';
 
-export const ADMIN_PASSWORD = 'spike-admin-pass-1'; // local spike only
+noKeepAlive();
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const base = process.argv[2] ?? 'http://localhost:8787';
-const host = process.argv[3];
+const base = process.argv[2] ?? 'http://127.0.0.1:8787';
+const host = process.argv[3] ?? 'alpha.localhost';
+const slug = process.argv[4] ?? host.split('.')[0];
+const hostHeader = host.includes(':') ? host : `${host}:${new URL(base).port || 8787}`;
 
-const headers = { 'content-type': 'application/x-www-form-urlencoded', origin: base };
-if (host) headers.host = host;
+const email = `owner@${slug}.test`;
+const invite = issueInvite({ slug, email, role: 'owner' });
+const token = new URL(invite.url).searchParams.get('token');
 
-async function post(path, fields) {
-  return fetch(base + path, { method: 'POST', headers, redirect: 'manual', body: new URLSearchParams(fields) });
-}
-
-const setup = await post('/admin/setup', {
-  store_name: 'Spike Shop',
-  time_zone: 'UTC',
-  admin_password: ADMIN_PASSWORD,
+const res = await req(base, '/app/verify', {
+  method: 'POST',
+  host: hostHeader,
+  headers: FORM_HEADERS(`http://${hostHeader}`),
+  body: form({ token }),
 });
-console.log(`POST /admin/setup -> ${setup.status} ${setup.headers.get('location') ?? ''}`);
+console.log(`POST /app/verify -> ${res.status} ${res.headers.location ?? ''}`);
 
-const login = await post('/admin/login', { password: ADMIN_PASSWORD });
-console.log(`POST /admin/login -> ${login.status} ${login.headers.get('location') ?? ''}`);
-
-const setCookie = login.headers.getSetCookie().find((c) => c.startsWith('admin_session='));
+const setCookie = res.setCookie.find((c) => c.startsWith('admin_session='));
 if (!setCookie) {
-  console.error('No admin_session cookie returned from login.');
+  console.error('No admin_session cookie came back. Is the dev server running with this store seeded (node tools/seed-tenants.mjs)?');
   process.exit(1);
 }
 mkdirSync(join(root, '.spike'), { recursive: true });
 writeFileSync(join(root, '.spike', 'admin-cookie.txt'), setCookie.split(';')[0] + '\n');
-console.log('Saved admin session cookie to .spike/admin-cookie.txt');
+console.log(`Saved the ${slug} admin session cookie to .spike/admin-cookie.txt (sign-in as ${email}).`);

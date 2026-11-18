@@ -1,4 +1,5 @@
-import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types';
+import type { D1PreparedStatement } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb.ts';
 import { catalogPath, resolveHomePath } from '../settings/home.ts';
 import { withPublicId } from '../ids/publicId.ts';
 
@@ -112,12 +113,12 @@ export const EMPTY_MENUS: Menus = { header: [], footer: [] };
 export const MENU_ITEMS_SQL = `
 WITH bounded AS (
   SELECT * FROM (
-    SELECT * FROM menu_items WHERE location = 'header'
+    SELECT * FROM menu_items WHERE tenant_id = :tenant AND location = 'header'
      ORDER BY position, id LIMIT ${MENU_CAPS.header}
   )
   UNION ALL
   SELECT * FROM (
-    SELECT * FROM menu_items WHERE location = 'footer'
+    SELECT * FROM menu_items WHERE tenant_id = :tenant AND location = 'footer'
      ORDER BY position, id LIMIT ${MENU_CAPS.footer}
   )
 )
@@ -143,9 +144,9 @@ SELECT
     WHEN 'category' THEN CASE WHEN c.id IS NOT NULL THEN 1 ELSE 0 END
   END AS available
 FROM bounded mi
-LEFT JOIN pages      pg ON mi.target_type = 'page'     AND pg.id = mi.target_id
-LEFT JOIN products   pr ON mi.target_type = 'product'  AND pr.id = mi.target_id
-LEFT JOIN categories c  ON mi.target_type = 'category' AND c.id  = mi.target_id
+LEFT JOIN pages      pg ON mi.target_type = 'page'     AND pg.id = mi.target_id AND pg.tenant_id = :tenant
+LEFT JOIN products   pr ON mi.target_type = 'product'  AND pr.id = mi.target_id AND pr.tenant_id = :tenant
+LEFT JOIN categories c  ON mi.target_type = 'category' AND c.id  = mi.target_id AND c.tenant_id = :tenant
 ORDER BY mi.location, mi.position, mi.id`;
 
 /**
@@ -208,7 +209,7 @@ export function visibleItems(items: MenuItem[]): MenuItem[] {
 }
 
 export async function getMenus(
-  db: D1Database,
+  db: TenantDb,
   homePage: string | null | undefined,
 ): Promise<Menus> {
   const { results } = await db.prepare(MENU_ITEMS_SQL).all<MenuItemRow>();
@@ -251,7 +252,7 @@ export type AddResult = { ok: true; id: number } | { ok: false; reason: AddFailu
  * for a genuine race where two requests both pass this guard.
  */
 export async function addMenuItem(
-  db: D1Database,
+  db: TenantDb,
   input: {
     location: MenuLocation;
     targetType: MenuTargetType;
@@ -266,20 +267,20 @@ export async function addMenuItem(
     const result = await withPublicId('navItem', (publicId) =>
       db
         .prepare(
-          `INSERT INTO menu_items (location, target_type, target_id, label, position, public_id)
-           SELECT ?1, ?2, ?3, ?4,
-                  (SELECT COALESCE(MAX(position), -1) + 1 FROM menu_items WHERE location = ?1),
+          `INSERT INTO menu_items (tenant_id, location, target_type, target_id, label, position, public_id)
+           SELECT :tenant, ?1, ?2, ?3, ?4,
+                  (SELECT COALESCE(MAX(position), -1) + 1 FROM menu_items WHERE tenant_id = :tenant AND location = ?1),
                   ?6
-            WHERE (SELECT COUNT(*) FROM menu_items WHERE location = ?1) < ?5
+            WHERE (SELECT COUNT(*) FROM menu_items WHERE tenant_id = :tenant AND location = ?1) < ?5
               AND (
                     (?2 IN ('home', 'catalog') AND ?3 IS NULL)
-                 OR (?2 = 'page'     AND EXISTS (SELECT 1 FROM pages      WHERE id = ?3 AND published = 1))
-                 OR (?2 = 'product'  AND EXISTS (SELECT 1 FROM products   WHERE id = ?3 AND active = 1))
-                 OR (?2 = 'category' AND EXISTS (SELECT 1 FROM categories WHERE id = ?3))
+                 OR (?2 = 'page'     AND EXISTS (SELECT 1 FROM pages      WHERE tenant_id = :tenant AND id = ?3 AND published = 1))
+                 OR (?2 = 'product'  AND EXISTS (SELECT 1 FROM products   WHERE tenant_id = :tenant AND id = ?3 AND active = 1))
+                 OR (?2 = 'category' AND EXISTS (SELECT 1 FROM categories WHERE tenant_id = :tenant AND id = ?3))
               )
               AND NOT (
                     ?2 IN ('home', 'catalog')
-                AND EXISTS (SELECT 1 FROM menu_items WHERE location = ?1 AND target_type = ?2)
+                AND EXISTS (SELECT 1 FROM menu_items WHERE tenant_id = :tenant AND location = ?1 AND target_type = ?2)
               )`,
         )
         .bind(location, targetType, targetId, label, cap, publicId)
@@ -302,20 +303,22 @@ export async function addMenuItem(
 }
 
 async function diagnoseAddFailure(
-  db: D1Database,
+  db: TenantDb,
   location: MenuLocation,
   targetType: MenuTargetType,
   cap: number,
 ): Promise<AddFailure> {
   if (isSingleton(targetType)) {
     const dupe = await db
-      .prepare('SELECT 1 AS x FROM menu_items WHERE location = ? AND target_type = ? LIMIT 1')
+      .prepare(
+        'SELECT 1 AS x FROM menu_items WHERE tenant_id = :tenant AND location = ? AND target_type = ? LIMIT 1',
+      )
       .bind(location, targetType)
       .first<{ x: number }>();
     if (dupe) return 'duplicate';
   }
   const count = await db
-    .prepare('SELECT COUNT(*) AS c FROM menu_items WHERE location = ?')
+    .prepare('SELECT COUNT(*) AS c FROM menu_items WHERE tenant_id = :tenant AND location = ?')
     .bind(location)
     .first<{ c: number }>();
   return (count?.c ?? 0) >= cap ? 'full' : 'unavailable';
@@ -323,11 +326,11 @@ async function diagnoseAddFailure(
 
 /** Menu-item row id for a nav_ public ID (boundary resolution; null if missing). */
 export async function getMenuItemIdByPublicId(
-  db: D1Database,
+  db: TenantDb,
   publicId: string,
 ): Promise<number | null> {
   const row = await db
-    .prepare('SELECT id FROM menu_items WHERE public_id = ?')
+    .prepare('SELECT id FROM menu_items WHERE tenant_id = :tenant AND public_id = ?')
     .bind(publicId)
     .first<{ id: number }>();
   return row?.id ?? null;
@@ -335,11 +338,11 @@ export async function getMenuItemIdByPublicId(
 
 /** public_id → row id for one menu, for resolving a submitted reorder list. */
 export async function menuItemIdsByPublicId(
-  db: D1Database,
+  db: TenantDb,
   location: MenuLocation,
 ): Promise<Map<string, number>> {
   const { results } = await db
-    .prepare('SELECT id, public_id FROM menu_items WHERE location = ?')
+    .prepare('SELECT id, public_id FROM menu_items WHERE tenant_id = :tenant AND location = ?')
     .bind(location)
     .all<{ id: number; public_id: string | null }>();
   const map = new Map<string, number>();
@@ -349,16 +352,19 @@ export async function menuItemIdsByPublicId(
   return map;
 }
 
-export async function removeMenuItem(db: D1Database, id: number): Promise<void> {
-  await db.prepare('DELETE FROM menu_items WHERE id = ?').bind(id).run();
+export async function removeMenuItem(db: TenantDb, id: number): Promise<void> {
+  await db.prepare('DELETE FROM menu_items WHERE tenant_id = :tenant AND id = ?').bind(id).run();
 }
 
 export async function setMenuItemLabel(
-  db: D1Database,
+  db: TenantDb,
   id: number,
   label: string | null,
 ): Promise<void> {
-  await db.prepare('UPDATE menu_items SET label = ? WHERE id = ?').bind(label, id).run();
+  await db
+    .prepare('UPDATE menu_items SET label = ? WHERE tenant_id = :tenant AND id = ?')
+    .bind(label, id)
+    .run();
 }
 
 /**
@@ -369,12 +375,12 @@ export async function setMenuItemLabel(
  * choose and cannot predict.
  */
 export async function moveMenuItem(
-  db: D1Database,
+  db: TenantDb,
   id: number,
   direction: 'up' | 'down',
 ): Promise<void> {
   const item = await db
-    .prepare('SELECT id, location, position FROM menu_items WHERE id = ?')
+    .prepare('SELECT id, location, position FROM menu_items WHERE tenant_id = :tenant AND id = ?')
     .bind(id)
     .first<{ id: number; location: MenuLocation; position: number }>();
   if (!item) return;
@@ -385,10 +391,10 @@ export async function moveMenuItem(
     .prepare(
       direction === 'up'
         ? `SELECT id, position FROM menu_items
-            WHERE location = ?1 AND (position < ?2 OR (position = ?2 AND id < ?3))
+            WHERE tenant_id = :tenant AND location = ?1 AND (position < ?2 OR (position = ?2 AND id < ?3))
             ORDER BY position DESC, id DESC LIMIT 1`
         : `SELECT id, position FROM menu_items
-            WHERE location = ?1 AND (position > ?2 OR (position = ?2 AND id > ?3))
+            WHERE tenant_id = :tenant AND location = ?1 AND (position > ?2 OR (position = ?2 AND id > ?3))
             ORDER BY position ASC, id ASC LIMIT 1`,
     )
     .bind(item.location, item.position, item.id)
@@ -396,8 +402,12 @@ export async function moveMenuItem(
   if (!neighbour) return;
 
   await db.batch([
-    db.prepare('UPDATE menu_items SET position = ? WHERE id = ?').bind(neighbour.position, item.id),
-    db.prepare('UPDATE menu_items SET position = ? WHERE id = ?').bind(item.position, neighbour.id),
+    db
+      .prepare('UPDATE menu_items SET position = ? WHERE tenant_id = :tenant AND id = ?')
+      .bind(neighbour.position, item.id),
+    db
+      .prepare('UPDATE menu_items SET position = ? WHERE tenant_id = :tenant AND id = ?')
+      .bind(item.position, neighbour.id),
   ]);
 }
 
@@ -417,7 +427,7 @@ export async function moveMenuItem(
  * it belongs to.
  */
 export async function reorderMenuItems(
-  db: D1Database,
+  db: TenantDb,
   location: MenuLocation,
   ids: number[],
 ): Promise<boolean> {
@@ -430,7 +440,7 @@ export async function reorderMenuItems(
   // same reason. Validated here rather than in the route, so the browser is not
   // the correctness boundary.
   const { results } = await db
-    .prepare('SELECT id FROM menu_items WHERE location = ?')
+    .prepare('SELECT id FROM menu_items WHERE tenant_id = :tenant AND location = ?')
     .bind(location)
     .all<{ id: number }>();
   const current = new Set((results ?? []).map((r) => r.id));
@@ -450,7 +460,7 @@ export async function reorderMenuItems(
       db
         .prepare(
           `UPDATE menu_items SET position = CASE id ${cases} ELSE position END
-            WHERE location = ? AND id IN (${placeholders})`,
+            WHERE tenant_id = :tenant AND location = ? AND id IN (${placeholders})`,
         )
         .bind(...chunk, location, ...chunk),
     );
@@ -470,7 +480,7 @@ export async function reorderMenuItems(
  * merchant curates.
  */
 export async function catalogIsOrphaned(
-  db: D1Database,
+  db: TenantDb,
   homePage: string | null | undefined,
 ): Promise<boolean> {
   if (!homePage) return false; // '/' is the catalog; nothing to link to.
@@ -482,7 +492,7 @@ export async function catalogIsOrphaned(
   // the product list.
   if (!(await resolveHomePath(db, homePage))) return false;
   const found = await db
-    .prepare("SELECT 1 AS x FROM menu_items WHERE target_type = 'catalog' LIMIT 1")
+    .prepare("SELECT 1 AS x FROM menu_items WHERE tenant_id = :tenant AND target_type = 'catalog' LIMIT 1")
     .first<{ x: number }>();
   return !found;
 }

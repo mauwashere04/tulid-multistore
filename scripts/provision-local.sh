@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
 #
-# Set up THIS repo's local store: build, migrate, and (optionally) seed the local
-# D1 (standard .wrangler/state), then print how to run it. The dev server runs in
-# PROD MODE (admin gate active, unlike `astro dev`); secrets come from ./.dev.vars.
+# Set up THIS repo's LOCAL Storepier: build, migrate the pooled database (binding DB_POOL, every row carries tenant_id),
+# and (optionally) seed the three sample stores, then print how to run it. The Worker runs in PROD MODE (admin gate
+# active, unlike `astro dev`); secrets come from ./.dev.vars.
 #
-# One checkout = one local store. To run a SECOND, independent store, copy the repo
-# to another directory and run this there — each copy keeps its own local data.
-# (This is the local counterpart to provision-cf.sh, which creates a cloud instance.)
+# One checkout = one local platform holding MANY stores (they are rows in the one local D1, under .wrangler/state). To run a
+# second, independent platform, copy the repo to another directory and run this there.
+# (This is the local counterpart to provision-cf.sh, which creates the cloud platform.)
 #
 #   Usage:  scripts/provision-local.sh [--seed] [--no-build]
-#   --seed:     load ./seed.sql after migrating.
+#   --seed:     seed the sample stores alpha, beta and gamma (tools/seed-tenants.mjs). Without it only the schema is created.
 #   --no-build: skip `astro build` (reuse the existing dist/ — faster reruns).
 #
-# Auto-generates SECRETS_KEK + AUTH_SECRET into .dev.vars if missing (idempotent),
-# so the encrypted key vault and admin sessions work locally with no manual setup.
+# Auto-generates SECRETS_KEK, AUTH_SECRET and STOREPIER_MASTER_KEY into .dev.vars if missing (idempotent), so the encrypted
+# key vault, sessions and per-store secrets work locally with no manual setup.
+# Add another store with:  node --experimental-strip-types scripts/add-store.mjs --slug <slug> --name "<Name>" [--seed]
 # Reset this repo's local data with:  npm run destroy:local
 set -euo pipefail
 
@@ -30,12 +31,11 @@ done
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-W="npx --yes wrangler"
 GEN="dist/server/wrangler.json"        # adapter-generated config (has main + bindings)
 
 # Locally there's no Worker secret store — secrets come from .dev.vars. Generate the
-# two the store needs (SECRETS_KEK encrypts the D1 key vault; AUTH_SECRET signs admin
-# + customer sessions) if they're not already set. Idempotent: never overwrites an
+# three the platform needs (SECRETS_KEK encrypts the D1 key vault; AUTH_SECRET signs admin
+# + customer sessions; STOREPIER_MASTER_KEY wraps every store's data key) if they're not already set. Idempotent: never overwrites an
 # existing value. .dev.vars is gitignored, so these stay on your machine.
 ensure_devvar() {
   local name="$1"
@@ -49,6 +49,7 @@ ensure_devvar() {
 echo "▸ Ensuring local secrets in .dev.vars…"
 ensure_devvar SECRETS_KEK
 ensure_devvar AUTH_SECRET
+ensure_devvar STOREPIER_MASTER_KEY
 
 if [[ "$BUILD" == "1" || ! -f "$GEN" ]]; then
   echo "▸ [1/2] Building (astro build)…"
@@ -58,23 +59,29 @@ else
 fi
 [[ -f "$GEN" ]] || { echo "✗ $GEN missing — run without --no-build." >&2; exit 1; }
 
-echo "▸ [2/2] Migrating + seeding the local D1…"
-# CI=1 → wrangler skips the interactive "apply N migrations?" confirmation.
-CI=1 $W d1 migrations apply DB --local
+if [[ "$SEED" == "1" ]]; then WHAT=" + seeding the sample stores"; else WHAT=""; fi
+echo "▸ [2/2] Migrating the pooled database (DB_POOL, migrations-pool/)${WHAT}…"
+# tools/seed-tenants.mjs runs wrangler through tools/wr.mjs (CI=1 → no interactive "apply N migrations?" prompt).
 if [[ "$SEED" == "1" ]]; then
-  [[ -f seed.sql ]] && $W d1 execute DB --local --file=./seed.sql \
-    || echo "  (--seed given but ./seed.sql not found — skipped)"
+  node tools/seed-tenants.mjs
+else
+  node tools/seed-tenants.mjs --migrate-only
 fi
 
 cat <<EOF
 
-✓ Local store ready (this repo).
+✓ Local Storepier ready (this repo).
 
   Start it (PROD mode — admin gate active) with:
 
     npm run preview                 # add -- --port N for a custom port
 
-  Then: http://localhost:8787/   ·   admin http://localhost:8787/admin/setup
+  Then (port 8787):
+    stores (host mode)   http://alpha.localhost:8787/   beta.localhost   gamma.localhost   (after --seed)
+    store admin          http://alpha.localhost:8787/app
+    operator console     http://platform.localhost:8787/op
+    a store with no hostname:  http://platform.localhost:8787/s/<slug>/   (create one: scripts/add-store.mjs)
+  Sign in with an emailed link; locally BENCH_ENABLED=1 captures it. Issue an invite:  node tools/issue-invite.mjs --slug alpha --email you@example.com
   Reset local data:  npm run destroy:local
-  Another store:     copy this repo to another directory and run provision:local there
+  Another platform:  copy this repo to another directory and run provision:local there
 EOF

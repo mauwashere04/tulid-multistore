@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 
 /** Everywhere one media item is currently used. Empty everywhere = deletable. */
 export interface MediaUsage {
@@ -29,19 +29,19 @@ const PRODUCT_USAGE_SQL = `
   SELECT DISTINCT m.id AS media_id, p.id AS product_id, p.public_id AS product_public_id, p.name AS product_name
     FROM media m
     JOIN (
-      SELECT product_id, image_key FROM product_images
+      SELECT product_id, image_key FROM product_images WHERE tenant_id = :tenant
       UNION
-      SELECT id AS product_id, image_key FROM products WHERE image_key IS NOT NULL
+      SELECT id AS product_id, image_key FROM products WHERE tenant_id = :tenant AND image_key IS NOT NULL
     ) refs ON refs.image_key = m.image_key
-    JOIN products p ON p.id = refs.product_id
-   WHERE m.id IN (%IDS%)
+    JOIN products p ON p.id = refs.product_id AND p.tenant_id = :tenant
+   WHERE m.tenant_id = :tenant AND m.id IN (%IDS%)
    ORDER BY p.name`;
 
 const PAGE_USAGE_SQL = `
   SELECT pm.media_id AS media_id, pg.id AS page_id, pg.public_id AS page_public_id, pg.title AS page_title
     FROM page_media pm
-    JOIN pages pg ON pg.id = pm.page_id
-   WHERE pm.media_id IN (%IDS%)
+    JOIN pages pg ON pg.id = pm.page_id AND pg.tenant_id = :tenant
+   WHERE pm.tenant_id = :tenant AND pm.media_id IN (%IDS%)
    ORDER BY pg.title`;
 
 /**
@@ -50,7 +50,7 @@ const PAGE_USAGE_SQL = `
  * page) by joining through `media` rather than also binding a derived key list.
  */
 export async function mediaUsageForIds(
-  db: D1Database,
+  db: TenantDb,
   ids: number[],
 ): Promise<Map<number, MediaUsage>> {
   const usage = new Map<number, MediaUsage>();
@@ -61,7 +61,7 @@ export async function mediaUsageForIds(
   const [products, pages, logo] = await db.batch<Record<string, unknown>>([
     db.prepare(PRODUCT_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
     db.prepare(PAGE_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
-    db.prepare("SELECT value FROM settings WHERE key = 'logo_image_key'"),
+    db.prepare("SELECT value FROM settings WHERE tenant_id = :tenant AND key = 'logo_image_key'"),
   ]);
 
   for (const row of (products.results ?? []) as Array<{
@@ -89,7 +89,7 @@ export async function mediaUsageForIds(
   if (logoKey) {
     // One extra lookup for the single logo key, not one per row.
     const row = await db
-      .prepare('SELECT id FROM media WHERE image_key = ?')
+      .prepare('SELECT id FROM media WHERE tenant_id = :tenant AND image_key = ?')
       .bind(logoKey)
       .first<{ id: number }>();
     const entry = row ? usage.get(row.id) : undefined;
@@ -100,7 +100,7 @@ export async function mediaUsageForIds(
 }
 
 /** Detailed usage for one media item — deletion errors and single inspection. */
-export async function mediaUsage(db: D1Database, id: number): Promise<MediaUsage> {
+export async function mediaUsage(db: TenantDb, id: number): Promise<MediaUsage> {
   const map = await mediaUsageForIds(db, [id]);
   return map.get(id) ?? emptyUsage();
 }

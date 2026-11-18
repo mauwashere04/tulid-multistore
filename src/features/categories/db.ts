@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import type { Product } from '../products/db';
 import { withPublicId } from '../ids/publicId.ts';
 
@@ -31,56 +31,64 @@ export interface CategoryFields {
   parent_id: number | null;
 }
 
-export async function listCategories(db: D1Database): Promise<Category[]> {
+export async function listCategories(db: TenantDb): Promise<Category[]> {
   const { results } = await db
-    .prepare('SELECT * FROM categories ORDER BY name')
+    .prepare('SELECT * FROM categories WHERE tenant_id = :tenant ORDER BY name')
     .all<Category>();
   return results ?? [];
 }
 
-export async function getCategory(db: D1Database, id: number): Promise<Category | null> {
-  return db.prepare('SELECT * FROM categories WHERE id = ?').bind(id).first<Category>();
+export async function getCategory(db: TenantDb, id: number): Promise<Category | null> {
+  return db.prepare('SELECT * FROM categories WHERE tenant_id = :tenant AND id = ?').bind(id).first<Category>();
 }
 
-export async function getCategoryBySlug(db: D1Database, slug: string): Promise<Category | null> {
-  return db.prepare('SELECT * FROM categories WHERE slug = ?').bind(slug).first<Category>();
+export async function getCategoryBySlug(db: TenantDb, slug: string): Promise<Category | null> {
+  return db
+    .prepare('SELECT * FROM categories WHERE tenant_id = :tenant AND slug = ?')
+    .bind(slug)
+    .first<Category>();
 }
 
 /** Category by its prefixed public ID (boundary resolution; null if missing). */
 export async function getCategoryByPublicId(
-  db: D1Database,
+  db: TenantDb,
   publicId: string,
 ): Promise<Category | null> {
-  return db.prepare('SELECT * FROM categories WHERE public_id = ?').bind(publicId).first<Category>();
+  return db
+    .prepare('SELECT * FROM categories WHERE tenant_id = :tenant AND public_id = ?')
+    .bind(publicId)
+    .first<Category>();
 }
 
 /** Categories for many public IDs in one boundary-resolution read. */
 export async function getCategoriesByPublicIds(
-  db: D1Database,
+  db: TenantDb,
   publicIds: string[],
 ): Promise<Category[]> {
   if (publicIds.length === 0) return [];
   const placeholders = publicIds.map(() => '?').join(',');
   const { results } = await db
-    .prepare(`SELECT * FROM categories WHERE public_id IN (${placeholders})`)
+    .prepare(`SELECT * FROM categories WHERE tenant_id = :tenant AND public_id IN (${placeholders})`)
     .bind(...publicIds)
     .all<Category>();
   return results ?? [];
 }
 
-export async function createCategory(db: D1Database, c: CategoryFields): Promise<number> {
+export async function createCategory(db: TenantDb, c: CategoryFields): Promise<number> {
   return withPublicId('category', async (publicId) => {
     const row = await db
-      .prepare('INSERT INTO categories (name, slug, parent_id, public_id) VALUES (?, ?, ?, ?) RETURNING id')
+      .prepare(
+        'INSERT INTO categories (tenant_id, name, slug, parent_id, public_id) VALUES (:tenant, ?, ?, ?, ?) RETURNING id',
+      )
       .bind(c.name, c.slug, c.parent_id, publicId)
       .first<{ id: number }>();
     return row!.id;
   });
 }
 
-export async function updateCategory(db: D1Database, id: number, c: CategoryFields): Promise<void> {
+export async function updateCategory(db: TenantDb, id: number, c: CategoryFields): Promise<void> {
   await db
-    .prepare('UPDATE categories SET name = ?, slug = ?, parent_id = ? WHERE id = ?')
+    .prepare('UPDATE categories SET name = ?, slug = ?, parent_id = ? WHERE tenant_id = :tenant AND id = ?')
     .bind(c.name, c.slug, c.parent_id, id)
     .run();
 }
@@ -90,24 +98,26 @@ export async function updateCategory(db: D1Database, id: number, c: CategoryFiel
  * stays connected), drop its product links, then remove it. FKs aren't enforced
  * on D1, so cleanup is explicit.
  */
-export async function deleteCategory(db: D1Database, id: number): Promise<void> {
+export async function deleteCategory(db: TenantDb, id: number): Promise<void> {
   const cat = await getCategory(db, id);
   if (!cat) return;
   await db.batch([
-    db.prepare('UPDATE categories SET parent_id = ? WHERE parent_id = ?').bind(cat.parent_id, id),
-    db.prepare('DELETE FROM product_categories WHERE category_id = ?').bind(id),
-    db.prepare('DELETE FROM categories WHERE id = ?').bind(id),
+    db
+      .prepare('UPDATE categories SET parent_id = ? WHERE tenant_id = :tenant AND parent_id = ?')
+      .bind(cat.parent_id, id),
+    db.prepare('DELETE FROM product_categories WHERE tenant_id = :tenant AND category_id = ?').bind(id),
+    db.prepare('DELETE FROM categories WHERE tenant_id = :tenant AND id = ?').bind(id),
   ]);
 }
 
 /** All descendant ids of a category, including itself (recursive CTE). */
-export async function descendantIds(db: D1Database, id: number): Promise<number[]> {
+export async function descendantIds(db: TenantDb, id: number): Promise<number[]> {
   const { results } = await db
     .prepare(
       `WITH RECURSIVE sub(id) AS (
-         SELECT id FROM categories WHERE id = ?1
+         SELECT id FROM categories WHERE tenant_id = :tenant AND id = ?1
          UNION ALL
-         SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id
+         SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id AND c.tenant_id = :tenant
        )
        SELECT id FROM sub`,
     )
@@ -117,14 +127,14 @@ export async function descendantIds(db: D1Database, id: number): Promise<number[
 }
 
 /** Ancestor chain from root down to the category itself (for breadcrumbs). */
-export async function ancestors(db: D1Database, id: number): Promise<Category[]> {
+export async function ancestors(db: TenantDb, id: number): Promise<Category[]> {
   const { results } = await db
     .prepare(
       `WITH RECURSIVE up(id, name, slug, parent_id, created_at, depth) AS (
-         SELECT id, name, slug, parent_id, created_at, 0 FROM categories WHERE id = ?1
+         SELECT id, name, slug, parent_id, created_at, 0 FROM categories WHERE tenant_id = :tenant AND id = ?1
          UNION ALL
          SELECT c.id, c.name, c.slug, c.parent_id, c.created_at, up.depth + 1
-         FROM categories c JOIN up ON c.id = up.parent_id
+         FROM categories c JOIN up ON c.id = up.parent_id AND c.tenant_id = :tenant
        )
        SELECT id, name, slug, parent_id, created_at FROM up ORDER BY depth DESC`,
     )
@@ -134,9 +144,11 @@ export async function ancestors(db: D1Database, id: number): Promise<Category[]>
 }
 
 /** Direct product count per category id (products tagged with that category). */
-export async function productCounts(db: D1Database): Promise<Map<number, number>> {
+export async function productCounts(db: TenantDb): Promise<Map<number, number>> {
   const { results } = await db
-    .prepare('SELECT category_id, COUNT(*) AS n FROM product_categories GROUP BY category_id')
+    .prepare(
+      'SELECT category_id, COUNT(*) AS n FROM product_categories WHERE tenant_id = :tenant GROUP BY category_id',
+    )
     .all<{ category_id: number; n: number }>();
   const counts = new Map<number, number>();
   for (const r of results ?? []) counts.set(r.category_id, r.n);
@@ -144,12 +156,12 @@ export async function productCounts(db: D1Database): Promise<Map<number, number>
 }
 
 /** Categories assigned to a product. */
-export async function categoriesForProduct(db: D1Database, productId: number): Promise<Category[]> {
+export async function categoriesForProduct(db: TenantDb, productId: number): Promise<Category[]> {
   const { results } = await db
     .prepare(
       `SELECT c.* FROM categories c
-       JOIN product_categories pc ON pc.category_id = c.id
-       WHERE pc.product_id = ? ORDER BY c.name`,
+       JOIN product_categories pc ON pc.category_id = c.id AND pc.tenant_id = :tenant
+       WHERE c.tenant_id = :tenant AND pc.product_id = ? ORDER BY c.name`,
     )
     .bind(productId)
     .all<Category>();
@@ -158,7 +170,7 @@ export async function categoriesForProduct(db: D1Database, productId: number): P
 
 /** Categories for many products in one D1 query, keyed by product id. */
 export async function categoriesForProducts(
-  db: D1Database,
+  db: TenantDb,
   productIds: number[],
 ): Promise<Map<number, Category[]>> {
   const ids = [...new Set(productIds.filter(Number.isInteger))];
@@ -171,8 +183,8 @@ export async function categoriesForProducts(
       `SELECT pc.product_id,
               c.id, c.name, c.slug, c.parent_id, c.created_at
          FROM product_categories pc
-         JOIN categories c ON c.id = pc.category_id
-        WHERE pc.product_id IN (${placeholders})
+         JOIN categories c ON c.id = pc.category_id AND c.tenant_id = :tenant
+        WHERE pc.tenant_id = :tenant AND pc.product_id IN (${placeholders})
         ORDER BY pc.product_id, c.name`,
     )
     .bind(...ids)
@@ -186,16 +198,17 @@ export async function categoriesForProducts(
 
 /** Active products sharing a category with the given product (excludes itself). */
 export async function relatedProducts(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   limit = 4,
 ): Promise<Product[]> {
   const { results } = await db
     .prepare(
       `SELECT DISTINCT p.* FROM products p
-         JOIN product_categories pc ON pc.product_id = p.id
-        WHERE pc.category_id IN (
-                SELECT category_id FROM product_categories WHERE product_id = ?1
+         JOIN product_categories pc ON pc.product_id = p.id AND pc.tenant_id = :tenant
+        WHERE p.tenant_id = :tenant
+          AND pc.category_id IN (
+                SELECT category_id FROM product_categories WHERE tenant_id = :tenant AND product_id = ?1
               )
           AND p.id != ?1 AND p.active = 1
         ORDER BY p.created_at DESC
@@ -212,7 +225,7 @@ export async function relatedProducts(
  * items. Newest first. Returns [] when there are no source ids or the limit ≤ 0.
  */
 export async function productsInSharedCategories(
-  db: D1Database,
+  db: TenantDb,
   productIds: number[],
   limit: number,
 ): Promise<Product[]> {
@@ -221,9 +234,10 @@ export async function productsInSharedCategories(
   const { results } = await db
     .prepare(
       `SELECT DISTINCT p.* FROM products p
-         JOIN product_categories pc ON pc.product_id = p.id
-        WHERE pc.category_id IN (
-                SELECT category_id FROM product_categories WHERE product_id IN (${ph})
+         JOIN product_categories pc ON pc.product_id = p.id AND pc.tenant_id = :tenant
+        WHERE p.tenant_id = :tenant
+          AND pc.category_id IN (
+                SELECT category_id FROM product_categories WHERE tenant_id = :tenant AND product_id IN (${ph})
               )
           AND p.id NOT IN (${ph})
           AND p.active = 1
@@ -237,16 +251,16 @@ export async function productsInSharedCategories(
 
 /** Replace a product's category links with the given set. */
 export async function setProductCategories(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   categoryIds: number[],
 ): Promise<void> {
   const stmts = [
-    db.prepare('DELETE FROM product_categories WHERE product_id = ?').bind(productId),
+    db.prepare('DELETE FROM product_categories WHERE tenant_id = :tenant AND product_id = ?').bind(productId),
     ...categoryIds.map((cid) =>
       db
         .prepare(
-          'INSERT OR IGNORE INTO product_categories (product_id, category_id) VALUES (?, ?)',
+          'INSERT OR IGNORE INTO product_categories (tenant_id, product_id, category_id) VALUES (:tenant, ?, ?)',
         )
         .bind(productId, cid),
     ),
@@ -256,7 +270,7 @@ export async function setProductCategories(
 
 /** A page of active products in a category, including descendant categories. */
 export async function productsInCategory(
-  db: D1Database,
+  db: TenantDb,
   categoryId: number,
   limit: number,
   offset = 0,
@@ -265,13 +279,13 @@ export async function productsInCategory(
   const { results } = await db
     .prepare(
       `WITH RECURSIVE sub(id) AS (
-         SELECT id FROM categories WHERE id = ?1
+         SELECT id FROM categories WHERE tenant_id = :tenant AND id = ?1
          UNION ALL
-         SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id
+         SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id AND c.tenant_id = :tenant
        )
        SELECT DISTINCT p.* FROM products p
-       JOIN product_categories pc ON pc.product_id = p.id
-       WHERE pc.category_id IN (SELECT id FROM sub) AND p.active = 1
+       JOIN product_categories pc ON pc.product_id = p.id AND pc.tenant_id = :tenant
+       WHERE p.tenant_id = :tenant AND pc.category_id IN (SELECT id FROM sub) AND p.active = 1
        ORDER BY ${orderBy}
        LIMIT ?2 OFFSET ?3`,
     )
@@ -282,19 +296,19 @@ export async function productsInCategory(
 
 /** Total active products in a category + its descendants (for pagination). */
 export async function countProductsInCategory(
-  db: D1Database,
+  db: TenantDb,
   categoryId: number,
 ): Promise<number> {
   const row = await db
     .prepare(
       `WITH RECURSIVE sub(id) AS (
-         SELECT id FROM categories WHERE id = ?1
+         SELECT id FROM categories WHERE tenant_id = :tenant AND id = ?1
          UNION ALL
-         SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id
+         SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id AND c.tenant_id = :tenant
        )
        SELECT COUNT(DISTINCT p.id) AS n FROM products p
-       JOIN product_categories pc ON pc.product_id = p.id
-       WHERE pc.category_id IN (SELECT id FROM sub) AND p.active = 1`,
+       JOIN product_categories pc ON pc.product_id = p.id AND pc.tenant_id = :tenant
+       WHERE p.tenant_id = :tenant AND pc.category_id IN (SELECT id FROM sub) AND p.active = 1`,
     )
     .bind(categoryId)
     .first<{ n: number }>();

@@ -1,4 +1,6 @@
 {
+  "_comment": "The three local sample stores. Used by tools/seed-tenants.mjs (seeds them into the pooled DB_POOL) and scripts/migrate-to-pool.mjs (dbBinding is the OLD per-store database each one is copied from). Not read by the Worker: the Worker resolves stores from the tenants and tenant_hostnames tables.",
+  "pool": { "binding": "DB_POOL", "database": "storepier-pool" },
   "platform": {
     "hostnames": ["platform.localhost"],
     "canonicalOrigin": "http://platform.localhost:8787"
@@ -6,6 +8,7 @@
   "tenants": [
     {
       "slug": "alpha",
+      "name": "Alpha Store",
       "hostnames": ["alpha.localhost"],
       "dbBinding": "DB_ALPHA",
       "canonicalOrigin": "http://alpha.localhost:8787",
@@ -16,6 +19,7 @@
     },
     {
       "slug": "beta",
+      "name": "Beta Store",
       "hostnames": ["beta.localhost"],
       "dbBinding": "DB_BETA",
       "canonicalOrigin": "http://beta.localhost:8787",
@@ -26,6 +30,7 @@
     },
     {
       "slug": "gamma",
+      "name": "Gamma Store",
       "hostnames": ["gamma.localhost"],
       "dbBinding": "DB_GAMMA",
       "canonicalOrigin": "http://gamma.localhost:8787",

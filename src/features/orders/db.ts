@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb.ts';
 import {
   visibleStockChanged,
   type StockTransitionPurger,
@@ -91,23 +91,25 @@ export interface InventoryException {
   resolved_at: string | null;
 }
 
-export async function countUnresolvedInventoryExceptions(db: D1Database): Promise<number> {
+export async function countUnresolvedInventoryExceptions(db: TenantDb): Promise<number> {
   const row = await db
-    .prepare('SELECT COUNT(*) AS n FROM order_inventory_exceptions WHERE resolved_at IS NULL')
+    .prepare(
+      'SELECT COUNT(*) AS n FROM order_inventory_exceptions WHERE tenant_id = :tenant AND resolved_at IS NULL',
+    )
     .first<{ n: number }>();
   return row?.n ?? 0;
 }
 
 export async function listOrderInventoryExceptions(
-  db: D1Database,
+  db: TenantDb,
   orderId: number,
 ): Promise<InventoryException[]> {
   const { results } = await db
     .prepare(
       `SELECT e.*, o.public_id AS order_public_id
        FROM order_inventory_exceptions e
-       JOIN orders o ON o.id = e.order_id
-       WHERE e.order_id = ?
+       JOIN orders o ON o.id = e.order_id AND o.tenant_id = :tenant
+       WHERE e.tenant_id = :tenant AND e.order_id = ?
        ORDER BY e.created_at DESC`,
     )
     .bind(orderId)
@@ -116,15 +118,15 @@ export async function listOrderInventoryExceptions(
 }
 
 export async function listUnresolvedInventoryExceptions(
-  db: D1Database,
+  db: TenantDb,
   limit = 50,
 ): Promise<InventoryException[]> {
   const { results } = await db
     .prepare(
       `SELECT e.*, o.public_id AS order_public_id
        FROM order_inventory_exceptions e
-       JOIN orders o ON o.id = e.order_id
-       WHERE e.resolved_at IS NULL
+       JOIN orders o ON o.id = e.order_id AND o.tenant_id = :tenant
+       WHERE e.tenant_id = :tenant AND e.resolved_at IS NULL
        ORDER BY e.created_at DESC LIMIT ?`,
     )
     .bind(limit)
@@ -133,7 +135,7 @@ export async function listUnresolvedInventoryExceptions(
 }
 
 export async function resolveInventoryException(
-  db: D1Database,
+  db: TenantDb,
   orderId: number,
   publicId: string,
 ): Promise<boolean> {
@@ -141,7 +143,7 @@ export async function resolveInventoryException(
     .prepare(
       `UPDATE order_inventory_exceptions
        SET resolved_at = datetime('now')
-       WHERE order_id = ? AND public_id = ? AND resolved_at IS NULL`,
+       WHERE tenant_id = :tenant AND order_id = ? AND public_id = ? AND resolved_at IS NULL`,
     )
     .bind(orderId, publicId)
     .run();
@@ -197,16 +199,27 @@ export interface OrderFilter {
 }
 const EMPTY_FILTER: OrderFilter = { where: '', params: [] };
 
+/**
+ * The filter's `WHERE …` as ` AND (…)`, appended after the fixed `WHERE tenant_id = :tenant`. Parenthesised so an OR
+ * inside a filter can never widen the tenant scope.
+ */
+function andFilter(where: string): string {
+  const conditions = where.replace(/^\s*WHERE\s+/i, '').trim();
+  return conditions ? ` AND (${conditions})` : '';
+}
+
 /** Recent orders for the admin view, newest first. */
 export async function listOrders(
-  db: D1Database,
+  db: TenantDb,
   limit = 50,
   orderBy = 'created_at DESC',
   offset = 0,
   filter: OrderFilter = EMPTY_FILTER,
 ): Promise<Order[]> {
   const { results } = await db
-    .prepare(`SELECT * FROM orders ${filter.where} ORDER BY ${orderBy} LIMIT ? OFFSET ?`)
+    .prepare(
+      `SELECT * FROM orders WHERE tenant_id = :tenant${andFilter(filter.where)} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+    )
     .bind(...filter.params, limit, offset)
     .all<Order>();
   return results ?? [];
@@ -214,11 +227,11 @@ export async function listOrders(
 
 /** Total settled orders, for admin/MCP pagination. */
 export async function countOrders(
-  db: D1Database,
+  db: TenantDb,
   filter: OrderFilter = EMPTY_FILTER,
 ): Promise<number> {
   const row = await db
-    .prepare(`SELECT COUNT(*) AS n FROM orders ${filter.where}`)
+    .prepare(`SELECT COUNT(*) AS n FROM orders WHERE tenant_id = :tenant${andFilter(filter.where)}`)
     .bind(...filter.params)
     .first<{ n: number }>();
   return row?.n ?? 0;
@@ -226,22 +239,24 @@ export async function countOrders(
 
 /** A customer's own orders (for the /account page), newest first. */
 export async function listOrdersByEmail(
-  db: D1Database,
+  db: TenantDb,
   email: string,
   limit = 20,
   offset = 0,
 ): Promise<Order[]> {
   const { results } = await db
-    .prepare('SELECT * FROM orders WHERE email = ? ORDER BY created_at DESC LIMIT ? OFFSET ?')
+    .prepare(
+      'SELECT * FROM orders WHERE tenant_id = :tenant AND email = ? ORDER BY created_at DESC LIMIT ? OFFSET ?',
+    )
     .bind(email, limit, offset)
     .all<Order>();
   return results ?? [];
 }
 
 /** Total orders belonging to one normalized customer email. */
-export async function countOrdersByEmail(db: D1Database, email: string): Promise<number> {
+export async function countOrdersByEmail(db: TenantDb, email: string): Promise<number> {
   const row = await db
-    .prepare('SELECT COUNT(*) AS n FROM orders WHERE email = ?')
+    .prepare('SELECT COUNT(*) AS n FROM orders WHERE tenant_id = :tenant AND email = ?')
     .bind(email)
     .first<{ n: number }>();
   return row?.n ?? 0;
@@ -258,14 +273,14 @@ export interface DailyTotal {
  * zero-filled gaps so the series is continuous for charting. Net = total minus
  * any refunds, so a refunded order stops inflating the day it was placed.
  */
-export async function dailyOrderTotals(db: D1Database, days: number): Promise<DailyTotal[]> {
+export async function dailyOrderTotals(db: TenantDb, days: number): Promise<DailyTotal[]> {
   const { results } = await db
     .prepare(
       `SELECT date(created_at) AS day,
               COUNT(*)                AS orders,
               COALESCE(SUM(amount_total_cents - refunded_cents), 0) AS total_cents
          FROM orders
-        WHERE created_at >= date('now', ?)
+        WHERE tenant_id = :tenant AND created_at >= date('now', ?)
         GROUP BY day`,
     )
     .bind(`-${days - 1} days`)
@@ -287,14 +302,15 @@ export async function dailyOrderTotals(db: D1Database, days: number): Promise<Da
  * the amount refunded to date. Net = SUM(amount_total_cents - refunded_cents).
  */
 export async function orderStats(
-  db: D1Database,
+  db: TenantDb,
 ): Promise<{ count: number; revenue_cents: number; refunded_cents: number }> {
   const row = await db
     .prepare(
       `SELECT COUNT(*) AS count,
               COALESCE(SUM(amount_total_cents - refunded_cents), 0) AS revenue_cents,
               COALESCE(SUM(refunded_cents), 0)                      AS refunded_cents
-         FROM orders`,
+         FROM orders
+        WHERE tenant_id = :tenant`,
     )
     .first<{ count: number; revenue_cents: number; refunded_cents: number }>();
   return {
@@ -305,8 +321,8 @@ export async function orderStats(
 }
 
 /** Single order by id, or null if missing. */
-export async function getOrder(db: D1Database, id: number): Promise<Order | null> {
-  return db.prepare('SELECT * FROM orders WHERE id = ?').bind(id).first<Order>();
+export async function getOrder(db: TenantDb, id: number): Promise<Order | null> {
+  return db.prepare('SELECT * FROM orders WHERE tenant_id = :tenant AND id = ?').bind(id).first<Order>();
 }
 
 // Refund writes live in features/refunds/db.ts. They cannot happen here any
@@ -315,8 +331,11 @@ export async function getOrder(db: D1Database, id: number): Promise<Order | null
 // provider_refunded_cents / external_refunded_cents components.
 
 /** Single order by its public token, or null if missing (customer-facing). */
-export async function getOrderByPublicId(db: D1Database, publicId: string): Promise<Order | null> {
-  return db.prepare('SELECT * FROM orders WHERE public_id = ?').bind(publicId).first<Order>();
+export async function getOrderByPublicId(db: TenantDb, publicId: string): Promise<Order | null> {
+  return db
+    .prepare('SELECT * FROM orders WHERE tenant_id = :tenant AND public_id = ?')
+    .bind(publicId)
+    .first<Order>();
 }
 
 /**
@@ -324,11 +343,13 @@ export async function getOrderByPublicId(db: D1Database, publicId: string): Prom
  * order_reference_aliases (admin/support lookup; see the public-ID plan).
  */
 export async function findOrderPublicIdByReference(
-  db: D1Database,
+  db: TenantDb,
   reference: string,
 ): Promise<string | null> {
   const row = await db
-    .prepare('SELECT order_public_id FROM order_reference_aliases WHERE reference = ?')
+    .prepare(
+      'SELECT order_public_id FROM order_reference_aliases WHERE tenant_id = :tenant AND reference = ?',
+    )
     .bind(reference)
     .first<{ order_public_id: string }>();
   return row?.order_public_id ?? null;
@@ -336,18 +357,18 @@ export async function findOrderPublicIdByReference(
 
 /** Find an already-settled order by the provider's idempotency/session id. */
 export async function getOrderByProviderSessionId(
-  db: D1Database,
+  db: TenantDb,
   providerSessionId: string,
 ): Promise<Order | null> {
   return db
-    .prepare('SELECT * FROM orders WHERE provider_session_id = ?')
+    .prepare('SELECT * FROM orders WHERE tenant_id = :tenant AND provider_session_id = ?')
     .bind(providerSessionId)
     .first<Order>();
 }
 
 /** Mark an order fulfilled (shipped) with tracking details. */
 export async function fulfillOrder(
-  db: D1Database,
+  db: TenantDb,
   id: number,
   carrier: string | null,
   trackingNumber: string | null,
@@ -362,10 +383,11 @@ export async function fulfillOrder(
       `UPDATE orders
          SET fulfillment_status = 'fulfilled', tracking_carrier = ?, tracking_number = ?,
              fulfilled_at = datetime('now')
-       WHERE id = ?
+       WHERE tenant_id = :tenant AND id = ?
          AND NOT EXISTS (
            SELECT 1 FROM shipping_labels
-            WHERE order_id = orders.id AND status IN ('purchasing', 'uncertain')
+            WHERE shipping_labels.tenant_id = :tenant
+              AND order_id = orders.id AND status IN ('purchasing', 'uncertain')
          )`,
     )
     .bind(carrier, trackingNumber, id)
@@ -375,26 +397,29 @@ export async function fulfillOrder(
 
 /** Revert an order to unfulfilled, clearing tracking. */
 /** Attach a purchased label's document URL (fulfillOrder records the tracking). */
-export async function setOrderLabelUrl(db: D1Database, id: number, url: string): Promise<void> {
-  await db.prepare('UPDATE orders SET label_url = ? WHERE id = ?').bind(url, id).run();
+export async function setOrderLabelUrl(db: TenantDb, id: number, url: string): Promise<void> {
+  await db
+    .prepare('UPDATE orders SET label_url = ? WHERE tenant_id = :tenant AND id = ?')
+    .bind(url, id)
+    .run();
 }
 
-export async function unfulfillOrder(db: D1Database, id: number): Promise<void> {
+export async function unfulfillOrder(db: TenantDb, id: number): Promise<void> {
   await db
     .prepare(
       `UPDATE orders
          SET fulfillment_status = 'unfulfilled', tracking_carrier = NULL,
              tracking_number = NULL, fulfilled_at = NULL
-       WHERE id = ?`,
+       WHERE tenant_id = :tenant AND id = ?`,
     )
     .bind(id)
     .run();
 }
 
 /** Line items for an order, in insertion order. */
-export async function listOrderItems(db: D1Database, orderId: number): Promise<OrderItem[]> {
+export async function listOrderItems(db: TenantDb, orderId: number): Promise<OrderItem[]> {
   const { results } = await db
-    .prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id')
+    .prepare('SELECT * FROM order_items WHERE tenant_id = :tenant AND order_id = ? ORDER BY id')
     .bind(orderId)
     .all<OrderItem>();
   return results ?? [];
@@ -408,15 +433,15 @@ export interface OrderItemWithImage extends OrderItem {
 
 /** Line items joined to the product's current image_key + public ID (emails, admin). */
 export async function listOrderItemsWithImages(
-  db: D1Database,
+  db: TenantDb,
   orderId: number,
 ): Promise<OrderItemWithImage[]> {
   const { results } = await db
     .prepare(
       `SELECT oi.*, p.image_key, p.public_id AS product_public_id
          FROM order_items oi
-         LEFT JOIN products p ON p.id = oi.product_id
-        WHERE oi.order_id = ? ORDER BY oi.id`,
+         LEFT JOIN products p ON p.id = oi.product_id AND p.tenant_id = :tenant
+        WHERE oi.tenant_id = :tenant AND oi.order_id = ? ORDER BY oi.id`,
     )
     .bind(orderId)
     .all<OrderItemWithImage>();
@@ -442,7 +467,7 @@ export async function listOrderItemsWithImages(
  * settlement from decrementing inventory twice.
  */
 export async function recordPaidOrder(
-  db: D1Database,
+  db: TenantDb,
   o: PaidOrderInput,
   stockPurger?: StockTransitionPurger,
 ): Promise<number | null> {
@@ -460,7 +485,9 @@ export async function recordPaidOrder(
       const candidate = generatePublicId('inventoryException');
       if (pendingExceptionIds.has(candidate)) continue;
       const exists = await db
-        .prepare('SELECT public_id FROM order_inventory_exceptions WHERE public_id = ?')
+        .prepare(
+          'SELECT public_id FROM order_inventory_exceptions WHERE tenant_id = :tenant AND public_id = ?',
+        )
         .bind(candidate)
         .first<{ public_id: string }>();
       if (!exists) {
@@ -492,21 +519,21 @@ export async function recordPaidOrder(
   const insertOrder = o.reservationId
     ? db
         .prepare(
-          `INSERT INTO orders (provider_session_id, public_id, email, amount_total_cents, shipping_cents, shipping_label, shipping_weight_grams, delivery_method, discount_cents, tax_cents, currency, ship_address, status, payment_method, settlement_token, provider_payment_id)
-           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paid', ?, NULL, ?
+          `INSERT INTO orders (tenant_id, provider_session_id, public_id, email, amount_total_cents, shipping_cents, shipping_label, shipping_weight_grams, delivery_method, discount_cents, tax_cents, currency, ship_address, status, payment_method, settlement_token, provider_payment_id)
+           SELECT :tenant, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paid', ?, NULL, ?
             WHERE EXISTS (
               SELECT 1 FROM checkout_reservations
-               WHERE public_id = ? AND status IN ${settlementStatuses}
+               WHERE tenant_id = :tenant AND public_id = ? AND status IN ${settlementStatuses}
             )
-           ON CONFLICT(provider_session_id) DO NOTHING
+           ON CONFLICT(tenant_id, provider_session_id) DO NOTHING
            RETURNING id`,
         )
         .bind(...orderValues, o.reservationId)
     : db
         .prepare(
-          `INSERT INTO orders (provider_session_id, public_id, email, amount_total_cents, shipping_cents, shipping_label, shipping_weight_grams, delivery_method, discount_cents, tax_cents, currency, ship_address, status, payment_method, settlement_token, provider_payment_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paid', ?, NULL, ?)
-           ON CONFLICT(provider_session_id) DO NOTHING
+          `INSERT INTO orders (tenant_id, provider_session_id, public_id, email, amount_total_cents, shipping_cents, shipping_label, shipping_weight_grams, delivery_method, discount_cents, tax_cents, currency, ship_address, status, payment_method, settlement_token, provider_payment_id)
+           VALUES (:tenant, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paid', ?, NULL, ?)
+           ON CONFLICT(tenant_id, provider_session_id) DO NOTHING
            RETURNING id`,
         )
         .bind(...orderValues);
@@ -517,7 +544,7 @@ export async function recordPaidOrder(
     db
       .prepare(
         `UPDATE orders SET settlement_token = ?
-          WHERE provider_session_id = ? AND settlement_token IS NULL
+          WHERE tenant_id = :tenant AND provider_session_id = ? AND settlement_token IS NULL
           RETURNING id`,
       )
       .bind(settlementToken, o.providerSessionId),
@@ -533,7 +560,7 @@ export async function recordPaidOrder(
   for (const item of items) {
     if (item.publicId) {
       const claim = await db
-        .prepare('SELECT order_public_id FROM order_item_ids WHERE public_id = ?')
+        .prepare('SELECT order_public_id FROM order_item_ids WHERE tenant_id = :tenant AND public_id = ?')
         .bind(item.publicId)
         .first<{ order_public_id: string }>();
       if (!claim || claim.order_public_id !== publicId) {
@@ -545,8 +572,8 @@ export async function recordPaidOrder(
       const candidate = generatePublicId('orderItem');
       const exists = await db
         .prepare(
-          `SELECT public_id FROM order_item_ids WHERE public_id = ?
-           UNION ALL SELECT public_id FROM order_items WHERE public_id = ? LIMIT 1`,
+          `SELECT public_id FROM order_item_ids WHERE tenant_id = :tenant AND public_id = ?
+           UNION ALL SELECT public_id FROM order_items WHERE tenant_id = :tenant AND public_id = ? LIMIT 1`,
         )
         .bind(candidate, candidate)
         .first<{ public_id: string }>();
@@ -568,9 +595,10 @@ export async function recordPaidOrder(
       stmts.push(
         db
           .prepare(
-            `INSERT INTO order_item_ids (public_id, order_public_id)
-             SELECT ?, ? WHERE EXISTS (
-               SELECT 1 FROM orders WHERE provider_session_id = ? AND settlement_token = ?
+            `INSERT INTO order_item_ids (tenant_id, public_id, order_public_id)
+             SELECT :tenant, ?, ? WHERE EXISTS (
+               SELECT 1 FROM orders
+                WHERE tenant_id = :tenant AND provider_session_id = ? AND settlement_token = ?
              )`,
           )
           .bind(it.publicId, publicId, o.providerSessionId, settlementToken),
@@ -580,10 +608,10 @@ export async function recordPaidOrder(
       db
         .prepare(
           `INSERT INTO order_items
-             (order_id, product_id, variant_id, name, price_cents, quantity,
+             (tenant_id, order_id, product_id, variant_id, name, price_cents, quantity,
               public_id, file_key, file_name, file_mime, file_size_bytes)
-           SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM orders
-            WHERE provider_session_id = ? AND settlement_token = ?`,
+           SELECT :tenant, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM orders
+            WHERE tenant_id = :tenant AND provider_session_id = ? AND settlement_token = ?`,
         )
         .bind(
           it.productId,
@@ -608,13 +636,13 @@ export async function recordPaidOrder(
         db
           .prepare(
             `INSERT INTO order_inventory_exceptions
-               (public_id, order_id, product_id, variant_id, requested_qty, consumed_qty, shortfall_qty)
-             SELECT ?, o.id, ?, ?, ?,
-                    MIN(COALESCE((SELECT stock FROM product_variants WHERE id = ?), 0), ?),
-                    ? - MIN(COALESCE((SELECT stock FROM product_variants WHERE id = ?), 0), ?)
+               (tenant_id, public_id, order_id, product_id, variant_id, requested_qty, consumed_qty, shortfall_qty)
+             SELECT :tenant, ?, o.id, ?, ?, ?,
+                    MIN(COALESCE((SELECT stock FROM product_variants WHERE tenant_id = :tenant AND id = ?), 0), ?),
+                    ? - MIN(COALESCE((SELECT stock FROM product_variants WHERE tenant_id = :tenant AND id = ?), 0), ?)
                FROM orders o
-              WHERE o.provider_session_id = ? AND o.settlement_token = ?
-                AND COALESCE((SELECT stock FROM product_variants WHERE id = ?), 0) < ?`,
+              WHERE o.tenant_id = :tenant AND o.provider_session_id = ? AND o.settlement_token = ?
+                AND COALESCE((SELECT stock FROM product_variants WHERE tenant_id = :tenant AND id = ?), 0) < ?`,
           )
           .bind(
             exceptionPublicId,
@@ -636,9 +664,9 @@ export async function recordPaidOrder(
         db
           .prepare(
             `UPDATE product_variants SET stock = MAX(0, stock - ?)
-              WHERE id = ? AND EXISTS (
+              WHERE tenant_id = :tenant AND id = ? AND EXISTS (
                 SELECT 1 FROM orders
-                 WHERE provider_session_id = ? AND settlement_token = ?
+                 WHERE tenant_id = :tenant AND provider_session_id = ? AND settlement_token = ?
               ) AND stock > 0
               RETURNING stock`,
           )
@@ -657,13 +685,13 @@ export async function recordPaidOrder(
         db
           .prepare(
             `INSERT INTO order_inventory_exceptions
-               (public_id, order_id, product_id, variant_id, requested_qty, consumed_qty, shortfall_qty)
-             SELECT ?, o.id, ?, NULL, ?,
-                    MIN(COALESCE((SELECT stock FROM products WHERE id = ?), 0), ?),
-                    ? - MIN(COALESCE((SELECT stock FROM products WHERE id = ?), 0), ?)
+               (tenant_id, public_id, order_id, product_id, variant_id, requested_qty, consumed_qty, shortfall_qty)
+             SELECT :tenant, ?, o.id, ?, NULL, ?,
+                    MIN(COALESCE((SELECT stock FROM products WHERE tenant_id = :tenant AND id = ?), 0), ?),
+                    ? - MIN(COALESCE((SELECT stock FROM products WHERE tenant_id = :tenant AND id = ?), 0), ?)
                FROM orders o
-              WHERE o.provider_session_id = ? AND o.settlement_token = ?
-                AND COALESCE((SELECT stock FROM products WHERE id = ?), 0) < ?`,
+              WHERE o.tenant_id = :tenant AND o.provider_session_id = ? AND o.settlement_token = ?
+                AND COALESCE((SELECT stock FROM products WHERE tenant_id = :tenant AND id = ?), 0) < ?`,
           )
           .bind(
             exceptionPublicId,
@@ -684,9 +712,9 @@ export async function recordPaidOrder(
         db
           .prepare(
             `UPDATE products SET stock = MAX(0, stock - ?)
-              WHERE id = ? AND EXISTS (
+              WHERE tenant_id = :tenant AND id = ? AND EXISTS (
                 SELECT 1 FROM orders
-                 WHERE provider_session_id = ? AND settlement_token = ?
+                 WHERE tenant_id = :tenant AND provider_session_id = ? AND settlement_token = ?
               ) AND stock > 0
               RETURNING stock`,
           )
@@ -706,9 +734,9 @@ export async function recordPaidOrder(
       db
         .prepare(
           `UPDATE checkout_reservations SET status = 'settled'
-            WHERE public_id = ? AND status IN ${settlementStatuses} AND EXISTS (
+            WHERE tenant_id = :tenant AND public_id = ? AND status IN ${settlementStatuses} AND EXISTS (
               SELECT 1 FROM orders
-               WHERE provider_session_id = ? AND settlement_token = ?
+               WHERE tenant_id = :tenant AND provider_session_id = ? AND settlement_token = ?
             )`,
         )
         .bind(o.reservationId, o.providerSessionId, settlementToken),
@@ -726,10 +754,10 @@ export async function recordPaidOrder(
     stmts.push(
       db
         .prepare(
-          `INSERT INTO order_notifications (order_id, kind)
-           SELECT id, ? FROM orders
-            WHERE provider_session_id = ? AND settlement_token = ?
-           ON CONFLICT(order_id, kind) DO NOTHING`,
+          `INSERT INTO order_notifications (tenant_id, order_id, kind)
+           SELECT :tenant, id, ? FROM orders
+            WHERE tenant_id = :tenant AND provider_session_id = ? AND settlement_token = ?
+           ON CONFLICT(tenant_id, order_id, kind) DO NOTHING`,
         )
         .bind(kind, o.providerSessionId, settlementToken),
     );
@@ -743,9 +771,9 @@ export async function recordPaidOrder(
           // providerSessionId) so a malformed caller can never settle payment A
           // while inserting order B — the order must BE this payment's order.
           `UPDATE pending_payments SET status = 'settled'
-            WHERE payment_hash = ? AND EXISTS (
+            WHERE tenant_id = :tenant AND payment_hash = ? AND EXISTS (
               SELECT 1 FROM orders
-               WHERE provider_session_id = pending_payments.payment_hash
+               WHERE tenant_id = :tenant AND provider_session_id = pending_payments.payment_hash
                  AND settlement_token = ?
             )`,
         )
@@ -772,7 +800,7 @@ export async function recordPaidOrder(
     const unique = [...new Set(changedProductIds)];
     const placeholders = unique.map(() => '?').join(',');
     const { results: products } = await db
-      .prepare(`SELECT public_id FROM products WHERE id IN (${placeholders})`)
+      .prepare(`SELECT public_id FROM products WHERE tenant_id = :tenant AND id IN (${placeholders})`)
       .bind(...unique)
       .all<{ public_id: string | null }>();
     const publicIds = (products ?? [])

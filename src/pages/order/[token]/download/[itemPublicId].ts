@@ -42,14 +42,17 @@ export const GET: APIRoute = async ({ params }) => {
     .prepare(
       `SELECT oi.id, oi.file_key, oi.file_name, oi.file_mime
          FROM order_items oi
-        WHERE oi.order_id = ? AND oi.public_id = ? AND oi.file_key IS NOT NULL`,
+        WHERE oi.tenant_id = :tenant AND oi.order_id = ? AND oi.public_id = ? AND oi.file_key IS NOT NULL`,
     )
     .bind(order.id, itemPublicId)
     .first<{ id: number; file_key: string; file_name: string | null; file_mime: string | null }>();
   if (!item) return new Response('Not found', { status: 404, headers: PRIVATE_HEADERS });
   const stored = await getFileStorage().get(item.file_key);
   if (!stored) return new Response('File unavailable', { status: 404, headers: PRIVATE_HEADERS });
-  await tenantDb().prepare('UPDATE order_items SET downloads = downloads + 1 WHERE id = ?').bind(item.id).run();
+  await tenantDb()
+    .prepare('UPDATE order_items SET downloads = downloads + 1 WHERE tenant_id = :tenant AND id = ?')
+    .bind(item.id)
+    .run();
   return new Response(stored.body, {
     headers: {
       ...PRIVATE_HEADERS,

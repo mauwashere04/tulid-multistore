@@ -1,0 +1,6 @@
+# /admin/login
+status: 301
+cache-control: no-store
+location: /app/login
+
+

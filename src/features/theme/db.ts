@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import {
   parseThemeInstall,
   type SectionInstance,
@@ -33,19 +33,20 @@ export interface InstallContent {
   sections: SectionInstance[];
 }
 
-export async function getInstall(db: D1Database, id: string): Promise<ThemeInstall | null> {
+export async function getInstall(db: TenantDb, id: string): Promise<ThemeInstall | null> {
   const row = await db
-    .prepare(`SELECT ${COLUMNS} FROM theme_installs WHERE id = ?1`)
+    .prepare(`SELECT ${COLUMNS} FROM theme_installs WHERE tenant_id = :tenant AND id = ?1`)
     .bind(id)
     .first<ThemeInstallRow>();
   return row ? parseThemeInstall(row) : null;
 }
 
 /** Live first, then drafts newest first. */
-export async function listInstalls(db: D1Database): Promise<ThemeInstall[]> {
+export async function listInstalls(db: TenantDb): Promise<ThemeInstall[]> {
   const { results } = await db
     .prepare(
       `SELECT ${COLUMNS} FROM theme_installs
+       WHERE tenant_id = :tenant
        ORDER BY CASE role WHEN 'live' THEN 0 ELSE 1 END, updated_at DESC`,
     )
     .all<ThemeInstallRow>();
@@ -56,15 +57,15 @@ export async function listInstalls(db: D1Database): Promise<ThemeInstall[]> {
 }
 
 /** Insert a new draft. Returns false when the store already has MAX_DRAFTS. */
-export async function createDraft(db: D1Database, id: string, content: InstallContent): Promise<boolean> {
+export async function createDraft(db: TenantDb, id: string, content: InstallContent): Promise<boolean> {
   const count = await db
-    .prepare("SELECT COUNT(*) AS n FROM theme_installs WHERE role = 'draft'")
+    .prepare("SELECT COUNT(*) AS n FROM theme_installs WHERE tenant_id = :tenant AND role = 'draft'")
     .first<{ n: number }>();
   if ((count?.n ?? 0) >= MAX_DRAFTS) return false;
   await db
     .prepare(
-      `INSERT INTO theme_installs (id, theme_id, theme_version, name, role, settings_json, sections_json, updated_at)
-       VALUES (?1, ?2, ?3, ?4, 'draft', ?5, ?6, ?7)`,
+      `INSERT INTO theme_installs (tenant_id, id, theme_id, theme_version, name, role, settings_json, sections_json, updated_at)
+       VALUES (:tenant, ?1, ?2, ?3, ?4, 'draft', ?5, ?6, ?7)`,
     )
     .bind(
       id,
@@ -80,12 +81,12 @@ export async function createDraft(db: D1Database, id: string, content: InstallCo
 }
 
 /** Update a DRAFT. The role check is in the statement, so a live install can never be edited through here. */
-export async function saveDraft(db: D1Database, id: string, content: InstallContent): Promise<boolean> {
+export async function saveDraft(db: TenantDb, id: string, content: InstallContent): Promise<boolean> {
   const result = await db
     .prepare(
       `UPDATE theme_installs
        SET theme_id = ?2, theme_version = ?3, name = ?4, settings_json = ?5, sections_json = ?6, updated_at = ?7
-       WHERE id = ?1 AND role = 'draft'`,
+       WHERE tenant_id = :tenant AND id = ?1 AND role = 'draft'`,
     )
     .bind(
       id,
@@ -113,31 +114,34 @@ export async function saveDraft(db: D1Database, id: string, content: InstallCont
  *
  * The previous live install is kept as a draft, so republishing it is the rollback.
  */
-export async function publishDraft(db: D1Database, id: string): Promise<boolean> {
+export async function publishDraft(db: TenantDb, id: string): Promise<boolean> {
+  // tenant_id sits OUTSIDE the OR: inside it, `role = 'live'` would also match every other store's live install.
   const result = await db
     .prepare(
       `UPDATE theme_installs
        SET role = CASE WHEN id = ?1 THEN 'live' ELSE 'draft' END, updated_at = ?2
-       WHERE (id = ?1 OR role = 'live')
-         AND EXISTS (SELECT 1 FROM theme_installs WHERE id = ?1 AND role = 'draft')`,
+       WHERE tenant_id = :tenant AND (id = ?1 OR role = 'live')
+         AND EXISTS (SELECT 1 FROM theme_installs WHERE tenant_id = :tenant AND id = ?1 AND role = 'draft')`,
     )
     .bind(id, now())
     .run();
   return (result.meta?.changes ?? 0) > 0;
 }
 
-export async function deleteDraft(db: D1Database, id: string): Promise<boolean> {
+export async function deleteDraft(db: TenantDb, id: string): Promise<boolean> {
   const result = await db
-    .prepare("DELETE FROM theme_installs WHERE id = ?1 AND role = 'draft'")
+    .prepare("DELETE FROM theme_installs WHERE tenant_id = :tenant AND id = ?1 AND role = 'draft'")
     .bind(id)
     .run();
   return (result.meta?.changes ?? 0) > 0;
 }
 
 /** The id of the live install, or null when the store has none (it then renders its tenant-default theme). */
-export async function liveInstallId(db: D1Database): Promise<string | null> {
+export async function liveInstallId(db: TenantDb): Promise<string | null> {
   const row = await db
-    .prepare("SELECT id FROM theme_installs WHERE role = 'live' ORDER BY updated_at DESC LIMIT 1")
+    .prepare(
+      "SELECT id FROM theme_installs WHERE tenant_id = :tenant AND role = 'live' ORDER BY updated_at DESC LIMIT 1",
+    )
     .first<{ id: string }>();
   return row?.id ?? null;
 }

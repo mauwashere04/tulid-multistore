@@ -7,6 +7,7 @@
 // persist is worth a 500 — that is the one case where a retry helps.
 
 import type { RefundSyncInput } from '../payments/provider';
+import type { TenantDb } from '../tenant/tenantDb.ts';
 // Explicit .ts extension: this module is imported directly by
 // test/integration/refunds.mjs under node's type stripping, which does not resolve
 // extensionless relative paths. allowImportingTsExtensions is on, so Vite and
@@ -31,18 +32,18 @@ export type SyncOutcome =
  * retries, because at that point we hold no record of the event at all.
  */
 export async function persistRefundEvent(
-  db: D1Database,
+  db: TenantDb,
   provider: string,
   input: RefundSyncInput,
 ): Promise<void> {
   await db
     .prepare(
       `INSERT INTO refund_sync_events (
-         provider_event_id, provider, provider_payment_id, provider_charge_id,
+         tenant_id, provider_event_id, provider, provider_payment_id, provider_charge_id,
          cumulative_refunded_cents, currency, status, created_at
        )
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', datetime('now'))
-       ON CONFLICT(provider_event_id) DO NOTHING`,
+       VALUES (:tenant, ?, ?, ?, ?, ?, ?, 'pending', datetime('now'))
+       ON CONFLICT(tenant_id, provider_event_id) DO NOTHING`,
     )
     .bind(
       input.eventId,
@@ -56,7 +57,7 @@ export async function persistRefundEvent(
 }
 
 async function markEvent(
-  db: D1Database,
+  db: TenantDb,
   eventId: string,
   status: string,
   error?: string,
@@ -68,7 +69,7 @@ async function markEvent(
               attempts = attempts + 1,
               last_error = ?,
               processed_at = CASE WHEN ? = 'processed' THEN datetime('now') ELSE processed_at END
-        WHERE provider_event_id = ?`,
+        WHERE tenant_id = :tenant AND provider_event_id = ?`,
     )
     .bind(status, error ?? null, status, eventId)
     .run();
@@ -81,7 +82,7 @@ async function markEvent(
  * reconciliation Retry action does.
  */
 export async function applyRefundEvent(
-  db: D1Database,
+  db: TenantDb,
   provider: string,
   input: RefundSyncInput,
   opts: {
@@ -106,7 +107,7 @@ export async function applyRefundEvent(
   };
 
   let order = await db
-    .prepare(`${selectOrder} WHERE provider_payment_id = ?`)
+    .prepare(`${selectOrder} WHERE tenant_id = :tenant AND provider_payment_id = ?`)
     .bind(input.providerPaymentId)
     .first<OrderRow>();
 
@@ -123,12 +124,12 @@ export async function applyRefundEvent(
         await db
           .prepare(
             `UPDATE orders SET provider_payment_id = ?
-              WHERE provider_session_id = ? AND provider_payment_id IS NULL`,
+              WHERE tenant_id = :tenant AND provider_session_id = ? AND provider_payment_id IS NULL`,
           )
           .bind(input.providerPaymentId, sessionId)
           .run();
         order = await db
-          .prepare(`${selectOrder} WHERE provider_payment_id = ?`)
+          .prepare(`${selectOrder} WHERE tenant_id = :tenant AND provider_payment_id = ?`)
           .bind(input.providerPaymentId)
           .first<OrderRow>();
       }

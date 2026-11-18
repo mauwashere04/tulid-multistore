@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { Miniflare } from 'miniflare';
+import { openPoolDb } from '../helpers/pool-db.ts';
+import { TenantDb } from '../../src/features/tenant/tenantDb.ts';
 import {
   createMediaRecord,
   deleteMediaRecord,
@@ -22,16 +23,10 @@ import { resolveHomePath, homeTargetIsValid } from '../../src/features/settings/
 // association INSERTs actually serialize against each other, and that bulk
 // usage agrees with the delete guard about what "in use" means.
 //
-// Schema is hand-rolled to the production shape, matching test-refunds.mjs and
-// test-reservations.mjs. test/integration/d1-integration.sh remains the sole
-// full-migration gate, so schema drift is caught in exactly one place.
+// The schema is the real pooled one (migrations-pool/), with one store's TenantDb on top of it; every statement here names
+// its store with :tenant, as the Worker's tenantDb() requires.
 
-const mf = new Miniflare({
-  modules: true,
-  script: 'export default { fetch() { return new Response("ok") } }',
-  compatibilityDate: '2026-07-20',
-  d1Databases: ['DB'],
-});
+const { d1, dispose } = await openPoolDb();
 
 let failures = 0;
 const check = async (name, fn) => {
@@ -81,54 +76,7 @@ const pngSized = (w, h, name = 'photo.png') => {
 };
 
 try {
-  const db = await mf.getD1Database('DB');
-
-  for (const sql of [
-    `CREATE TABLE media (
-       id INTEGER PRIMARY KEY AUTOINCREMENT,
-       public_id TEXT UNIQUE,
-       image_key TEXT NOT NULL UNIQUE,
-       original_name TEXT NOT NULL,
-       mime_type TEXT,
-       size_bytes INTEGER,
-       width INTEGER,
-       height INTEGER,
-       created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
-    `CREATE TABLE products (
-       id INTEGER PRIMARY KEY AUTOINCREMENT,
-       public_id TEXT UNIQUE,
-       name TEXT NOT NULL,
-       slug TEXT,
-       active INTEGER NOT NULL DEFAULT 1,
-       image_key TEXT)`,
-    `CREATE TABLE product_images (
-       id INTEGER PRIMARY KEY AUTOINCREMENT,
-       public_id TEXT UNIQUE,
-       product_id INTEGER NOT NULL,
-       image_key TEXT NOT NULL,
-       position INTEGER NOT NULL DEFAULT 0,
-       alt TEXT)`,
-    `CREATE TABLE pages (
-       id INTEGER PRIMARY KEY AUTOINCREMENT,
-       public_id TEXT UNIQUE,
-       title TEXT NOT NULL,
-       slug TEXT NOT NULL UNIQUE,
-       body_markdown TEXT NOT NULL DEFAULT '',
-       published INTEGER NOT NULL DEFAULT 0,
-       layout TEXT NOT NULL DEFAULT 'standard',
-       created_at TEXT NOT NULL DEFAULT (datetime('now')),
-       updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
-    `CREATE TABLE page_media (
-       page_id INTEGER NOT NULL,
-       media_id INTEGER NOT NULL,
-       PRIMARY KEY (page_id, media_id))`,
-    `CREATE TABLE settings (
-       key TEXT PRIMARY KEY,
-       value TEXT NOT NULL,
-       updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
-  ]) {
-    await db.prepare(sql).run();
-  }
+  const db = new TenantDb(d1, 'demo');
 
   const newMedia = async (key, name = key) =>
     createMediaRecord(db, {
@@ -142,26 +90,26 @@ try {
 
   await check('adopts gallery AND primary keys, collapsing duplicates', async () => {
     // Pre-0026 shape: images referenced by products only, no media rows yet.
-    await db.prepare("INSERT INTO products (id, name, image_key) VALUES (800, 'Legacy A', 'products/a.jpg')").run();
-    await db.prepare("INSERT INTO products (id, name, image_key) VALUES (801, 'Legacy B', 'products/only-primary.jpg')").run();
-    await db.prepare("INSERT INTO product_images (product_id, image_key, position) VALUES (800, 'products/a.jpg', 0)").run();
-    await db.prepare("INSERT INTO product_images (product_id, image_key, position) VALUES (800, 'products/gallery-only.jpg', 1)").run();
+    await db.prepare("INSERT INTO products (tenant_id, price_cents, id, name, image_key) VALUES (:tenant, 0, 800, 'Legacy A', 'products/a.jpg')").run();
+    await db.prepare("INSERT INTO products (tenant_id, price_cents, id, name, image_key) VALUES (:tenant, 0, 801, 'Legacy B', 'products/only-primary.jpg')").run();
+    await db.prepare("INSERT INTO product_images (tenant_id, product_id, image_key, position) VALUES (:tenant, 800, 'products/a.jpg', 0)").run();
+    await db.prepare("INSERT INTO product_images (tenant_id, product_id, image_key, position) VALUES (:tenant, 800, 'products/gallery-only.jpg', 1)").run();
     // A duplicate gallery row for a key the primary also holds.
-    await db.prepare("INSERT INTO product_images (product_id, image_key, position) VALUES (800, 'products/a.jpg', 2)").run();
+    await db.prepare("INSERT INTO product_images (tenant_id, product_id, image_key, position) VALUES (:tenant, 800, 'products/a.jpg', 2)").run();
 
-    // The exact statements from migrations/0026_pages_media.sql.
+    // The statements of the retired migration 0026 (the pooled schema is created fresh; scripts/migrate-to-pool.mjs copies media rows).
     await db
       .prepare(
-        `INSERT OR IGNORE INTO media (image_key, original_name)
-         SELECT DISTINCT image_key, image_key FROM product_images
-          WHERE image_key IS NOT NULL AND image_key != ''`,
+        `INSERT OR IGNORE INTO media (tenant_id, image_key, original_name)
+         SELECT DISTINCT :tenant, image_key, image_key FROM product_images
+          WHERE tenant_id = :tenant AND image_key IS NOT NULL AND image_key != ''`,
       )
       .run();
     await db
       .prepare(
-        `INSERT OR IGNORE INTO media (image_key, original_name)
-         SELECT DISTINCT image_key, image_key FROM products
-          WHERE image_key IS NOT NULL AND image_key != ''`,
+        `INSERT OR IGNORE INTO media (tenant_id, image_key, original_name)
+         SELECT DISTINCT :tenant, image_key, image_key FROM products
+          WHERE tenant_id = :tenant AND image_key IS NOT NULL AND image_key != ''`,
       )
       .run();
 
@@ -173,7 +121,7 @@ try {
     assert.equal(adopted.length, 3, 'a referenced key was not adopted into the library');
     // UNIQUE(image_key) + INSERT OR IGNORE: one row per key despite three refs.
     const dupes = await db
-      .prepare("SELECT COUNT(*) c FROM media WHERE image_key = 'products/a.jpg'")
+      .prepare("SELECT COUNT(*) c FROM media WHERE tenant_id = :tenant AND image_key = 'products/a.jpg'")
       .first();
     assert.equal(dupes.c, 1, 'duplicate references created duplicate media rows');
     // Legacy rows carry no type/size — the grid must render them without it.
@@ -251,7 +199,7 @@ try {
 
   await check('media used by a product gallery cannot be deleted', async () => {
     const m = await newMedia('media/gallery.png');
-    await db.prepare("INSERT INTO products (id, name) VALUES (901, 'Tee')").run();
+    await db.prepare("INSERT INTO products (tenant_id, price_cents, id, name) VALUES (:tenant, 0, 901, 'Tee')").run();
     await attachMediaToProduct(db, 901, m.id);
     assert.equal(await deleteMediaRecord(db, m.id), null);
   });
@@ -259,7 +207,7 @@ try {
   await check('media used only as a product PRIMARY cannot be deleted', async () => {
     const m = await newMedia('media/primary-only.png');
     await db
-      .prepare("INSERT INTO products (id, name, image_key) VALUES (902, 'Mug', ?)")
+      .prepare("INSERT INTO products (tenant_id, price_cents, id, name, image_key) VALUES (:tenant, 0, 902, 'Mug', ?)")
       .bind(m.image_key)
       .run();
     assert.equal(await deleteMediaRecord(db, m.id), null, 'primary-only reference was ignored');
@@ -267,7 +215,7 @@ try {
 
   await check('media used by a page cannot be deleted', async () => {
     const m = await newMedia('media/page.png');
-    await db.prepare("INSERT INTO pages (id, title, slug) VALUES (1, 'About', 'about')").run();
+    await db.prepare("INSERT INTO pages (tenant_id, id, title, slug) VALUES (:tenant, 1, 'About', 'about')").run();
     await syncPageMedia(db, 1, [m.id]);
     assert.equal(await deleteMediaRecord(db, m.id), null);
   });
@@ -275,11 +223,11 @@ try {
   await check('media used as the logo cannot be deleted', async () => {
     const m = await newMedia('media/logo.png');
     await db
-      .prepare("INSERT INTO settings (key, value) VALUES ('logo_image_key', ?)")
+      .prepare("INSERT INTO settings (tenant_id, key, value) VALUES (:tenant, 'logo_image_key', ?)")
       .bind(m.image_key)
       .run();
     assert.equal(await deleteMediaRecord(db, m.id), null);
-    await db.prepare("DELETE FROM settings WHERE key = 'logo_image_key'").run();
+    await db.prepare("DELETE FROM settings WHERE tenant_id = :tenant AND key = 'logo_image_key'").run();
     assert.equal(await deleteMediaRecord(db, m.id), m.image_key, 'freed media still refused');
   });
 
@@ -287,20 +235,20 @@ try {
 
   await check('a stale selection cannot attach media that was already deleted', async () => {
     const m = await newMedia('media/vanishing.png');
-    await db.prepare("INSERT INTO products (id, name) VALUES (903, 'Cap')").run();
+    await db.prepare("INSERT INTO products (tenant_id, price_cents, id, name) VALUES (:tenant, 0, 903, 'Cap')").run();
     assert.equal(await deleteMediaRecord(db, m.id), 'media/vanishing.png');
     const result = await attachMediaToProduct(db, 903, m.id);
     assert.equal(result.ok, false);
     assert.match(result.error, /no longer in the media library/);
     const rows = await db
-      .prepare('SELECT COUNT(*) c FROM product_images WHERE product_id = 903')
+      .prepare('SELECT COUNT(*) c FROM product_images WHERE tenant_id = :tenant AND product_id = 903')
       .first();
     assert.equal(rows.c, 0, 'a dangling gallery row was created');
   });
 
   await check('the same media cannot be attached to one product twice', async () => {
     const m = await newMedia('media/once.png');
-    await db.prepare("INSERT INTO products (id, name) VALUES (904, 'Bag')").run();
+    await db.prepare("INSERT INTO products (tenant_id, price_cents, id, name) VALUES (:tenant, 0, 904, 'Bag')").run();
     assert.equal((await attachMediaToProduct(db, 904, m.id)).ok, true);
     const second = await attachMediaToProduct(db, 904, m.id);
     assert.equal(second.ok, false);
@@ -310,11 +258,11 @@ try {
   await check('attaching appends at the next gallery position', async () => {
     const a = await newMedia('media/pos-a.png');
     const b = await newMedia('media/pos-b.png');
-    await db.prepare("INSERT INTO products (id, name) VALUES (905, 'Scarf')").run();
+    await db.prepare("INSERT INTO products (tenant_id, price_cents, id, name) VALUES (:tenant, 0, 905, 'Scarf')").run();
     await attachMediaToProduct(db, 905, a.id);
     await attachMediaToProduct(db, 905, b.id);
     const rows = await db
-      .prepare('SELECT image_key, position FROM product_images WHERE product_id = 905 ORDER BY position')
+      .prepare('SELECT image_key, position FROM product_images WHERE tenant_id = :tenant AND product_id = 905 ORDER BY position')
       .all();
     assert.deepEqual(
       rows.results.map((r) => [r.image_key, r.position]),
@@ -328,19 +276,19 @@ try {
   await check('page media sync replaces the previous set', async () => {
     const a = await newMedia('media/sync-a.png');
     const b = await newMedia('media/sync-b.png');
-    await db.prepare("INSERT INTO pages (id, title, slug) VALUES (2, 'FAQ', 'faq')").run();
+    await db.prepare("INSERT INTO pages (tenant_id, id, title, slug) VALUES (:tenant, 2, 'FAQ', 'faq')").run();
     await syncPageMedia(db, 2, [a.id, b.id]);
     await syncPageMedia(db, 2, [b.id]);
-    const rows = await db.prepare('SELECT media_id FROM page_media WHERE page_id = 2').all();
+    const rows = await db.prepare('SELECT media_id FROM page_media WHERE tenant_id = :tenant AND page_id = 2').all();
     assert.deepEqual(rows.results.map((r) => r.media_id), [b.id]);
   });
 
   await check('page media sync skips media deleted concurrently', async () => {
     const gone = await newMedia('media/gone.png');
-    await db.prepare("INSERT INTO pages (id, title, slug) VALUES (3, 'Ship', 'ship')").run();
+    await db.prepare("INSERT INTO pages (tenant_id, id, title, slug) VALUES (:tenant, 3, 'Ship', 'ship')").run();
     await deleteMediaRecord(db, gone.id);
     await syncPageMedia(db, 3, [gone.id]);
-    const rows = await db.prepare('SELECT COUNT(*) c FROM page_media WHERE page_id = 3').first();
+    const rows = await db.prepare('SELECT COUNT(*) c FROM page_media WHERE tenant_id = :tenant AND page_id = 3').first();
     assert.equal(rows.c, 0, 'a dangling page association was created');
   });
 
@@ -349,19 +297,19 @@ try {
   await check('logo is stored only while its media row exists', async () => {
     const m = await newMedia('media/logo-guard.png');
     assert.equal(await setLogoFromMedia(db, m.image_key), true, 'valid key was refused');
-    const row = await db.prepare("SELECT value FROM settings WHERE key='logo_image_key'").first();
+    const row = await db.prepare("SELECT value FROM settings WHERE tenant_id = :tenant AND key='logo_image_key'").first();
     assert.equal(row.value, m.image_key);
     // A key that is not in the library must not be stored, even as an upsert.
     assert.equal(await setLogoFromMedia(db, 'media/never-existed.png'), false);
-    const after = await db.prepare("SELECT value FROM settings WHERE key='logo_image_key'").first();
+    const after = await db.prepare("SELECT value FROM settings WHERE tenant_id = :tenant AND key='logo_image_key'").first();
     assert.equal(after.value, m.image_key, 'a missing key overwrote a good logo');
-    await db.prepare("DELETE FROM settings WHERE key='logo_image_key'").run();
+    await db.prepare("DELETE FROM settings WHERE tenant_id = :tenant AND key='logo_image_key'").run();
   });
 
   await check('product image replacement is guarded on the media row', async () => {
     const original = await newMedia('media/replace-from.png');
     const replacement = await newMedia('media/replace-to.png');
-    await db.prepare("INSERT INTO products (id, name) VALUES (910, 'Replaceable')").run();
+    await db.prepare("INSERT INTO products (tenant_id, price_cents, id, name) VALUES (:tenant, 0, 910, 'Replaceable')").run();
     await attachMediaToProduct(db, 910, original.id);
 
     assert.equal(
@@ -369,7 +317,7 @@ try {
       true,
     );
     const row = await db
-      .prepare('SELECT image_key FROM product_images WHERE product_id = 910')
+      .prepare('SELECT image_key FROM product_images WHERE tenant_id = :tenant AND product_id = 910')
       .first();
     assert.equal(row.image_key, replacement.image_key);
 
@@ -382,14 +330,14 @@ try {
       'replacement accepted a deleted media row',
     );
     const unchanged = await db
-      .prepare('SELECT image_key FROM product_images WHERE product_id = 910')
+      .prepare('SELECT image_key FROM product_images WHERE tenant_id = :tenant AND product_id = 910')
       .first();
     assert.equal(unchanged.image_key, replacement.image_key, 'gallery was left dangling');
   });
 
   const seedPage = async (id, slug, published = 0) => {
     await db
-      .prepare('INSERT INTO pages (id, title, slug, published) VALUES (?, ?, ?, ?)')
+      .prepare('INSERT INTO pages (tenant_id, id, title, slug, published) VALUES (:tenant, ?, ?, ?, ?)')
       .bind(id, `Page ${id}`, slug, published)
       .run();
     return { id, title: `Page ${id}`, slug, body_markdown: '', published, layout: 'standard' };
@@ -409,7 +357,7 @@ try {
     const result = await savePageBody(db, page, fieldsFor(page, body, 1));
     assert.equal(result.published, 1, 'a fully claimed page failed to publish');
     assert.equal(result.publishRefused, false);
-    const claims = await db.prepare('SELECT COUNT(*) c FROM page_media WHERE page_id = 21').first();
+    const claims = await db.prepare('SELECT COUNT(*) c FROM page_media WHERE tenant_id = :tenant AND page_id = 21').first();
     assert.equal(claims.c, 1, 'association was not recorded');
   });
 
@@ -424,7 +372,7 @@ try {
     const racingDb = {
       prepare: (sql) => db.prepare(sql),
       batch: async (statements) => {
-        await db.prepare('DELETE FROM media WHERE id = ?').bind(m.id).run();
+        await db.prepare('DELETE FROM media WHERE tenant_id = :tenant AND id = ?').bind(m.id).run();
         return db.batch(statements);
       },
     };
@@ -432,7 +380,7 @@ try {
     const result = await savePageBody(racingDb, page, fieldsFor(page, body, 1));
     assert.equal(result.published, 0, 'page went live despite a failed media claim');
     assert.equal(result.publishRefused, true, 'the refusal was not reported');
-    const saved = await db.prepare('SELECT published, body_markdown FROM pages WHERE id = 20').first();
+    const saved = await db.prepare('SELECT published, body_markdown FROM pages WHERE tenant_id = :tenant AND id = 20').first();
     assert.equal(saved.published, 0, 'stored state disagrees with the result');
     assert.equal(saved.body_markdown, body, 'the author lost their text');
   });
@@ -444,7 +392,7 @@ try {
     const racingDb = {
       prepare: (sql) => db.prepare(sql),
       batch: async (statements) => {
-        await db.prepare('DELETE FROM media WHERE id = ?').bind(m.id).run();
+        await db.prepare('DELETE FROM media WHERE tenant_id = :tenant AND id = ?').bind(m.id).run();
         return db.batch(statements);
       },
     };
@@ -476,10 +424,10 @@ try {
 
     // And they must still claim every one of them.
     await db
-      .prepare("INSERT INTO pages (id, title, slug, published) VALUES (30, 'Heavy', 'heavy', 0)")
+      .prepare("INSERT INTO pages (tenant_id, id, title, slug, published) VALUES (:tenant, 30, 'Heavy', 'heavy', 0)")
       .run();
     await db.batch(statements);
-    const claimed = await db.prepare('SELECT COUNT(*) c FROM page_media WHERE page_id = 30').first();
+    const claimed = await db.prepare('SELECT COUNT(*) c FROM page_media WHERE tenant_id = :tenant AND page_id = 30').first();
     assert.equal(claimed.c, 48, `expected 48 associations, got ${claimed.c}`);
   });
 
@@ -487,10 +435,10 @@ try {
     const ids = [];
     for (let i = 0; i < 200; i++) ids.push((await newMedia(`media/chunked-${i}.png`)).id);
     await db
-      .prepare("INSERT INTO pages (id, title, slug, published) VALUES (31, 'Many', 'many', 0)")
+      .prepare("INSERT INTO pages (tenant_id, id, title, slug, published) VALUES (:tenant, 31, 'Many', 'many', 0)")
       .run();
     await db.batch(pageMediaClaimStatements(db, 31, ids));
-    const claimed = await db.prepare('SELECT COUNT(*) c FROM page_media WHERE page_id = 31').first();
+    const claimed = await db.prepare('SELECT COUNT(*) c FROM page_media WHERE tenant_id = :tenant AND page_id = 31').first();
     assert.equal(claimed.c, 200, `expected 200 associations, got ${claimed.c}`);
   });
 
@@ -509,10 +457,10 @@ try {
 
   await check('resolves a published page and an active product', async () => {
     await db
-      .prepare("INSERT INTO pages (id, title, slug, published) VALUES (40, 'Landing', 'landing', 1)")
+      .prepare("INSERT INTO pages (tenant_id, id, title, slug, published) VALUES (:tenant, 40, 'Landing', 'landing', 1)")
       .run();
     await db
-      .prepare("INSERT INTO products (id, name, slug, active) VALUES (940, 'Hero', 'hero', 1)")
+      .prepare("INSERT INTO products (tenant_id, price_cents, id, name, slug, active) VALUES (:tenant, 0, 940, 'Hero', 'hero', 1)")
       .run();
     assert.equal(await resolveHomePath(db, 'page:40'), '/pages/landing');
     assert.equal(await resolveHomePath(db, 'product:940'), '/products/hero');
@@ -522,14 +470,14 @@ try {
   // would be served — and edge-cached — for every visitor.
   await check('falls back to the catalog when the target is a draft', async () => {
     await db
-      .prepare("INSERT INTO pages (id, title, slug, published) VALUES (41, 'Draft', 'draft-home', 0)")
+      .prepare("INSERT INTO pages (tenant_id, id, title, slug, published) VALUES (:tenant, 41, 'Draft', 'draft-home', 0)")
       .run();
     assert.equal(await resolveHomePath(db, 'page:41'), null);
   });
 
   await check('falls back when the target product is inactive', async () => {
     await db
-      .prepare("INSERT INTO products (id, name, slug, active) VALUES (941, 'Hidden', 'hidden', 0)")
+      .prepare("INSERT INTO products (tenant_id, price_cents, id, name, slug, active) VALUES (:tenant, 0, 941, 'Hidden', 'hidden', 0)")
       .run();
     assert.equal(await resolveHomePath(db, 'product:941'), null);
   });
@@ -546,7 +494,7 @@ try {
   });
 
   await check('a renamed page keeps resolving, because the id is stored', async () => {
-    await db.prepare("UPDATE pages SET slug = 'landing-renamed' WHERE id = 40").run();
+    await db.prepare("UPDATE pages SET slug = 'landing-renamed' WHERE tenant_id = :tenant AND id = 40").run();
     assert.equal(await resolveHomePath(db, 'page:40'), '/pages/landing-renamed');
   });
 
@@ -562,7 +510,7 @@ try {
   await check('reports a media referenced ONLY through products.image_key as used', async () => {
     const m = await newMedia('media/bulk-primary.png');
     await db
-      .prepare("INSERT INTO products (id, name, image_key) VALUES (906, 'Primary Only', ?)")
+      .prepare("INSERT INTO products (tenant_id, price_cents, id, name, image_key) VALUES (:tenant, 0, 906, 'Primary Only', ?)")
       .bind(m.image_key)
       .run();
     const usage = await mediaUsage(db, m.id);
@@ -578,11 +526,11 @@ try {
 
   await check('duplicate gallery rows produce ONE product usage entry', async () => {
     const m = await newMedia('media/bulk-dupe.png');
-    await db.prepare("INSERT INTO products (id, name) VALUES (907, 'Dup Gallery')").run();
+    await db.prepare("INSERT INTO products (tenant_id, price_cents, id, name) VALUES (:tenant, 0, 907, 'Dup Gallery')").run();
     // Duplicates are permitted on existing databases, so usage must collapse them.
     for (const position of [0, 1]) {
       await db
-        .prepare('INSERT INTO product_images (product_id, image_key, position) VALUES (907, ?, ?)')
+        .prepare('INSERT INTO product_images (tenant_id, product_id, image_key, position) VALUES (:tenant, 907, ?, ?)')
         .bind(m.image_key, position)
         .run();
     }
@@ -608,7 +556,7 @@ try {
     assert.equal(overlap.length, 0, 'pages overlapped');
   });
 } finally {
-  await mf.dispose();
+  await dispose();
 }
 
 if (failures > 0) {

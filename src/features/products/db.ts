@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import { withPublicId } from '../ids/publicId.ts';
 
 export interface Product {
@@ -48,14 +48,14 @@ export interface ProductInput extends ProductFields {
 
 /** A page of active products for the storefront, newest first. */
 export async function listProducts(
-  db: D1Database,
+  db: TenantDb,
   limit: number,
   offset = 0,
   orderBy = 'created_at DESC',
 ): Promise<Product[]> {
   const { results } = await db
     .prepare(
-      `SELECT * FROM products WHERE active = 1 ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+      `SELECT * FROM products WHERE tenant_id = :tenant AND active = 1 ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
     )
     .bind(limit, offset)
     .all<Product>();
@@ -63,9 +63,9 @@ export async function listProducts(
 }
 
 /** Total active products (for pagination). */
-export async function countProducts(db: D1Database): Promise<number> {
+export async function countProducts(db: TenantDb): Promise<number> {
   const row = await db
-    .prepare('SELECT COUNT(*) AS n FROM products WHERE active = 1')
+    .prepare('SELECT COUNT(*) AS n FROM products WHERE tenant_id = :tenant AND active = 1')
     .first<{ n: number }>();
   return row?.n ?? 0;
 }
@@ -90,8 +90,17 @@ export interface ProductFilter {
 }
 const EMPTY_PRODUCT_FILTER: ProductFilter = { where: '', params: [] };
 
+/**
+ * filter.ts hands back '' or 'WHERE <conditions>'. The tenant predicate lives in the fixed WHERE of each statement
+ * below, so the conditions are ANDed onto it (parenthesised, so they can never widen the tenant scope).
+ */
+function andFilter(where: string): string {
+  const conditions = where.replace(/^\s*WHERE\s+/i, '').trim();
+  return conditions ? ` AND (${conditions})` : '';
+}
+
 export async function listAllProducts(
-  db: D1Database,
+  db: TenantDb,
   limit: number,
   offset = 0,
   orderBy = 'created_at DESC',
@@ -103,11 +112,11 @@ export async function listAllProducts(
               COALESCE((
                 SELECT SUM(oi.quantity)
                   FROM order_items oi
-                  JOIN orders o ON o.id = oi.order_id
-                 WHERE oi.product_id = p.id AND o.status = 'paid'
+                  JOIN orders o ON o.id = oi.order_id AND o.tenant_id = :tenant
+                 WHERE oi.tenant_id = :tenant AND oi.product_id = p.id AND o.status = 'paid'
               ), 0) AS sold
          FROM products p
-        ${filter.where}
+        WHERE p.tenant_id = :tenant${andFilter(filter.where)}
         ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
     )
     .bind(...filter.params, limit, offset)
@@ -117,13 +126,13 @@ export async function listAllProducts(
 
 /** Total products including inactive (for admin pagination). */
 export async function countAllProducts(
-  db: D1Database,
+  db: TenantDb,
   filter: ProductFilter = EMPTY_PRODUCT_FILTER,
 ): Promise<number> {
   // Aliased `p` even without a join: the filter fragments are written against
   // the same alias listAllProducts uses, so one clause serves both queries.
   const row = await db
-    .prepare(`SELECT COUNT(*) AS n FROM products p ${filter.where}`)
+    .prepare(`SELECT COUNT(*) AS n FROM products p WHERE p.tenant_id = :tenant${andFilter(filter.where)}`)
     .bind(...filter.params)
     .first<{ n: number }>();
   return row?.n ?? 0;
@@ -135,12 +144,12 @@ export async function countAllProducts(
  * it keeps making progress if rows are removed while a job is running.
  */
 export async function listProductsAfterId(
-  db: D1Database,
+  db: TenantDb,
   afterId: number,
   limit: number,
 ): Promise<Product[]> {
   const { results } = await db
-    .prepare('SELECT * FROM products WHERE id > ? ORDER BY id ASC LIMIT ?')
+    .prepare('SELECT * FROM products WHERE tenant_id = :tenant AND id > ? ORDER BY id ASC LIMIT ?')
     .bind(afterId, limit)
     .all<Product>();
   return results ?? [];
@@ -169,21 +178,21 @@ export function parseRelatedIds(raw: string | null): number[] | null {
 
 /** Persist a product's precomputed semantic neighbours (see migration 0024). */
 export async function setRelatedIds(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   ids: number[],
 ): Promise<void> {
   await db
-    .prepare('UPDATE products SET related_ids = ? WHERE id = ?')
+    .prepare('UPDATE products SET related_ids = ? WHERE tenant_id = :tenant AND id = ?')
     .bind(JSON.stringify(ids), productId)
     .run();
 }
 
-export async function getProductsByIds(db: D1Database, ids: number[]): Promise<Product[]> {
+export async function getProductsByIds(db: TenantDb, ids: number[]): Promise<Product[]> {
   if (ids.length === 0) return [];
   const placeholders = ids.map(() => '?').join(',');
   const { results } = await db
-    .prepare(`SELECT * FROM products WHERE id IN (${placeholders}) AND active = 1`)
+    .prepare(`SELECT * FROM products WHERE tenant_id = :tenant AND id IN (${placeholders}) AND active = 1`)
     .bind(...ids)
     .all<Product>();
   const byId = new Map((results ?? []).map((p) => [p.id, p]));
@@ -192,31 +201,31 @@ export async function getProductsByIds(db: D1Database, ids: number[]): Promise<P
 
 /** Active products for many public IDs in one cart-resolution read. */
 export async function getProductsByPublicIds(
-  db: D1Database,
+  db: TenantDb,
   publicIds: string[],
 ): Promise<Product[]> {
   if (publicIds.length === 0) return [];
   const placeholders = publicIds.map(() => '?').join(',');
   const { results } = await db
-    .prepare(`SELECT * FROM products WHERE public_id IN (${placeholders}) AND active = 1`)
+    .prepare(`SELECT * FROM products WHERE tenant_id = :tenant AND public_id IN (${placeholders}) AND active = 1`)
     .bind(...publicIds)
     .all<Product>();
   return results ?? [];
 }
 
-export async function getProduct(db: D1Database, id: number): Promise<Product | null> {
-  return db.prepare('SELECT * FROM products WHERE id = ?').bind(id).first<Product>();
+export async function getProduct(db: TenantDb, id: number): Promise<Product | null> {
+  return db.prepare('SELECT * FROM products WHERE tenant_id = :tenant AND id = ?').bind(id).first<Product>();
 }
 
 /** Active products at or below a stock threshold, lowest first (for the dashboard). */
 export async function lowStockProducts(
-  db: D1Database,
+  db: TenantDb,
   threshold: number,
   limit = 8,
 ): Promise<Product[]> {
   const { results } = await db
     .prepare(
-      'SELECT * FROM products WHERE active = 1 AND stock <= ? ORDER BY stock ASC, name LIMIT ?',
+      'SELECT * FROM products WHERE tenant_id = :tenant AND active = 1 AND stock <= ? ORDER BY stock ASC, name LIMIT ?',
     )
     .bind(threshold, limit)
     .all<Product>();
@@ -235,11 +244,11 @@ export interface ProductImageRow {
 
 /** All gallery images for a product, primary-ish first (by position). */
 export async function listProductImages(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
 ): Promise<ProductImageRow[]> {
   const { results } = await db
-    .prepare('SELECT * FROM product_images WHERE product_id = ? ORDER BY position, id')
+    .prepare('SELECT * FROM product_images WHERE tenant_id = :tenant AND product_id = ? ORDER BY position, id')
     .bind(productId)
     .all<ProductImageRow>();
   return results ?? [];
@@ -247,43 +256,46 @@ export async function listProductImages(
 
 /** Append an image to a product's gallery (next position). */
 export async function addProductImage(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   imageKey: string,
 ): Promise<void> {
   const row = await db
-    .prepare('SELECT COALESCE(MAX(position), -1) AS m FROM product_images WHERE product_id = ?')
+    .prepare('SELECT COALESCE(MAX(position), -1) AS m FROM product_images WHERE tenant_id = :tenant AND product_id = ?')
     .bind(productId)
     .first<{ m: number }>();
   await withPublicId('productImage', (publicId) =>
     db
-      .prepare('INSERT INTO product_images (product_id, image_key, position, public_id) VALUES (?, ?, ?, ?)')
+      .prepare('INSERT INTO product_images (tenant_id, product_id, image_key, position, public_id) VALUES (:tenant, ?, ?, ?, ?)')
       .bind(productId, imageKey, (row?.m ?? -1) + 1, publicId)
       .run(),
   );
 }
 
 export async function getProductImage(
-  db: D1Database,
+  db: TenantDb,
   imageId: number,
 ): Promise<ProductImageRow | null> {
-  return db.prepare('SELECT * FROM product_images WHERE id = ?').bind(imageId).first<ProductImageRow>();
+  return db
+    .prepare('SELECT * FROM product_images WHERE tenant_id = :tenant AND id = ?')
+    .bind(imageId)
+    .first<ProductImageRow>();
 }
 
-export async function deleteProductImageRow(db: D1Database, imageId: number): Promise<void> {
-  await db.prepare('DELETE FROM product_images WHERE id = ?').bind(imageId).run();
+export async function deleteProductImageRow(db: TenantDb, imageId: number): Promise<void> {
+  await db.prepare('DELETE FROM product_images WHERE tenant_id = :tenant AND id = ?').bind(imageId).run();
 }
 
 /** Keep gallery references valid when the legacy single-image update path replaces a key. */
 export async function replaceProductImageKey(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   oldKey: string,
   newKey: string,
 ): Promise<void> {
   await db
     .prepare(
-      'UPDATE product_images SET image_key = ? WHERE product_id = ? AND image_key = ?',
+      'UPDATE product_images SET image_key = ? WHERE tenant_id = :tenant AND product_id = ? AND image_key = ?',
     )
     .bind(newKey, productId, oldKey)
     .run();
@@ -291,19 +303,19 @@ export async function replaceProductImageKey(
 
 /** Set an image's alt text (empty string → null). */
 export async function setProductImageAlt(
-  db: D1Database,
+  db: TenantDb,
   imageId: number,
   alt: string,
 ): Promise<void> {
   await db
-    .prepare('UPDATE product_images SET alt = ? WHERE id = ?')
+    .prepare('UPDATE product_images SET alt = ? WHERE tenant_id = :tenant AND id = ?')
     .bind(alt.trim() || null, imageId)
     .run();
 }
 
 /** Swap an image's position with its neighbor (no-op at the list boundary). */
 export async function moveProductImage(
-  db: D1Database,
+  db: TenantDb,
   imageId: number,
   direction: 'up' | 'down',
 ): Promise<void> {
@@ -313,26 +325,30 @@ export async function moveProductImage(
     direction === 'up'
       ? await db
           .prepare(
-            'SELECT * FROM product_images WHERE product_id = ? AND position < ? ORDER BY position DESC LIMIT 1',
+            'SELECT * FROM product_images WHERE tenant_id = :tenant AND product_id = ? AND position < ? ORDER BY position DESC LIMIT 1',
           )
           .bind(img.product_id, img.position)
           .first<ProductImageRow>()
       : await db
           .prepare(
-            'SELECT * FROM product_images WHERE product_id = ? AND position > ? ORDER BY position ASC LIMIT 1',
+            'SELECT * FROM product_images WHERE tenant_id = :tenant AND product_id = ? AND position > ? ORDER BY position ASC LIMIT 1',
           )
           .bind(img.product_id, img.position)
           .first<ProductImageRow>();
   if (!neighbor) return; // already at the top/bottom
   await db.batch([
-    db.prepare('UPDATE product_images SET position = ? WHERE id = ?').bind(neighbor.position, img.id),
-    db.prepare('UPDATE product_images SET position = ? WHERE id = ?').bind(img.position, neighbor.id),
+    db
+      .prepare('UPDATE product_images SET position = ? WHERE tenant_id = :tenant AND id = ?')
+      .bind(neighbor.position, img.id),
+    db
+      .prepare('UPDATE product_images SET position = ? WHERE tenant_id = :tenant AND id = ?')
+      .bind(img.position, neighbor.id),
   ]);
 }
 
 /** Set positions to match the given id order (ids not on this product are ignored). */
 export async function reorderProductImages(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   orderedIds: number[],
 ): Promise<void> {
@@ -343,7 +359,7 @@ export async function reorderProductImages(
   await db.batch(
     ids.map((id, idx) =>
       db
-        .prepare('UPDATE product_images SET position = ? WHERE id = ? AND product_id = ?')
+        .prepare('UPDATE product_images SET position = ? WHERE tenant_id = :tenant AND id = ? AND product_id = ?')
         .bind(idx, id, productId),
     ),
   );
@@ -351,25 +367,28 @@ export async function reorderProductImages(
 
 /** Set a product's primary image key (the denormalized thumbnail). */
 export async function setPrimaryImage(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   imageKey: string | null,
 ): Promise<void> {
-  await db.prepare('UPDATE products SET image_key = ? WHERE id = ?').bind(imageKey, productId).run();
+  await db
+    .prepare('UPDATE products SET image_key = ? WHERE tenant_id = :tenant AND id = ?')
+    .bind(imageKey, productId)
+    .run();
 }
 
 /**
  * Keep `products.image_key` in sync with the gallery: the PRIMARY is always the
  * first image (lowest position). Call after any gallery mutation.
  */
-export async function syncPrimaryImage(db: D1Database, productId: number): Promise<void> {
+export async function syncPrimaryImage(db: TenantDb, productId: number): Promise<void> {
   const imgs = await listProductImages(db, productId);
   await setPrimaryImage(db, productId, imgs[0]?.image_key ?? null);
 }
 
 /** Move an image to the front of the gallery (→ becomes the primary). */
 export async function makeImagePrimary(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   imageId: number,
 ): Promise<void> {
@@ -380,22 +399,25 @@ export async function makeImagePrimary(
 }
 
 /** Product by its prefixed public ID (boundary resolution; null if missing). */
-export async function getProductByPublicId(db: D1Database, publicId: string): Promise<Product | null> {
-  return db.prepare('SELECT * FROM products WHERE public_id = ?').bind(publicId).first<Product>();
+export async function getProductByPublicId(db: TenantDb, publicId: string): Promise<Product | null> {
+  return db
+    .prepare('SELECT * FROM products WHERE tenant_id = :tenant AND public_id = ?')
+    .bind(publicId)
+    .first<Product>();
 }
 
 /** Single product by public slug, or null if missing. */
-export async function getProductBySlug(db: D1Database, slug: string): Promise<Product | null> {
-  return db.prepare('SELECT * FROM products WHERE slug = ?').bind(slug).first<Product>();
+export async function getProductBySlug(db: TenantDb, slug: string): Promise<Product | null> {
+  return db.prepare('SELECT * FROM products WHERE tenant_id = :tenant AND slug = ?').bind(slug).first<Product>();
 }
 
 /** Insert a product and return its new id (needed for category links). */
-export async function createProduct(db: D1Database, p: ProductInput): Promise<number> {
+export async function createProduct(db: TenantDb, p: ProductInput): Promise<number> {
   return withPublicId('product', async (publicId) => {
     const row = await db
       .prepare(
-        `INSERT INTO products (name, slug, description, price_cents, currency, image_key, stock, active, weight_grams, requires_shipping, public_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO products (tenant_id, name, slug, description, price_cents, currency, image_key, stock, active, weight_grams, requires_shipping, public_id)
+         VALUES (:tenant, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          RETURNING id`,
       )
       .bind(p.name, p.slug, p.description, p.price_cents, p.currency, p.image_key, p.stock, p.active, p.weight_grams, p.requires_shipping, publicId)
@@ -404,13 +426,13 @@ export async function createProduct(db: D1Database, p: ProductInput): Promise<nu
   });
 }
 
-export async function updateProduct(db: D1Database, id: number, p: ProductInput): Promise<void> {
+export async function updateProduct(db: TenantDb, id: number, p: ProductInput): Promise<void> {
   await db
     .prepare(
       `UPDATE products
          SET name = ?, slug = ?, description = ?, price_cents = ?, currency = ?, image_key = ?, stock = ?, active = ?,
              weight_grams = ?, requires_shipping = ?
-       WHERE id = ?`,
+       WHERE tenant_id = :tenant AND id = ?`,
     )
     .bind(p.name, p.slug, p.description, p.price_cents, p.currency, p.image_key, p.stock, p.active, p.weight_grams, p.requires_shipping, id)
     .run();
@@ -418,24 +440,24 @@ export async function updateProduct(db: D1Database, id: number, p: ProductInput)
 
 /** Attach/replace a private deliverable. Old object keys are intentionally retained. */
 export async function setProductFile(
-  db: D1Database,
+  db: TenantDb,
   id: number,
   file: { key: string; name: string; mime: string; size: number } | null,
 ): Promise<void> {
   await db
     .prepare(
       `UPDATE products SET file_key = ?, file_name = ?, file_mime = ?, file_size_bytes = ?
-        WHERE id = ?`,
+        WHERE tenant_id = :tenant AND id = ?`,
     )
     .bind(file?.key ?? null, file?.name ?? null, file?.mime ?? null, file?.size ?? null, id)
     .run();
 }
 
-export async function deleteProduct(db: D1Database, id: number): Promise<void> {
+export async function deleteProduct(db: TenantDb, id: number): Promise<void> {
   // Clear category links first (FKs aren't enforced on D1).
   await db.batch([
-    db.prepare('DELETE FROM product_categories WHERE product_id = ?').bind(id),
-    db.prepare('DELETE FROM product_images WHERE product_id = ?').bind(id),
-    db.prepare('DELETE FROM products WHERE id = ?').bind(id),
+    db.prepare('DELETE FROM product_categories WHERE tenant_id = :tenant AND product_id = ?').bind(id),
+    db.prepare('DELETE FROM product_images WHERE tenant_id = :tenant AND product_id = ?').bind(id),
+    db.prepare('DELETE FROM products WHERE tenant_id = :tenant AND id = ?').bind(id),
   ]);
 }

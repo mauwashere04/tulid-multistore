@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Seeds a BROWSABLE local instance with every storefront state.
+# Seeds a BROWSABLE local store with every storefront state.
 #
 # The equivalence gate already builds these shapes, but in a throwaway database
 # nobody can open. Customizing a template you cannot see most of the branches of
@@ -9,8 +9,14 @@ set -euo pipefail
 # no variants, no extras, no gallery, and no low-stock product to look at —
 # which is exactly the situation on the live demo today.
 #
+# Storepier: the shapes go into ONE store of the local pooled database (DB_POOL),
+# a store of its own so the sample stores (alpha, beta, gamma) are not disturbed.
+# It answers on its own hostname, <store>.localhost.
+#
 # Usage:
-#   bash scripts/seed-storefront-states.sh [scenario]
+#   bash scripts/seed-storefront-states.sh [scenario] [--store <id>]
+#
+#   --store <id>   which store to seed (default: states). Created if it does not exist.
 #
 # Scenarios set store-wide state that cannot coexist in one render:
 #   default        cart and buy-now on, demo rail available
@@ -21,30 +27,40 @@ set -euo pipefail
 # Re-runnable. The SQL fixture guards its own inserts, and each scenario resets
 # the settings it owns before applying its own.
 
-scenario="${1:-default}"
-d1() { npx wrangler d1 execute DB --local --command "$1" >/dev/null; }
+scenario="default"
+store="states"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --store) store="${2:-}"; shift 2 ;;
+    default|cart-off|buy-now-off|no-payment) scenario="$1"; shift ;;
+    *)
+      echo "Unknown argument: $1" >&2
+      echo "Use: [default|cart-off|buy-now-off|no-payment] [--store <id>]" >&2
+      exit 1
+      ;;
+  esac
+done
+[[ "$store" =~ ^[a-z0-9][a-z0-9-]{2,39}$ ]] || { echo "--store must be 3-40 characters of a-z, 0-9 and '-'." >&2; exit 1; }
 
-case "$scenario" in
-  default|cart-off|buy-now-off|no-payment) ;;
-  *)
-    echo "Unknown scenario: $scenario" >&2
-    echo "Use one of: default, cart-off, buy-now-off, no-payment" >&2
-    exit 1
-    ;;
-esac
+host="$store.localhost"
+tsql() { node tools/tenant-sql.mjs "$store" "$@" >/dev/null; }
 
 echo "Applying migrations…"
-npx wrangler d1 migrations apply DB --local >/dev/null
+node tools/seed-tenants.mjs --migrate-only >/dev/null
+
+echo "Registering the store '$store' ($host)…"
+tsql --command "INSERT OR IGNORE INTO tenants (id, slug, name, canonical_origin) VALUES (:tenant, :tenant, 'Storefront States', 'http://$host:8787'); INSERT OR IGNORE INTO tenant_hostnames (hostname, tenant_id, is_primary) VALUES ('$host', :tenant, 1);"
 
 echo "Seeding base catalog…"
-npx wrangler d1 execute DB --local --file ./seed.sql >/dev/null
+tsql --file ./seed.sql
 
 echo "Seeding storefront states…"
-npx wrangler d1 execute DB --local --file ./test/fixtures/storefront-states.sql >/dev/null
+tsql --file ./test/fixtures/storefront-states.sql
 
 # Gallery rows point at object keys. Without matching objects the page renders
 # with broken images, which makes the gallery unusable for exactly the visual
-# review this seed exists to enable.
+# review this seed exists to enable. Objects live under the store's own prefix
+# (t/<store>/), which the storage layer adds to every key.
 echo "Seeding gallery objects…"
 bucket="$(node -e '
   const config = require("node:fs").readFileSync("wrangler.jsonc", "utf8");
@@ -53,24 +69,25 @@ bucket="$(node -e '
   process.stdout.write(match[1]);
 ')"
 for key in media/tee-front.jpg media/tee-back.jpg; do
-  npx wrangler r2 object put "$bucket/$key" --local \
+  npx wrangler r2 object put "$bucket/t/$store/$key" --local \
     --file public/placeholder.png --content-type image/png >/dev/null
 done
 
 echo "Applying scenario: $scenario"
 # Clear whatever a previous run left, then set only this scenario's state.
-d1 "DELETE FROM settings WHERE key IN ('cart_enabled','buy_now_enabled','payment_methods_disabled');"
+tsql --command "DELETE FROM settings WHERE tenant_id = :tenant AND key IN ('cart_enabled','buy_now_enabled','payment_methods_disabled');"
 case "$scenario" in
-  cart-off)    d1 "INSERT INTO settings (key, value) VALUES ('cart_enabled', '0');" ;;
-  buy-now-off) d1 "INSERT INTO settings (key, value) VALUES ('buy_now_enabled', '0');" ;;
+  cart-off)    tsql --command "INSERT INTO settings (tenant_id, key, value) VALUES (:tenant, 'cart_enabled', '0');" ;;
+  buy-now-off) tsql --command "INSERT INTO settings (tenant_id, key, value) VALUES (:tenant, 'buy_now_enabled', '0');" ;;
   # Demo is always AVAILABLE but can be disabled; with no real rail configured
   # that empties the enabled list, which is what hides Buy now.
-  no-payment)  d1 "INSERT INTO settings (key, value) VALUES ('payment_methods_disabled', 'demo');" ;;
+  no-payment)  tsql --command "INSERT INTO settings (tenant_id, key, value) VALUES (:tenant, 'payment_methods_disabled', 'demo');" ;;
 esac
 
-cat <<'ROUTES'
+cat <<ROUTES
 
-Seeded. Routes worth looking at (npm run dev):
+Seeded the store '$store'. Open it at http://$host:8787 (npm run preview) — or the port
+npm run dev prints, with $host as the host. Routes worth looking at:
 
   /                                catalog, first card is the LCP image
   /products?sort=price&dir=asc     sort links

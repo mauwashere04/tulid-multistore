@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../../tenant/tenantDb';
 import type { PaidOrderInput, OrderItemInput, ShippingAddress } from '../../orders/db';
 
 /**
@@ -54,12 +54,12 @@ export interface NewPendingPayment {
   expiresAt: string | null;
 }
 
-export async function createPendingPayment(db: D1Database, p: NewPendingPayment): Promise<void> {
+export async function createPendingPayment(db: TenantDb, p: NewPendingPayment): Promise<void> {
   await db
     .prepare(
       `INSERT INTO pending_payments
-         (public_id, payment_hash, backend, bolt11, amount_sat, amount_total_cents, currency, email, items, shipping_cents, shipping_label, shipping_weight_grams, delivery_method, ship_address, expires_at, reservation_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (tenant_id, public_id, payment_hash, backend, bolt11, amount_sat, amount_total_cents, currency, email, items, shipping_cents, shipping_label, shipping_weight_grams, delivery_method, ship_address, expires_at, reservation_id)
+       VALUES (:tenant, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       p.publicId,
@@ -83,29 +83,31 @@ export async function createPendingPayment(db: D1Database, p: NewPendingPayment)
 }
 
 export async function getPendingByPublicId(
-  db: D1Database,
+  db: TenantDb,
   publicId: string,
 ): Promise<PendingPayment | null> {
   return db
-    .prepare('SELECT * FROM pending_payments WHERE public_id = ?')
+    .prepare('SELECT * FROM pending_payments WHERE tenant_id = :tenant AND public_id = ?')
     .bind(publicId)
     .first<PendingPayment>();
 }
 
 export async function getPendingByHash(
-  db: D1Database,
+  db: TenantDb,
   paymentHash: string,
 ): Promise<PendingPayment | null> {
   return db
-    .prepare('SELECT * FROM pending_payments WHERE payment_hash = ?')
+    .prepare('SELECT * FROM pending_payments WHERE tenant_id = :tenant AND payment_hash = ?')
     .bind(paymentHash)
     .first<PendingPayment>();
 }
 
 /** Flip a pending row to 'settled' (idempotent — recordPaidOrder is the real guard). */
-export async function markPendingSettled(db: D1Database, paymentHash: string): Promise<void> {
+export async function markPendingSettled(db: TenantDb, paymentHash: string): Promise<void> {
   await db
-    .prepare(`UPDATE pending_payments SET status = 'settled' WHERE payment_hash = ?`)
+    .prepare(
+      `UPDATE pending_payments SET status = 'settled' WHERE tenant_id = :tenant AND payment_hash = ?`,
+    )
     .bind(paymentHash)
     .run();
 }

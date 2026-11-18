@@ -35,3 +35,33 @@ AUTH_SECRET=
 # email provider (Workers Paid plan + an onboarded sender domain). Declared in
 # wrangler.jsonc as a binding, not here. Resend (the default) needs no binding —
 # its API key is set in Admin → Settings → Email.
+
+# ── Storepier (pooled database) ──
+
+# Master key for per-store secrets (envelope encryption, src/features/secrets/envelope.ts). Base64 of exactly 32 random
+# bytes. The value below is a PLACEHOLDER and is rejected on purpose: replace it before storing any secret. Generate with:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+# In production set it with `wrangler secret put STOREPIER_MASTER_KEY`. Never put it in wrangler.jsonc, never in D1,
+# never commit the real value. Losing it makes every stored per-store secret unreadable.
+STOREPIER_MASTER_KEY=replace-with-base64-of-32-random-bytes
+
+# 'selfhost' (default) or 'hosted'. Not a secret; in production use wrangler.jsonc `vars`.
+# STOREPIER_EDITION=selfhost
+
+# The platform host's origin (src/config/addressing.ts). Stores without their own hostname live under it at
+# /s/<slug>, the admin at /app, the operator console at /op. Unset = any host that is not a store's own hostname is
+# treated as the platform host (fine locally and for a single workers.dev deployment). Not a secret.
+# STOREPIER_BASE_ORIGIN=https://storepier.<account>.workers.dev
+
+# Platform email (src/features/email/brevo.ts): the shared Brevo account used by every store that has not set up its
+# own provider. BREVO_API_KEY is a SECRET (production: `wrangler secret put BREVO_API_KEY`); the sender address must
+# be verified on that Brevo account. Leave both unset to keep the Brevo adapter off. Capped at 250 sends a day.
+# BREVO_API_KEY=
+# BREVO_SENDER_EMAIL=
+
+# ── Local checks only (tools/auth-check.mjs, platform-check.mjs, isolation-check.mjs, checkout-check.mjs) ──
+# They run against `npm run dev -- --port 8787` and need these. NEVER set them on a deployed Worker.
+#   BENCH_ENABLED=1                         dev-only routes and counters; sign-in links are captured instead of emailed
+#   PLATFORM_ADMINS=operator@tulid.test      the operator the platform check signs in as
+#   ENABLE_DEMO_RAIL=1                       the demo payment rail (checkout-check)
+#   STOREPIER_BASE_ORIGIN=http://platform.localhost:8787   (see above) so unknown hosts 404

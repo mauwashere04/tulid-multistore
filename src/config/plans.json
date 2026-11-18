@@ -1,0 +1,17 @@
+{
+  "_note": "PLACEHOLDER LIMITS. Only daily_requests (500 / 5000 / 25000) is settled; every other number is a stand-in until pricing is decided. Code reads plans only through src/config/plans.ts.",
+  "plans": {
+    "free": {
+      "name": "Free",
+      "limits": { "products": 25, "media_mb": 100, "seats": 1, "daily_requests": 500, "leads_bookings": 50, "emails": 100 }
+    },
+    "starter": {
+      "name": "Starter",
+      "limits": { "products": 500, "media_mb": 1000, "seats": 3, "daily_requests": 5000, "leads_bookings": 500, "emails": 1000 }
+    },
+    "growth": {
+      "name": "Growth",
+      "limits": { "products": 5000, "media_mb": 10000, "seats": 10, "daily_requests": 25000, "leads_bookings": 5000, "emails": 10000 }
+    }
+  }
+}

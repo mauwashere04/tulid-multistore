@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb.ts';
 import {
   visibleStockChanged,
   type StockTransitionPurger,
@@ -95,23 +95,25 @@ function parseItems(value: string): ReservationItem[] | null {
   }
 }
 
-async function getReservation(db: D1Database, publicId: string): Promise<ReservationRow | null> {
+async function getReservation(db: TenantDb, publicId: string): Promise<ReservationRow | null> {
   return db
-    .prepare('SELECT public_id, items, status, expires_at, terminal_at FROM checkout_reservations WHERE public_id = ?')
+    .prepare(
+      'SELECT public_id, items, status, expires_at, terminal_at FROM checkout_reservations WHERE tenant_id = :tenant AND public_id = ?',
+    )
     .bind(publicId)
     .first<ReservationRow>();
 }
 
 const ITEM_ID_LOOKUP_CHUNK = 40;
 
-async function hasClaimedItemId(db: D1Database, publicIds: string[]): Promise<boolean> {
+async function hasClaimedItemId(db: TenantDb, publicIds: string[]): Promise<boolean> {
   for (let offset = 0; offset < publicIds.length; offset += ITEM_ID_LOOKUP_CHUNK) {
     const chunk = publicIds.slice(offset, offset + ITEM_ID_LOOKUP_CHUNK);
     const placeholders = chunk.map(() => '?').join(',');
     const existing = await db
       .prepare(
-        `SELECT public_id FROM order_items WHERE public_id IN (${placeholders})
-         UNION ALL SELECT public_id FROM order_item_ids WHERE public_id IN (${placeholders}) LIMIT 1`,
+        `SELECT public_id FROM order_items WHERE tenant_id = :tenant AND public_id IN (${placeholders})
+         UNION ALL SELECT public_id FROM order_item_ids WHERE tenant_id = :tenant AND public_id IN (${placeholders}) LIMIT 1`,
       )
       .bind(...chunk, ...chunk)
       .first<{ public_id: string }>();
@@ -121,14 +123,14 @@ async function hasClaimedItemId(db: D1Database, publicIds: string[]): Promise<bo
 }
 
 async function publicIdsForProducts(
-  db: D1Database,
+  db: TenantDb,
   productIds: Iterable<number>,
 ): Promise<string[]> {
   const ids = [...new Set(productIds)];
   if (ids.length === 0) return [];
   const placeholders = ids.map(() => '?').join(',');
   const { results } = await db
-    .prepare(`SELECT id, public_id FROM products WHERE id IN (${placeholders})`)
+    .prepare(`SELECT id, public_id FROM products WHERE tenant_id = :tenant AND id IN (${placeholders})`)
     .bind(...ids)
     .all<ProductPublicIdRow>();
   return (results ?? [])
@@ -137,7 +139,7 @@ async function publicIdsForProducts(
 }
 
 async function purgeTransitions(
-  db: D1Database,
+  db: TenantDb,
   productIds: Iterable<number>,
   purger?: StockTransitionPurger,
 ): Promise<void> {
@@ -147,7 +149,7 @@ async function purgeTransitions(
 }
 
 async function releaseReservation(
-  db: D1Database,
+  db: TenantDb,
   publicId: string,
   terminalStatus: 'released' | 'expired' | 'failed' = 'released',
 ): Promise<{ released: boolean; changedProductIds: number[] }> {
@@ -160,17 +162,17 @@ async function releaseReservation(
 
   const targets = aggregateStockTargets(items);
   const releasableGuard =
-    "EXISTS (SELECT 1 FROM checkout_reservations WHERE public_id = ? AND status IN ('active', 'payment_pending'))";
+    "EXISTS (SELECT 1 FROM checkout_reservations WHERE tenant_id = :tenant AND public_id = ? AND status IN ('active', 'payment_pending'))";
   const statements = targets.map((target) =>
     target.variantId == null
       ? db
           .prepare(
-            `UPDATE products SET stock = stock + ? WHERE id = ? AND ${releasableGuard} RETURNING stock`,
+            `UPDATE products SET stock = stock + ? WHERE tenant_id = :tenant AND id = ? AND ${releasableGuard} RETURNING stock`,
           )
           .bind(target.quantity, target.productId, publicId)
       : db
           .prepare(
-            `UPDATE product_variants SET stock = stock + ? WHERE id = ? AND ${releasableGuard} RETURNING stock`,
+            `UPDATE product_variants SET stock = stock + ? WHERE tenant_id = :tenant AND id = ? AND ${releasableGuard} RETURNING stock`,
           )
           .bind(target.quantity, target.variantId, publicId),
   );
@@ -179,7 +181,7 @@ async function releaseReservation(
       .prepare(
         `UPDATE checkout_reservations
             SET status = ?, terminal_at = CASE WHEN ? = 'released' THEN terminal_at ELSE datetime('now') END
-          WHERE public_id = ? AND status IN ('active', 'payment_pending')
+          WHERE tenant_id = :tenant AND public_id = ? AND status IN ('active', 'payment_pending')
           RETURNING public_id`,
       )
       .bind(terminalStatus, terminalStatus, publicId),
@@ -200,7 +202,7 @@ async function releaseReservation(
 
 /** Release one still-active reservation and put its inventory back exactly once. */
 export async function releaseInventoryReservation(
-  db: D1Database,
+  db: TenantDb,
   publicId: string,
   purger?: StockTransitionPurger,
 ): Promise<boolean> {
@@ -211,7 +213,7 @@ export async function releaseInventoryReservation(
 
 /** Release stock for a provider-confirmed terminal result while retaining its snapshot. */
 export async function markInventoryReservationTerminal(
-  db: D1Database,
+  db: TenantDb,
   publicId: string,
   status: 'expired' | 'failed',
   purger?: StockTransitionPurger,
@@ -227,13 +229,13 @@ export async function markInventoryReservationTerminal(
  * payment may have completed before local expiry while its webhook is delayed.
  */
 export async function releaseExpiredReservations(
-  db: D1Database,
+  db: TenantDb,
   limit = 50,
   purger?: StockTransitionPurger,
 ): Promise<void> {
   const { results } = await db
     .prepare(
-      "SELECT public_id FROM checkout_reservations WHERE payment_method IN ('lightning', 'demo') AND status = 'active' AND expires_at <= datetime('now') ORDER BY expires_at LIMIT ?",
+      "SELECT public_id FROM checkout_reservations WHERE tenant_id = :tenant AND payment_method IN ('lightning', 'demo') AND status = 'active' AND expires_at <= datetime('now') ORDER BY expires_at LIMIT ?",
     )
     .bind(limit)
     .all<{ public_id: string }>();
@@ -251,14 +253,14 @@ export async function releaseExpiredReservations(
 
 /** Expire one locally authoritative self-rendered hold during a status read. */
 export async function expireSelfRenderedReservation(
-  db: D1Database,
+  db: TenantDb,
   publicId: string,
   purger?: StockTransitionPurger,
 ): Promise<boolean> {
   const eligible = await db
     .prepare(
       `SELECT public_id FROM checkout_reservations
-       WHERE public_id = ? AND payment_method IN ('lightning', 'demo')
+       WHERE tenant_id = :tenant AND public_id = ? AND payment_method IN ('lightning', 'demo')
          AND status = 'active' AND expires_at <= datetime('now')`,
     )
     .bind(publicId)
@@ -279,7 +281,7 @@ export async function expireSelfRenderedReservation(
  * row, so a failed multi-line reservation cannot partially consume inventory.
  */
 export async function reserveInventory(
-  db: D1Database,
+  db: TenantDb,
   publicId: string,
   items: ReservationItem[],
   ttlSeconds: number,
@@ -295,10 +297,10 @@ export async function reserveInventory(
   const checkValues: number[] = [];
   for (const target of targets) {
     if (target.variantId == null) {
-      checks.push('COALESCE((SELECT stock FROM products WHERE id = ? AND active = 1), -1) >= ?');
+      checks.push('COALESCE((SELECT stock FROM products WHERE tenant_id = :tenant AND id = ? AND active = 1), -1) >= ?');
       checkValues.push(target.productId, target.quantity);
     } else {
-      checks.push('COALESCE((SELECT stock FROM product_variants WHERE id = ? AND active = 1), -1) >= ?');
+      checks.push('COALESCE((SELECT stock FROM product_variants WHERE tenant_id = :tenant AND id = ? AND active = 1), -1) >= ?');
       checkValues.push(target.variantId, target.quantity);
     }
   }
@@ -323,10 +325,10 @@ export async function reserveInventory(
 
     const insert = db
       .prepare(
-        `INSERT INTO checkout_reservations (public_id, items, payment_method, expires_at)
-         SELECT ?, ?, ?, datetime('now', ?)
+        `INSERT INTO checkout_reservations (tenant_id, public_id, items, payment_method, expires_at)
+         SELECT :tenant, ?, ?, ?, datetime('now', ?)
           WHERE ${checks.join(' AND ')}
-         ON CONFLICT(public_id) DO NOTHING
+         ON CONFLICT(tenant_id, public_id) DO NOTHING
          RETURNING public_id`,
       )
       .bind(publicId, JSON.stringify(claimedItems), paymentMethod, `+${ttlSeconds} seconds`, ...checkValues);
@@ -336,26 +338,27 @@ export async function reserveInventory(
     const claims = lifecycleActive(release) ? claimedItems.map((item) =>
       db
         .prepare(
-          `INSERT INTO order_item_ids (public_id, order_public_id)
-           SELECT ?, ? WHERE EXISTS (
-             SELECT 1 FROM checkout_reservations WHERE public_id = ? AND status = 'active'
+          `INSERT INTO order_item_ids (tenant_id, public_id, order_public_id)
+           SELECT :tenant, ?, ? WHERE EXISTS (
+             SELECT 1 FROM checkout_reservations
+              WHERE tenant_id = :tenant AND public_id = ? AND status = 'active'
            )`,
         )
         .bind(item.publicId, publicId, publicId),
     ) : [];
     claimStatementCount = claims.length;
     const activeGuard =
-      "EXISTS (SELECT 1 FROM checkout_reservations WHERE public_id = ? AND status = 'active')";
+      "EXISTS (SELECT 1 FROM checkout_reservations WHERE tenant_id = :tenant AND public_id = ? AND status = 'active')";
     const decrements = targets.map((target) =>
       target.variantId == null
         ? db
             .prepare(
-              `UPDATE products SET stock = stock - ? WHERE id = ? AND ${activeGuard} RETURNING stock`,
+              `UPDATE products SET stock = stock - ? WHERE tenant_id = :tenant AND id = ? AND ${activeGuard} RETURNING stock`,
             )
             .bind(target.quantity, target.productId, publicId)
         : db
             .prepare(
-              `UPDATE product_variants SET stock = stock - ? WHERE id = ? AND ${activeGuard} RETURNING stock`,
+              `UPDATE product_variants SET stock = stock - ? WHERE tenant_id = :tenant AND id = ? AND ${activeGuard} RETURNING stock`,
             )
             .bind(target.quantity, target.variantId, publicId),
     );
@@ -384,7 +387,7 @@ export async function reserveInventory(
 
 /** Load the server-side item snapshot for settlement; null means not reservable. */
 export async function getActiveReservationItems(
-  db: D1Database,
+  db: TenantDb,
   publicId: string,
 ): Promise<ReservationItem[] | null> {
   const row = await getReservation(db, publicId);
@@ -400,7 +403,7 @@ export interface SettlementReservation {
 
 /** Load an authoritative snapshot for ordinary or late settlement. */
 export async function getSettlementReservation(
-  db: D1Database,
+  db: TenantDb,
   publicId: string,
 ): Promise<SettlementReservation | null> {
   const row = await getReservation(db, publicId);
@@ -411,7 +414,7 @@ export async function getSettlementReservation(
 
 /** Snapshot used by the unadvertised machine-readable status route. */
 export async function getReservationStatusSnapshot(
-  db: D1Database,
+  db: TenantDb,
   publicId: string,
 ): Promise<SettlementReservation | null> {
   const row = await getReservation(db, publicId);
@@ -422,12 +425,12 @@ export async function getReservationStatusSnapshot(
 
 /** Protect a delayed payment from ordinary hosted-session expiry reclamation. */
 export async function markInventoryReservationPaymentPending(
-  db: D1Database,
+  db: TenantDb,
   publicId: string,
 ): Promise<void> {
   await db
     .prepare(
-      "UPDATE checkout_reservations SET status = 'payment_pending' WHERE public_id = ? AND status = 'active'",
+      "UPDATE checkout_reservations SET status = 'payment_pending' WHERE tenant_id = :tenant AND public_id = ? AND status = 'active'",
     )
     .bind(publicId)
     .run();

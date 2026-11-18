@@ -1,11 +1,11 @@
-import { tenantDb, canonicalOrigin } from '../features/tenant/context';
+import { tenantDb, currentTenant } from '../features/tenant/context';
 import type { APIRoute } from 'astro';
 import { PUBLIC_CACHE_CONTROL } from '../features/cache/public';
 import { listProducts, countProducts } from '../features/products/db';
 import { listCategories } from '../features/categories/db';
 import { listPublishedPages } from '../features/pages/db';
 import { catalogPath } from '../features/settings/home';
-import { publicOrigin } from '../features/http/origin';
+import { storeBaseUrl } from '../features/tenant/storeUrl';
 
 export const prerender = false;
 
@@ -40,8 +40,9 @@ export function sitemapLocs(
 
 // Dynamic sitemap: storefront + every active product, category, and published page. Slugs are
 // URL-safe (a-z0-9-), so no XML escaping is needed.
-export const GET: APIRoute = async ({ url, locals }) => {
-  const origin = publicOrigin(url.origin, canonicalOrigin());
+export const GET: APIRoute = async ({ locals }) => {
+  // The store's base URL (its own origin, or <platform origin>/s/<slug>): every link below is `${origin}/path`.
+  const origin = storeBaseUrl(currentTenant());
   const total = await countProducts(tenantDb());
   const products = total > 0 ? await listProducts(tenantDb(), total, 0) : [];
   const categories = await listCategories(tenantDb());

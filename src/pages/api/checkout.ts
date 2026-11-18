@@ -1,3 +1,5 @@
+import { currentTenant } from '../../features/tenant/context';
+import { storeBaseUrl, storeAssetUrl } from '../../features/tenant/storeUrl';
 import { tenantDb } from '../../features/tenant/context';
 import type { APIRoute } from 'astro';
 import { getProductByPublicId, getProductBySlug, type Product } from '../../features/products/db';
@@ -114,13 +116,13 @@ export const GET: APIRoute = async () => {
 // product_id is posted) or the whole cart. Pricing + stock come from D1.
 // JSON Content-Type → the programmatic (agent) path: returns { checkout_url }
 // instead of a redirect. Form posts keep the existing browser flow below.
-export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
+export const POST: APIRoute = async ({ request, cookies, redirect }) => {
   if ((request.headers.get('content-type') ?? '').includes('application/json')) {
-    return handleJsonCheckout(request, url);
+    return handleJsonCheckout(request);
   }
 
   const form = await request.formData();
-  const origin = url.origin;
+  const origin = storeBaseUrl(currentTenant());
 
   let lines: LineDraft[] = [];
   let cancelUrl = `${origin}/`;
@@ -388,7 +390,7 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
         quantity: l.qty,
         // Same image/placeholder resolution as the storefront, made absolute so
         // Stripe can fetch it (won't render from localhost).
-        imageUrl: new URL(productImageUrl(l.product.image_key, cfg.images.baseUrl), origin).href,
+        imageUrl: storeAssetUrl(currentTenant(), productImageUrl(l.product.image_key, cfg.images.baseUrl)),
       })),
       successUrl: `${origin}/order/${accessToken}`,
       // Returning from a hosted checkout does not make that session unpayable,
@@ -433,8 +435,8 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
  * standards aren't settled). Reuses the same createCheckout() as the browser
  * flow, so shipping/tax/discounts behave the same.
  */
-async function handleJsonCheckout(request: Request, url: URL): Promise<Response> {
-  const origin = url.origin;
+async function handleJsonCheckout(request: Request): Promise<Response> {
+  const origin = storeBaseUrl(currentTenant());
 
   // Early reject on the declared size, then enforce the cap on the bytes we
   // actually read — a missing/lying content-length header can't slip past.
@@ -881,7 +883,7 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
         amountCents: l.unitPriceCents,
         currency: storeCurrency,
         quantity: l.qty,
-        imageUrl: new URL(productImageUrl(l.product.image_key, cfg.images.baseUrl), origin).href,
+        imageUrl: storeAssetUrl(currentTenant(), productImageUrl(l.product.image_key, cfg.images.baseUrl)),
       })),
       successUrl: `${origin}/order/${accessToken}`,
       cancelUrl: `${origin}/`,

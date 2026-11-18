@@ -1,14 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import { getStoreSettings } from './db';
 
 /** Minimal stand-in for the single `SELECT key, value FROM settings` read. */
-function fakeDb(rows: Array<{ key: string; value: string }>): D1Database {
+function fakeDb(rows: Array<{ key: string; value: string }>): TenantDb {
   return {
     prepare: () => ({
       all: async () => ({ results: rows }),
     }),
-  } as unknown as D1Database;
+  } as unknown as TenantDb;
 }
 
 describe('getStoreSettings — logo', () => {

@@ -1,3 +1,5 @@
+import { currentTenant } from '../../../features/tenant/context';
+import { storeBaseUrl } from '../../../features/tenant/storeUrl';
 import { tenantDb } from '../../../features/tenant/context';
 import type { APIRoute } from 'astro';
 import { applyRefundEvent } from '../../../features/refunds/sync';
@@ -72,7 +74,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
       await sendRefundNotice(
         outcome.orderId,
         outcome.deltaCents,
-        new URL(request.url).origin,
+        storeBaseUrl(currentTenant()),
       );
     }
     return redirect(await orderUrl(outcome.orderId), 303);

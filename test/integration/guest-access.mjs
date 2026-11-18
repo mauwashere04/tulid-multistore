@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { Miniflare } from 'miniflare';
+import { openPoolDb } from '../helpers/pool-db.ts';
+import { TenantDb } from '../../src/features/tenant/tenantDb.ts';
 import {
   claimOrderIdentity,
   resolveAccessToken,
@@ -12,38 +13,12 @@ import {
 import { parsePublicId } from '../../src/features/ids/publicId.ts';
 import { isAccessToken } from '../../src/features/ids/token.ts';
 
-const mf = new Miniflare({
-  modules: true,
-  script: 'export default { fetch() { return new Response("ok") } }',
-  compatibilityDate: '2026-07-20',
-  d1Databases: ['DB'],
-});
+// The real pooled schema (migrations-pool/) in a local D1, with one store's handle on top of it: every statement below
+// is scoped to that store with the :tenant token, exactly as the Worker's tenantDb() requires.
+const { d1, dispose } = await openPoolDb();
 
 try {
-  const db = await mf.getD1Database('DB');
-  // Minimal production-shaped schema for the guest-access state machine. The
-  // Wrangler integration gate applies every real migration clean-room.
-  for (const sql of [
-    `CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, public_id TEXT UNIQUE, email TEXT)`,
-    `CREATE TABLE order_guest_access (
-       order_public_id TEXT NOT NULL PRIMARY KEY,
-       access_token    TEXT NOT NULL UNIQUE,
-       generation      INTEGER NOT NULL DEFAULT 1,
-       created_at      TEXT NOT NULL DEFAULT (datetime('now')),
-       rotated_at      TEXT,
-       hidden_at       TEXT
-     )`,
-    `CREATE TABLE order_notifications (
-       order_id INTEGER NOT NULL, kind TEXT NOT NULL,
-       state TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
-       lease_expires_at TEXT, last_error TEXT,
-       created_at TEXT NOT NULL DEFAULT (datetime('now')), sent_at TEXT,
-       PRIMARY KEY (order_id, kind))`,
-    `CREATE TABLE pending_payments (public_id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'pending', expires_at TEXT)`,
-    `CREATE TABLE checkout_reservations (public_id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'active', terminal_at TEXT)`,
-  ]) {
-    await db.exec(sql.replace(/\n\s*/g, ' '));
-  }
+  const db = new TenantDb(d1, 'demo');
 
   // Claim at checkout: BOTH halves minted together; token resolves; bare id never.
   const { publicId: orderPublicId, accessToken: token } = await claimOrderIdentity(db);
@@ -59,7 +34,7 @@ try {
 
   // Settle, then reissue: rotation + notification enqueue land in ONE batch.
   const inserted = await db
-    .prepare('INSERT INTO orders (public_id, email) VALUES (?, ?) RETURNING id')
+    .prepare('INSERT INTO orders (tenant_id, public_id, email, amount_total_cents) VALUES (:tenant, ?, ?, 0) RETURNING id')
     .bind(orderPublicId, 'c@example.com')
     .first();
   const reissued = await reissueGuestAccess(db, orderPublicId);
@@ -68,7 +43,7 @@ try {
   const rotated = await getGuestAccess(db, orderPublicId);
   assert.ok(rotated && rotated.access_token !== token && isAccessToken(rotated.access_token));
   const queued = await db
-    .prepare('SELECT kind, state FROM order_notifications WHERE order_id = ?')
+    .prepare('SELECT kind, state FROM order_notifications WHERE tenant_id = :tenant AND order_id = ?')
     .bind(inserted.id)
     .first();
   assert.equal(queued?.kind, 'guest-link-reissue:2', 'notification queued atomically with rotation');
@@ -78,7 +53,7 @@ try {
   const again = await reissueGuestAccess(db, orderPublicId);
   assert.equal(again?.generation, 3);
   const kinds = (
-    await db.prepare('SELECT kind FROM order_notifications WHERE order_id = ? ORDER BY kind').bind(inserted.id).all()
+    await db.prepare('SELECT kind FROM order_notifications WHERE tenant_id = :tenant AND order_id = ? ORDER BY kind').bind(inserted.id).all()
   ).results.map((r) => r.kind);
   assert.deepEqual(kinds, ['guest-link-reissue:2', 'guest-link-reissue:3']);
 
@@ -92,12 +67,12 @@ try {
   // the same credential must recover if a delayed paid event lands later.
   const terminal = await claimOrderIdentity(db);
   await db
-    .prepare("INSERT INTO checkout_reservations (public_id, status, terminal_at) VALUES (?, 'expired', datetime('now', '-4 days'))")
+    .prepare("INSERT INTO checkout_reservations (tenant_id, public_id, items, payment_method, status, expires_at, terminal_at) VALUES (:tenant, ?, '[]', 'demo', 'expired', datetime('now', '-5 days'), datetime('now', '-4 days'))")
     .bind(terminal.publicId)
     .run();
-  await db.prepare("UPDATE order_guest_access SET created_at = datetime('now', '-10 days') WHERE order_public_id = ?").bind(terminal.publicId).run();
+  await db.prepare("UPDATE order_guest_access SET created_at = datetime('now', '-10 days') WHERE tenant_id = :tenant AND order_public_id = ?").bind(terminal.publicId).run();
   const orphan = await claimOrderIdentity(db);
-  await db.prepare("UPDATE order_guest_access SET created_at = datetime('now', '-8 days') WHERE order_public_id = ?").bind(orphan.publicId).run();
+  await db.prepare("UPDATE order_guest_access SET created_at = datetime('now', '-8 days') WHERE tenant_id = :tenant AND order_public_id = ?").bind(orphan.publicId).run();
   const fresh = await claimOrderIdentity(db); // recent row, nothing terminal — must survive
   const changed = await sweepAbandonedGuestAccess(db);
   assert.equal(changed, 2, 'sweep hid the terminal row and removed only the impossible orphan');
@@ -117,5 +92,5 @@ try {
 
   console.log('guest-access integration: all assertions passed');
 } finally {
-  await mf.dispose();
+  await dispose();
 }

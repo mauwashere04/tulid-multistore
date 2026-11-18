@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 
 /**
  * The order_notifications state machine — every statement that moves a row
@@ -45,12 +45,12 @@ export function guestLinkReissueKind(generation: number): GuestLinkReissueKind {
  * no-op, which is exactly the idempotency the versioned kind exists to scope.
  */
 export async function queueNotification(
-  db: D1Database,
+  db: TenantDb,
   orderId: number,
   kind: NotificationKind,
 ): Promise<void> {
   await db
-    .prepare('INSERT OR IGNORE INTO order_notifications (order_id, kind) VALUES (?, ?)')
+    .prepare('INSERT OR IGNORE INTO order_notifications (tenant_id, order_id, kind) VALUES (:tenant, ?, ?)')
     .bind(orderId, kind)
     .run();
 }
@@ -61,13 +61,13 @@ export async function queueNotification(
  * versioned reissue rows are picked up by the same claim/send/mark machinery.
  */
 export async function listUndeliveredKinds(
-  db: D1Database,
+  db: TenantDb,
   orderId: number,
 ): Promise<string[]> {
   const { results } = await db
     .prepare(
       `SELECT kind FROM order_notifications
-        WHERE order_id = ?
+        WHERE tenant_id = :tenant AND order_id = ?
           AND (state = 'pending'
                OR (state = 'processing' AND lease_expires_at < datetime('now')))
         ORDER BY created_at, kind`,
@@ -89,7 +89,7 @@ export const LEASE_SECONDS = 120;
  * already sent/skipped/dead, or validly leased by someone else).
  */
 export async function claimNotification(
-  db: D1Database,
+  db: TenantDb,
   orderId: number,
   kind: NotificationKind,
 ): Promise<number | null> {
@@ -102,7 +102,7 @@ export async function claimNotification(
       `UPDATE order_notifications
           SET state = 'dead', lease_expires_at = NULL,
               last_error = COALESCE(last_error, 'delivery repeatedly interrupted (lease expired)')
-        WHERE order_id = ? AND kind = ? AND state = 'processing'
+        WHERE tenant_id = :tenant AND order_id = ? AND kind = ? AND state = 'processing'
           AND lease_expires_at < datetime('now') AND attempts >= ${MAX_ATTEMPTS}`,
     )
     .bind(orderId, kind)
@@ -113,7 +113,7 @@ export async function claimNotification(
           SET state = 'processing',
               attempts = attempts + 1,
               lease_expires_at = datetime('now', '+${LEASE_SECONDS} seconds')
-        WHERE order_id = ? AND kind = ? AND attempts < ${MAX_ATTEMPTS}
+        WHERE tenant_id = :tenant AND order_id = ? AND kind = ? AND attempts < ${MAX_ATTEMPTS}
           AND (state = 'pending'
                OR (state = 'processing' AND lease_expires_at < datetime('now')))
         RETURNING attempts`,
@@ -129,7 +129,7 @@ export async function claimNotification(
 // matches and cannot clear B's live lease or mark B's work terminal.
 
 export async function markNotificationSent(
-  db: D1Database,
+  db: TenantDb,
   orderId: number,
   kind: NotificationKind,
   attempts: number,
@@ -138,14 +138,14 @@ export async function markNotificationSent(
     .prepare(
       `UPDATE order_notifications
           SET state = 'sent', sent_at = datetime('now'), lease_expires_at = NULL, last_error = NULL
-        WHERE order_id = ? AND kind = ? AND state = 'processing' AND attempts = ?`,
+        WHERE tenant_id = :tenant AND order_id = ? AND kind = ? AND state = 'processing' AND attempts = ?`,
     )
     .bind(orderId, kind, attempts)
     .run();
 }
 
 export async function markNotificationSkipped(
-  db: D1Database,
+  db: TenantDb,
   orderId: number,
   kind: NotificationKind,
   attempts: number,
@@ -154,7 +154,7 @@ export async function markNotificationSkipped(
     .prepare(
       `UPDATE order_notifications
           SET state = 'skipped', lease_expires_at = NULL
-        WHERE order_id = ? AND kind = ? AND state = 'processing' AND attempts = ?`,
+        WHERE tenant_id = :tenant AND order_id = ? AND kind = ? AND state = 'processing' AND attempts = ?`,
     )
     .bind(orderId, kind, attempts)
     .run();
@@ -167,7 +167,7 @@ export async function markNotificationSkipped(
  * force a state.
  */
 export async function markNotificationFailed(
-  db: D1Database,
+  db: TenantDb,
   orderId: number,
   kind: NotificationKind,
   attempts: number,
@@ -179,7 +179,7 @@ export async function markNotificationFailed(
     .prepare(
       `UPDATE order_notifications
           SET state = ?, lease_expires_at = NULL, last_error = ?
-        WHERE order_id = ? AND kind = ? AND state = 'processing' AND attempts = ?`,
+        WHERE tenant_id = :tenant AND order_id = ? AND kind = ? AND state = 'processing' AND attempts = ?`,
     )
     .bind(
       terminal || attempts >= MAX_ATTEMPTS ? 'dead' : 'pending',

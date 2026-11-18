@@ -1,8 +1,8 @@
 ---
-import { canonicalOrigin } from '../../features/tenant/context';
 import Layout from '../../layouts/Layout.astro';
 import ProductList from '../../features/products/ProductList.astro';
-import { publicOrigin } from '../../features/http/origin';
+import { currentTenant } from '../../features/tenant/context';
+import { storeUrl } from '../../features/tenant/storeUrl';
 
 /**
  * The catalog's own URL.
@@ -18,7 +18,7 @@ import { publicOrigin } from '../../features/http/origin';
 const homeIsOverridden = !!Astro.locals.settings?.homePage;
 const canonical = homeIsOverridden
   ? undefined
-  : new URL('/', publicOrigin(Astro.url.origin, canonicalOrigin())).href;
+  : storeUrl(currentTenant(), '/', { absolute: true });
 ---
 
 <Layout title="All products" canonical={canonical}>

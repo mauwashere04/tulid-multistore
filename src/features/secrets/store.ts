@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import { getSetting, setSetting } from '../settings/db';
 import { decryptSecret, encryptSecret } from './crypto';
 
@@ -53,7 +53,7 @@ export function vaultReady(): boolean {
  * unset / the vault is dormant / the KEK can't decrypt it. Used at
  * checkout/webhook/refund time — not per page render.
  */
-export async function getSecret(db: D1Database, name: SecretName): Promise<string | null> {
+export async function getSecret(db: TenantDb, name: SecretName): Promise<string | null> {
   const k = kek();
   if (!k) return null;
   const blob = await getSetting(db, encKey(name));
@@ -66,7 +66,7 @@ export async function getSecret(db: D1Database, name: SecretName): Promise<strin
  * rather than write plaintext. An empty value deletes the row.
  */
 export async function setSecret(
-  db: D1Database,
+  db: TenantDb,
   name: SecretName,
   plaintext: string | null | undefined,
 ): Promise<void> {

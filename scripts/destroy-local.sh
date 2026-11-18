@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 #
-# Reset THIS repo's local store: wipe the local D1 + R2 data under .wrangler/state
-# so the next `provision:local` / dev run starts fresh — no products, orders,
-# settings, or images (the setup wizard runs again). Local only, no cloud calls.
+# Reset THIS repo's local Storepier: wipe the local D1 + R2 data under .wrangler/state
+# so the next `provision:local` / dev run starts fresh. The pooled database holds EVERY local
+# store (the sample stores and any made with scripts/add-store.mjs), so all of them go: their
+# products, orders, settings, users and images. Local only, no cloud calls.
+# To reset ONE store and keep the others, use scripts/reset.sh <store>.
 #
 #   Usage:  scripts/destroy-local.sh [--yes]
 #   --yes:  skip the confirmation prompt.
@@ -29,7 +31,7 @@ if [[ ! -d "$D1" && ! -d "$R2" ]]; then
 fi
 
 if [[ "$YES" != "1" ]]; then
-  read -rp "Reset this repo's local store (delete local products, orders, settings, images)? [y/N] " ans
+  read -rp "Reset this repo's local Storepier (delete ALL local stores' products, orders, settings, images)? [y/N] " ans
   [[ "$ans" == "y" || "$ans" == "Y" ]] || { echo "aborted."; exit 0; }
 fi
 
@@ -37,4 +39,4 @@ fi
 pkill -f "wrangler dev" 2>/dev/null || true
 
 rm -rf "$D1" "$R2"
-echo "✓ Local store reset. Set it up again with:  npm run provision:local -- --seed"
+echo "✓ Local data reset. Set it up again with:  npm run provision:local -- --seed"

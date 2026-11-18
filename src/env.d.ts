@@ -17,6 +17,12 @@ declare module 'node:async_hooks' {
   }
 }
 
+// Two fs functions, declared narrowly for the tenant isolation test, which reads migrations-pool/*.sql from disk.
+declare module 'node:fs' {
+  export function readdirSync(path: string | URL): string[];
+  export function readFileSync(path: string | URL, encoding: 'utf8'): string;
+}
+
 // Cloudflare extends the browser CacheStorage surface with the colo-local
 // default cache. The DOM lib does not declare it, so merge only that property.
 interface CacheStorage {
@@ -58,6 +64,12 @@ declare namespace App {
      *  reaches a page; unknown hosts are answered 404 before any handler runs. Read the tenant's database with
      *  tenantDb() from src/features/tenant/context.ts. */
     tenant?: import('./features/tenant/registry').TenantEntry;
+    /** What the request is for and how its links are written back (src/features/tenant/addressing.ts). Set by the
+     *  first middleware for every request except /.well-known; pages normally need only `tenant`. */
+    address?: Exclude<
+      import('./features/tenant/addressing').Address,
+      { kind: 'notfound' | 'redirect' | 'landing' | 'choose-store' }
+    >;
     /** True on the platform dashboard's hostname (a non-store registry entry). There is no tenant and no tenant
      *  database in that scope; store hosts never set it. */
     platform?: boolean;
@@ -68,20 +80,28 @@ declare namespace App {
 
 declare namespace Cloudflare {
   interface Env {
-    // One D1 per store (src/features/tenant/tenants.json). There is no shared `DB` binding any more; read the
-    // request's database with tenantDb(). Bindings are looked up by name from the registry.
-    DB_ALPHA: import('@cloudflare/workers-types').D1Database;
-    DB_BETA: import('@cloudflare/workers-types').D1Database;
+    // The pooled database: every store's rows (tenant_id on each) plus the tenant registry. There is no per-store
+    // binding and no shared `DB` binding; application code reaches it only through tenantDb() / platformDb()
+    // (src/features/tenant/context.ts). tenants.shard names the binding that holds a store, DB_POOL for all today.
+    DB_POOL: import('@cloudflare/workers-types').D1Database;
     // Platform dashboard (src/features/platform). PLATFORM_KV holds jobs, sign-in nonces and mock-provisioner state.
     PLATFORM_KV: import('@cloudflare/workers-types').KVNamespace;
     // Comma separated operator emails allowed to sign in on the platform host.
     PLATFORM_ADMINS?: string;
-    // Registry document that overrides the bundled tenants.json (set by the platform's redeploy step).
-    TENANTS_JSON?: string;
-    // 'mock' (default) or 'cloudflare'. 'cloudflare' always fails in M1: RealCloudflareProvisioner's constructor throws.
-    PLATFORM_PROVISIONER?: string;
-    // Mock provisioner: databases the "account" holds besides the registered stores (demo, control, backup...).
-    PLATFORM_MOCK_EXTRA_D1?: string;
+    // The platform host's origin, e.g. https://storepier.<account>.workers.dev (src/config/addressing.ts). Path-mode
+    // stores live under it at /s/<slug>. Unset = any host that is not a store's own hostname is the platform host.
+    STOREPIER_BASE_ORIGIN?: string;
+    // Worker SECRET: the platform's Brevo API key (src/features/email/brevo.ts). Set with
+    // `wrangler secret put BREVO_API_KEY`; never in wrangler.jsonc. Unset = the Brevo adapter is off.
+    BREVO_API_KEY?: string;
+    // The verified sender address on the platform's Brevo account. Not a secret.
+    BREVO_SENDER_EMAIL?: string;
+    // 'hosted' or 'selfhost' (the default). src/config/edition.ts. Not a secret: set it in wrangler.jsonc `vars`.
+    STOREPIER_EDITION?: string;
+    // Worker SECRET: the master key that wraps every store's data key (src/features/secrets/envelope.ts). Base64 of
+    // 32 random bytes. Set with `wrangler secret put STOREPIER_MASTER_KEY`, and in .dev.vars locally; NEVER in
+    // wrangler.jsonc or any committed file, and never in D1.
+    STOREPIER_MASTER_KEY?: string;
     // Dev-only: set to '1' in .dev.vars to enable /api/dev-bench and /api/dev-tenants on loopback hosts.
     BENCH_ENABLED?: string;
     // Dev-only: set to '1' in .dev.vars to turn the demo payment rail on. Off (absent) in any deployed Worker.
@@ -113,8 +133,8 @@ declare namespace Cloudflare {
     IMAGE_BASE_URL?: string;
     /** This store's MCP endpoint, advertised in llms.txt. Unset = not advertised. */
     MCP_URL?: string;
-    // (CANONICAL_ORIGIN is gone: each store's public origin is canonicalOrigin in
-    // src/features/tenant/tenants.json, read with canonicalOrigin() from tenant/context.)
+    // (CANONICAL_ORIGIN is gone: each store's public origin is tenants.canonical_origin in the registry, read with
+    // canonicalOrigin() from tenant/context.)
     // Admin auth (src/middleware.ts): there is no admin password and no ADMIN_PASSWORD env var. Admins sign in
     // with an emailed single-use link and hold an HMAC-signed session cookie; the first owner of a store is
     // created by an invitation (src/features/auth). The Cloudflare Access settings below are optional.

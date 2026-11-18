@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb.ts';
 import { withPublicId } from '../ids/publicId.ts';
 
 export interface Page {
@@ -28,46 +28,51 @@ export const MAX_FOOTER_PAGE_LINKS = 50;
 
 /** Deterministic footer order; matches the pages_published_title NOCASE index. */
 export const PUBLISHED_PAGE_LINKS_SQL = `SELECT title, slug FROM pages
-   WHERE published = 1
+   WHERE tenant_id = :tenant AND published = 1
    ORDER BY title COLLATE NOCASE, id
    LIMIT ${MAX_FOOTER_PAGE_LINKS}`;
 
-export async function getPage(db: D1Database, id: number): Promise<Page | null> {
-  return db.prepare('SELECT * FROM pages WHERE id = ?').bind(id).first<Page>();
+export async function getPage(db: TenantDb, id: number): Promise<Page | null> {
+  return db.prepare('SELECT * FROM pages WHERE tenant_id = :tenant AND id = ?').bind(id).first<Page>();
 }
 
 /** Page by its prefixed public ID (boundary resolution; null if missing). */
-export async function getPageByPublicId(db: D1Database, publicId: string): Promise<Page | null> {
-  return db.prepare('SELECT * FROM pages WHERE public_id = ?').bind(publicId).first<Page>();
+export async function getPageByPublicId(db: TenantDb, publicId: string): Promise<Page | null> {
+  return db
+    .prepare('SELECT * FROM pages WHERE tenant_id = :tenant AND public_id = ?')
+    .bind(publicId)
+    .first<Page>();
 }
 
 export async function getPublishedPageBySlug(
-  db: D1Database,
+  db: TenantDb,
   slug: string,
 ): Promise<Page | null> {
   return db
-    .prepare('SELECT * FROM pages WHERE slug = ? AND published = 1')
+    .prepare('SELECT * FROM pages WHERE tenant_id = :tenant AND slug = ? AND published = 1')
     .bind(slug)
     .first<Page>();
 }
 
 /** Admin listing: drafts included, newest activity first. */
-export async function listPages(db: D1Database): Promise<Page[]> {
+export async function listPages(db: TenantDb): Promise<Page[]> {
   const { results } = await db
-    .prepare('SELECT * FROM pages ORDER BY updated_at DESC, id DESC')
+    .prepare('SELECT * FROM pages WHERE tenant_id = :tenant ORDER BY updated_at DESC, id DESC')
     .all<Page>();
   return results ?? [];
 }
 
-export async function listPublishedPageLinks(db: D1Database): Promise<PageLink[]> {
+export async function listPublishedPageLinks(db: TenantDb): Promise<PageLink[]> {
   const { results } = await db.prepare(PUBLISHED_PAGE_LINKS_SQL).all<PageLink>();
   return results ?? [];
 }
 
 /** Every published page, for the sitemap and llms.txt (no footer cap). */
-export async function listPublishedPages(db: D1Database): Promise<PageLink[]> {
+export async function listPublishedPages(db: TenantDb): Promise<PageLink[]> {
   const { results } = await db
-    .prepare('SELECT title, slug FROM pages WHERE published = 1 ORDER BY title COLLATE NOCASE, id')
+    .prepare(
+      'SELECT title, slug FROM pages WHERE tenant_id = :tenant AND published = 1 ORDER BY title COLLATE NOCASE, id',
+    )
     .all<PageLink>();
   return results ?? [];
 }
@@ -77,11 +82,11 @@ export async function listPublishedPages(db: D1Database): Promise<PageLink[]> {
  * because a setting that points at a page must survive it being renamed.
  */
 export async function listPublishedPageOptions(
-  db: D1Database,
+  db: TenantDb,
 ): Promise<Array<{ id: number; public_id: string | null; title: string }>> {
   const { results } = await db
     .prepare(
-      'SELECT id, public_id, title FROM pages WHERE published = 1 ORDER BY title COLLATE NOCASE, id',
+      'SELECT id, public_id, title FROM pages WHERE tenant_id = :tenant AND published = 1 ORDER BY title COLLATE NOCASE, id',
     )
     .all<{ id: number; public_id: string | null; title: string }>();
   return results ?? [];
@@ -89,13 +94,15 @@ export async function listPublishedPageOptions(
 
 /** New pages start unpublished: media can only be attached once an id exists. */
 export async function createDraft(
-  db: D1Database,
+  db: TenantDb,
   title: string,
   slug: string,
 ): Promise<number> {
   return withPublicId('page', async (publicId) => {
     const row = await db
-      .prepare('INSERT INTO pages (title, slug, published, public_id) VALUES (?, ?, 0, ?) RETURNING id')
+      .prepare(
+        'INSERT INTO pages (tenant_id, title, slug, published, public_id) VALUES (:tenant, ?, ?, 0, ?) RETURNING id',
+      )
       .bind(title, slug, publicId)
       .first<{ id: number }>();
     if (!row) throw new Error('page insert returned no row');
@@ -104,7 +111,7 @@ export async function createDraft(
 }
 
 export async function updatePage(
-  db: D1Database,
+  db: TenantDb,
   id: number,
   fields: {
     title: string;
@@ -121,7 +128,7 @@ export async function updatePage(
       `UPDATE pages
           SET title = ?, slug = ?, body_markdown = ?, published = ?, layout = ?,
               updated_at = datetime('now')
-        WHERE id = ?`,
+        WHERE tenant_id = :tenant AND id = ?`,
     )
     .bind(
       fields.title,
@@ -138,9 +145,9 @@ export async function updatePage(
  * Delete a page and its media associations. The media itself is untouched —
  * those files may be used elsewhere, and only the media library deletes objects.
  */
-export async function deletePage(db: D1Database, id: number): Promise<void> {
+export async function deletePage(db: TenantDb, id: number): Promise<void> {
   await db.batch([
-    db.prepare('DELETE FROM page_media WHERE page_id = ?').bind(id),
-    db.prepare('DELETE FROM pages WHERE id = ?').bind(id),
+    db.prepare('DELETE FROM page_media WHERE tenant_id = :tenant AND page_id = ?').bind(id),
+    db.prepare('DELETE FROM pages WHERE tenant_id = :tenant AND id = ?').bind(id),
   ]);
 }

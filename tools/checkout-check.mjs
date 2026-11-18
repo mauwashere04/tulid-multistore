@@ -6,7 +6,7 @@
 // ON:  200 GETs of /checkout?method=demo change nothing (stock, checkout_reservations, pending_payments, orders);
 //      exactly one POST reserves exactly one unit.
 // OFF: the demo rail is not offered, GET redirects to the cart, a POST creates nothing.
-// Database counts are read straight from the alpha local D1 (read-only SELECTs). Exit 0 only if every check passes.
+// Database counts are read straight from the pooled local D1, scoped to the alpha store (read-only SELECTs). Exit 0 only if every check passes.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FORM_HEADERS, form, noKeepAlive, req, waitForServer } from './lib/req.mjs';
@@ -32,11 +32,11 @@ const post = (path, fields, cookie) =>
 
 function counts() {
   const row = d1Row(
-    'DB_ALPHA',
-    `SELECT (SELECT stock FROM products WHERE slug = 'alpha-anvil') AS stock,
-            (SELECT COUNT(*) FROM checkout_reservations) AS reservations,
-            (SELECT COUNT(*) FROM pending_payments) AS pending,
-            (SELECT COUNT(*) FROM orders) AS orders`,
+    'alpha',
+    `SELECT (SELECT stock FROM products WHERE tenant_id = :tenant AND slug = 'alpha-anvil') AS stock,
+            (SELECT COUNT(*) FROM checkout_reservations WHERE tenant_id = :tenant) AS reservations,
+            (SELECT COUNT(*) FROM pending_payments WHERE tenant_id = :tenant) AS pending,
+            (SELECT COUNT(*) FROM orders WHERE tenant_id = :tenant) AS orders`,
   );
   return row;
 }

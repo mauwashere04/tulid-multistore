@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import type { SettingField, ThemeComponent, ThemeEntry } from '../../themes/types';
 import type {
   HeroSectionModel,
@@ -37,7 +37,7 @@ export interface RenderedSection {
 }
 
 export interface SectionContext {
-  db: D1Database;
+  db: TenantDb;
   /** config.images.baseUrl */
   imageBaseUrl: string;
   currency: string;

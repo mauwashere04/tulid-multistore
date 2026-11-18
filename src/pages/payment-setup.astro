@@ -1,12 +1,14 @@
 ---
 export const prerender = false;
 import Layout from '../layouts/Layout.astro';
+import { currentTenant } from '../features/tenant/context';
+import { hooksUrl } from '../features/tenant/storeUrl';
 
 // Reached from the cart when a buyer taps a payment method that isn't configured
 // yet. It's owner-facing setup help — how to turn that rail on — so the store can
 // graduate from Demo to real payments without leaving a dead button.
 const method = (Astro.url.searchParams.get('method') ?? '').toLowerCase();
-const origin = Astro.url.origin;
+const tenant = currentTenant();
 
 interface Guide {
   title: string;
@@ -20,7 +22,7 @@ const GUIDES: Record<string, Guide> = {
     steps: [
       'Create a Stripe account and grab your Secret key from dashboard.stripe.com/apikeys.',
       'Paste it in Admin → Settings → Payment keys (Stripe secret key). It’s stored encrypted in your database.',
-      `Add a webhook endpoint in Stripe pointing at ${origin}/api/webhook/stripe (events: checkout.session.completed, checkout.session.async_payment_succeeded, and charge.refunded — the last one syncs refunds you make in the Stripe Dashboard back to your orders).`,
+      `Add a webhook endpoint in Stripe pointing at ${hooksUrl(tenant, 'stripe')} (events: checkout.session.completed, checkout.session.async_payment_succeeded, and charge.refunded — the last one syncs refunds you make in the Stripe Dashboard back to your orders).`,
       'Paste the signing secret it gives you into Payment keys (Stripe webhook signing secret). The card button goes live automatically.',
     ],
   },
@@ -39,7 +41,7 @@ const GUIDES: Record<string, Guide> = {
     steps: [
       'Create an OpenNode account and an API key.',
       'Paste it in Admin → Settings → Payment keys (OpenNode API key).',
-      `Point its webhook at ${origin}/api/webhook/opennode, and set the default rail to OpenNode in Settings → Payments.`,
+      `Point its webhook at ${hooksUrl(tenant, 'opennode')}, and set the default rail to OpenNode in Settings → Payments.`,
     ],
   },
 };

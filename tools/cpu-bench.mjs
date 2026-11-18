@@ -6,7 +6,7 @@
 //
 // Needs BENCH_ENABLED=1 in dist/server/.dev.vars (dev-only routes /api/dev-bench and /api/dev-auth).
 // Part 1: home, catalog, product page, cart, checkout (render), admin login, admin orders, N requests each, p50/p95 wall.
-//         The admin session comes from a dev-only owner invite accepted through /admin/verify.
+//         The admin session comes from a dev-only owner invite accepted through /app/verify.
 // Part 2: /api/dev-bench: PBKDF2 hash and verify (100k iterations, the retired scheme), HMAC, and the M1 sign-in
 //         link and session operations. In-worker time (performance.now around the call, 1 ms resolution) and the
 //         client round trip; the sub-millisecond operations are also timed in batches of 200.
@@ -35,11 +35,12 @@ const call = (path, opts = {}) => req(base, path, { host: hostHeader, ...opts })
 
 await waitForServer(base);
 
-// Guard self-check: the bench route must answer 404 for a non-loopback host, and 200 on a loopback one.
+// Guard self-check: the bench route must be refused for a non-loopback host (404 from the Worker; under `astro dev`, Vite's
+// host filter answers 403 first), and answer 200 on a loopback one.
 const guardOther = await req(base, '/api/dev-bench?op=noop', { host: 'bench-guard.example.com' });
 const guardLoop = await call('/api/dev-bench?op=noop');
-console.log(`bench route guard: non-loopback host -> ${guardOther.status} (want 404), ${host} -> ${guardLoop.status} (want 200)`);
-if (guardOther.status !== 404 || guardLoop.status !== 200) process.exit(1);
+console.log(`bench route guard: non-loopback host -> ${guardOther.status} (want 404 or 403), ${host} -> ${guardLoop.status} (want 200)`);
+if (![404, 403].includes(guardOther.status) || guardLoop.status !== 200) process.exit(1);
 if (args.includes('--guard-only')) process.exit(0);
 
 // --- part 1: pages --------------------------------------------------------------------------------------------
@@ -52,7 +53,7 @@ async function pagesBench() {
   });
   if (inv.status !== 200) throw new Error(`/api/dev-auth answered ${inv.status}; is BENCH_ENABLED=1 set?`);
   const token = new URL(JSON.parse(inv.body).url).searchParams.get('token');
-  const accepted = await call('/admin/verify', { method: 'POST', headers: FORM_HEADERS(origin), body: form({ token }) });
+  const accepted = await call('/app/verify', { method: 'POST', headers: FORM_HEADERS(origin), body: form({ token }) });
   const adminCookie = cookieHeader(accepted.setCookie.filter((c) => c.startsWith('admin_session=')));
   if (!adminCookie) throw new Error(`Could not start an admin session (status ${accepted.status}).`);
 
@@ -73,8 +74,8 @@ async function pagesBench() {
     { name: 'product page', path: `/products/${slug}` },
     { name: 'cart (1 item)', path: '/cart', cookie: cartCookie },
     { name: 'checkout (1 item, demo rail, GET)', path: '/checkout?method=demo', cookie: cartCookie },
-    { name: 'admin login', path: '/admin/login' },
-    { name: 'admin orders', path: '/admin/orders', cookie: adminCookie },
+    { name: 'admin login', path: '/app/login' },
+    { name: 'admin orders', path: '/app/orders', cookie: adminCookie },
     { name: 'noop API (floor)', path: '/api/dev-bench?op=noop' },
   ];
 

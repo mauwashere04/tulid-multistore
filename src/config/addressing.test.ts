@@ -1,0 +1,191 @@
+import { describe, expect, it } from 'vitest';
+import {
+  RESERVED_SLUGS,
+  classify,
+  isStaticPath,
+  parseBaseOrigin,
+  toPublicPath,
+  toPublicSrcset,
+  validateSlug,
+} from './addressing';
+
+describe('validateSlug', () => {
+  it('accepts lowercase letters, digits and dashes, 3 to 40 characters', () => {
+    for (const slug of ['abc', 'acme-mugs', 'shop42', 'a'.repeat(40)]) expect(validateSlug(slug)).toBeNull();
+  });
+
+  it('rejects the wrong length or characters', () => {
+    for (const slug of ['', 'ab', 'a'.repeat(41), 'Acme', 'acme mugs', 'acme_mugs', 'acme.mugs', 'café', 'a/b']) {
+      expect(validateSlug(slug)).toMatch(/3 to 40 characters/);
+    }
+  });
+
+  it('rejects every reserved word the public layout uses', () => {
+    for (const word of ['app', 'api', 'hooks', 'admin', 'platform', 'www', 'assets']) {
+      expect(RESERVED_SLUGS.has(word)).toBe(true);
+      expect(validateSlug(word)).toMatch(/reserved/);
+    }
+    // Too short to be slugs at all, and reserved as well.
+    expect(RESERVED_SLUGS.has('op')).toBe(true);
+    expect(RESERVED_SLUGS.has('s')).toBe(true);
+    expect(validateSlug('op')).not.toBeNull();
+    expect(validateSlug('s')).not.toBeNull();
+  });
+});
+
+describe('parseBaseOrigin', () => {
+  it('is empty when unset and an origin otherwise', () => {
+    expect(parseBaseOrigin(undefined)).toBe('');
+    expect(parseBaseOrigin('  ')).toBe('');
+    expect(parseBaseOrigin('https://storepier.mau.workers.dev/')).toBe('https://storepier.mau.workers.dev');
+    expect(parseBaseOrigin('http://platform.localhost:8787')).toBe('http://platform.localhost:8787');
+  });
+
+  it('refuses plain http off loopback, and anything with a path', () => {
+    expect(() => parseBaseOrigin('http://storepier.example.com')).toThrow();
+    expect(() => parseBaseOrigin('https://storepier.example.com/s')).toThrow();
+  });
+});
+
+describe('classify: redirects from the retired prefixes', () => {
+  it('/admin -> /app, keeping the subpath, on both kinds of host', () => {
+    for (const host of ['store', 'platform'] as const) {
+      expect(classify('/admin', host)).toEqual({ kind: 'redirect', to: '/app' });
+      expect(classify('/admin/orders/12', host)).toEqual({ kind: 'redirect', to: '/app/orders/12' });
+      expect(classify('/api/admin/products/7', host)).toEqual({ kind: 'redirect', to: '/app/api/products/7' });
+    }
+  });
+
+  it('/platform -> /op, keeping the subpath', () => {
+    expect(classify('/platform', 'platform')).toEqual({ kind: 'redirect', to: '/op' });
+    expect(classify('/platform/login', 'platform')).toEqual({ kind: 'redirect', to: '/op/login' });
+  });
+
+  it('does not mistake a longer word for a prefix', () => {
+    expect(classify('/administrator', 'store')).toEqual({ kind: 'store', slug: null, inner: '/administrator' });
+    expect(classify('/apple', 'store')).toEqual({ kind: 'store', slug: null, inner: '/apple' });
+  });
+});
+
+describe('classify: a store hostname', () => {
+  it('serves store pages at the root', () => {
+    expect(classify('/', 'store')).toEqual({ kind: 'store', slug: null, inner: '/' });
+    expect(classify('/products/mug', 'store')).toEqual({ kind: 'store', slug: null, inner: '/products/mug' });
+    expect(classify('/api/cart', 'store')).toEqual({ kind: 'store', slug: null, inner: '/api/cart' });
+  });
+
+  it('maps /app onto the admin pages and /app/api onto the admin API', () => {
+    expect(classify('/app', 'store')).toEqual({ kind: 'admin', inner: '/admin', preview: false });
+    expect(classify('/app/orders/12', 'store')).toEqual({ kind: 'admin', inner: '/admin/orders/12', preview: false });
+    expect(classify('/app/api/products/7', 'store')).toEqual({ kind: 'admin', inner: '/api/admin/products/7', preview: false });
+    expect(classify('/app/preview/products/mug', 'store')).toEqual({ kind: 'admin', inner: '/products/mug', preview: true });
+    expect(classify('/app/preview', 'store')).toEqual({ kind: 'admin', inner: '/', preview: true });
+  });
+
+  it('maps /hooks and /api/v1, and exposes only the public API', () => {
+    expect(classify('/hooks', 'store')).toEqual({ kind: 'hook', slug: null, inner: '/api/webhook' });
+    expect(classify('/hooks/stripe', 'store')).toEqual({ kind: 'hook', slug: null, inner: '/api/webhook/stripe' });
+    expect(classify('/api/v1/products', 'store')).toEqual({ kind: 'api', slug: null, inner: '/api/products' });
+    expect(classify('/api/v1/products/mug', 'store')).toEqual({ kind: 'api', slug: null, inner: '/api/products/mug' });
+    expect(classify('/api/v1/cart', 'store')).toEqual({ kind: 'notfound' });
+    expect(classify('/api/v1/admin/users', 'store')).toEqual({ kind: 'notfound' });
+    expect(classify('/api/v1', 'store')).toEqual({ kind: 'notfound' });
+  });
+
+  it('never serves the operator console', () => {
+    expect(classify('/op', 'store')).toEqual({ kind: 'notfound' });
+    expect(classify('/op/login', 'store')).toEqual({ kind: 'notfound' });
+  });
+});
+
+describe('classify: the platform host', () => {
+  it('serves stores under /s/<slug>', () => {
+    expect(classify('/s/acme', 'platform')).toEqual({ kind: 'store', slug: 'acme', inner: '/' });
+    expect(classify('/s/acme/', 'platform')).toEqual({ kind: 'store', slug: 'acme', inner: '/' });
+    expect(classify('/s/acme/products/mug', 'platform')).toEqual({ kind: 'store', slug: 'acme', inner: '/products/mug' });
+    expect(classify('/s/acme/api/cart', 'platform')).toEqual({ kind: 'store', slug: 'acme', inner: '/api/cart' });
+    expect(classify('/s', 'platform')).toEqual({ kind: 'notfound' });
+    expect(classify('/s/', 'platform')).toEqual({ kind: 'notfound' });
+  });
+
+  it('keeps the admin, the operator console and other stores out of a store prefix', () => {
+    expect(classify('/s/acme/admin/orders', 'platform')).toEqual({ kind: 'redirect', to: '/app/orders?store=acme' });
+    expect(classify('/s/acme/api/admin/users', 'platform')).toEqual({ kind: 'notfound' });
+    expect(classify('/s/acme/platform', 'platform')).toEqual({ kind: 'notfound' });
+    expect(classify('/s/acme/op', 'platform')).toEqual({ kind: 'notfound' });
+    expect(classify('/s/acme/s/other', 'platform')).toEqual({ kind: 'notfound' });
+  });
+
+  it('serves the operator console, webhooks and the public API', () => {
+    expect(classify('/op', 'platform')).toEqual({ kind: 'operator', inner: '/platform' });
+    expect(classify('/op/login', 'platform')).toEqual({ kind: 'operator', inner: '/platform/login' });
+    expect(classify('/hooks/acme/stripe', 'platform')).toEqual({ kind: 'hook', slug: 'acme', inner: '/api/webhook/stripe' });
+    expect(classify('/hooks/acme', 'platform')).toEqual({ kind: 'hook', slug: 'acme', inner: '/api/webhook' });
+    expect(classify('/hooks', 'platform')).toEqual({ kind: 'notfound' });
+    expect(classify('/api/v1/stores/acme/products', 'platform')).toEqual({ kind: 'api', slug: 'acme', inner: '/api/products' });
+    expect(classify('/api/v1/products', 'platform')).toEqual({ kind: 'notfound' });
+  });
+
+  it('has nothing at store-page paths without a store', () => {
+    expect(classify('/', 'platform')).toEqual({ kind: 'landing' });
+    expect(classify('/products/mug', 'platform')).toEqual({ kind: 'notfound' });
+    expect(classify('/api/cart', 'platform')).toEqual({ kind: 'notfound' });
+  });
+
+  it('passes static files through untouched', () => {
+    expect(isStaticPath('/_astro/app.abc.js')).toBe(true);
+    expect(classify('/_astro/app.abc.js', 'platform')).toEqual({ kind: 'passthrough' });
+    expect(classify('/favicon.svg', 'store')).toEqual({ kind: 'passthrough' });
+  });
+});
+
+describe('toPublicPath', () => {
+  const pathMode = { storeBase: '/s/acme' };
+  const hostMode = { storeBase: '' };
+
+  it('prefixes store links in path mode and leaves them alone on a store hostname', () => {
+    expect(toPublicPath('/', pathMode)).toBe('/s/acme/');
+    expect(toPublicPath('/products/mug?x=1#top', pathMode)).toBe('/s/acme/products/mug?x=1#top');
+    expect(toPublicPath('/api/cart', pathMode)).toBe('/s/acme/api/cart');
+    expect(toPublicPath('/products/mug', hostMode)).toBe('/products/mug');
+  });
+
+  it('maps admin and operator links to their public prefixes in both modes', () => {
+    for (const ctx of [pathMode, hostMode]) {
+      expect(toPublicPath('/admin', ctx)).toBe('/app');
+      expect(toPublicPath('/admin/orders/12?tab=items', ctx)).toBe('/app/orders/12?tab=items');
+      expect(toPublicPath('/api/admin/products/7', ctx)).toBe('/app/api/products/7');
+    }
+    expect(toPublicPath('/platform/login', { storeBase: null })).toBe('/op/login');
+  });
+
+  it('leaves everything that is not a page-tree link unchanged, so it is safe to apply twice', () => {
+    for (const link of ['products/mug', '#top', '?page=2', 'https://example.com/x', '//cdn.example.com/x.js', 'mailto:a@b.co', '/_astro/x.css', '/favicon.svg']) {
+      expect(toPublicPath(link, pathMode)).toBe(link);
+    }
+    for (const link of ['/products/mug', '/admin/orders', '/platform', '/']) {
+      const once = toPublicPath(link, pathMode);
+      expect(toPublicPath(once, pathMode)).toBe(once);
+    }
+    expect(toPublicPath('/products/mug', { storeBase: null })).toBe('/products/mug');
+  });
+
+  it('names the store on admin links while only the URL knows it', () => {
+    const ctx = { storeBase: '/s/acme', adminQuery: 'store=acme' };
+    expect(toPublicPath('/admin/login', ctx)).toBe('/app/login?store=acme');
+    expect(toPublicPath('/admin/verify?token=abc', ctx)).toBe('/app/verify?token=abc&store=acme');
+    expect(toPublicPath('/app/login?store=acme', ctx)).toBe('/app/login?store=acme');
+    expect(toPublicPath('/products/mug', ctx)).toBe('/s/acme/products/mug');
+  });
+
+  it('keeps a draft preview inside the admin, where the session cookie is sent', () => {
+    expect(toPublicPath('/?preview_install=abc', hostMode)).toBe('/app/preview/?preview_install=abc');
+    expect(toPublicPath('/products/mug', { storeBase: '', preview: true })).toBe('/app/preview/products/mug');
+    expect(toPublicPath('/admin/theme', { storeBase: '', preview: true })).toBe('/app/theme');
+  });
+
+  it('rewrites each url in a srcset', () => {
+    expect(toPublicSrcset('/images/a.jpg 1x, /images/b.jpg 2x', pathMode)).toBe('/s/acme/images/a.jpg 1x, /s/acme/images/b.jpg 2x');
+    expect(toPublicSrcset('https://cdn.example.com/a.jpg 480w', pathMode)).toBe('https://cdn.example.com/a.jpg 480w');
+  });
+});

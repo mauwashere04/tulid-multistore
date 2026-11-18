@@ -1,11 +1,12 @@
-import { canonicalOrigin } from '../features/tenant/context';
 import type { APIRoute } from 'astro';
-import { publicOrigin } from '../features/http/origin';
+import { currentTenant } from '../features/tenant/context';
+import { storeBaseUrl } from '../features/tenant/storeUrl';
 
 export const prerender = false;
 
-export const GET: APIRoute = ({ url }) => {
-  const origin = publicOrigin(url.origin, canonicalOrigin());
+export const GET: APIRoute = () => {
+  // The store's base URL (its own origin, or <platform origin>/s/<slug>): every link below is `${origin}/path`.
+  const origin = storeBaseUrl(currentTenant());
   const body = `User-agent: *
 Allow: /
 Disallow: /admin

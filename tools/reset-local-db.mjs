@@ -1,5 +1,5 @@
 // Reset ALL local tenant state to a fresh seeded start: delete .wrangler/state/v3/d1 and r2 (every tenant database
-// and uploaded object), then migrate and seed every tenant in src/features/tenant/tenants.json
+// and uploaded object), then migrate and seed every sample store in tools/sample-tenants.json
 // (tools/seed-tenants.mjs). Stop wrangler dev first. Local files only.
 //   node tools/reset-local-db.mjs
 import { rmSync } from 'node:fs';

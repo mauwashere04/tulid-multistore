@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import { slugify } from '../products/slug';
 
 /**
@@ -18,7 +18,7 @@ export function pageSlugify(input: string): string {
  * Pass excludeId when updating so a page doesn't collide with itself.
  */
 export async function uniquePageSlug(
-  db: D1Database,
+  db: TenantDb,
   base: string,
   excludeId?: number,
 ): Promise<string> {
@@ -27,7 +27,9 @@ export async function uniquePageSlug(
   let n = 1;
   while (true) {
     const row = await db
-      .prepare(`SELECT id FROM pages WHERE slug = ?${excludeId ? ' AND id != ?' : ''} LIMIT 1`)
+      .prepare(
+        `SELECT id FROM pages WHERE tenant_id = :tenant AND slug = ?${excludeId ? ' AND id != ?' : ''} LIMIT 1`,
+      )
       .bind(...(excludeId ? [candidate, excludeId] : [candidate]))
       .first<{ id: number }>();
     if (!row) return candidate;

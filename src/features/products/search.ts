@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import type { Product } from './db';
 import { normalizeSearchQuery } from '../search/query';
 
@@ -21,18 +21,19 @@ function exclusionSql(ids: number[]): string {
 
 /** Count active FTS matches, optionally excluding results supplied elsewhere. */
 export async function countSearchProducts(
-  db: D1Database,
+  db: TenantDb,
   raw: string,
   excludeIds: number[] = [],
 ): Promise<number> {
   const query = toFtsQuery(raw);
   if (!query) return 0;
 
+  // products_fts is shared by every tenant; the products join (scoped to this tenant) filters other tenants' hits.
   const row = await db
     .prepare(
       `SELECT COUNT(*) AS n
          FROM products_fts f
-         JOIN products p ON p.id = f.rowid
+         JOIN products p ON p.id = f.rowid AND p.tenant_id = :tenant
         WHERE products_fts MATCH ? AND p.active = 1${exclusionSql(excludeIds)}`,
     )
     .bind(query, ...excludeIds)
@@ -42,7 +43,7 @@ export async function countSearchProducts(
 
 /** One page of active FTS matches, ranked by relevance (bm25). */
 export async function searchProducts(
-  db: D1Database,
+  db: TenantDb,
   raw: string,
   limit = 50,
   offset = 0,
@@ -55,7 +56,7 @@ export async function searchProducts(
     .prepare(
       `SELECT p.*
          FROM products_fts f
-         JOIN products p ON p.id = f.rowid
+         JOIN products p ON p.id = f.rowid AND p.tenant_id = :tenant
         WHERE products_fts MATCH ? AND p.active = 1${exclusionSql(excludeIds)}
         ORDER BY bm25(products_fts)
         LIMIT ? OFFSET ?`,
@@ -84,9 +85,9 @@ export function editDistance(a: string, b: string): number {
 }
 
 /** Distinct ≥3-char words from active products' name + description. */
-async function productVocabulary(db: D1Database): Promise<string[]> {
+async function productVocabulary(db: TenantDb): Promise<string[]> {
   const { results } = await db
-    .prepare('SELECT name, description FROM products WHERE active = 1')
+    .prepare('SELECT name, description FROM products WHERE tenant_id = :tenant AND active = 1')
     .all<{ name: string; description: string | null }>();
   const words = new Set<string>();
   for (const r of results ?? []) {
@@ -101,7 +102,7 @@ async function productVocabulary(db: D1Database): Promise<string[]> {
  * to the nearest product word within a small edit distance. Returns null if no
  * token is improved. Runs in the Worker (no spellfix1 needed on D1).
  */
-export async function suggestQuery(db: D1Database, raw: string): Promise<string | null> {
+export async function suggestQuery(db: TenantDb, raw: string): Promise<string | null> {
   const tokens = raw.toLowerCase().match(/[a-z0-9]+/g);
   if (!tokens || tokens.length === 0) return null;
   const vocab = await productVocabulary(db);

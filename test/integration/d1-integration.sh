@@ -1,30 +1,50 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck source=test/integration/worker.sh
+source "$(dirname "${BASH_SOURCE[0]}")/worker.sh"
+
 # Clean-room D1 integration gate: use an isolated Miniflare state directory so
 # neither a developer's normal local database nor production can be touched.
+#
+# Storepier: ONE pooled database (DB_POOL, tenant_id on every row) behind ONE Worker. The gate registers two stores in it:
+#   demo    on its own hostname (demo.localhost), canonical https://canonical.example  -> the storefront/checkout flow below
+#   pathy   SLUG-ONLY (no hostname), reached at /s/pathy on the platform host          -> the addressing checks at the end
+# The connection always goes to 127.0.0.1; the Host header picks the store, exactly as in production.
 state_dir="$(mktemp -d "${TMPDIR:-/tmp}/minshop-d1-integration.XXXXXX")"
 worker_log="$state_dir/worker.log"
 worker_pid=""
 test_port="${D1_TEST_PORT:-8791}"
+assert_port_free "$test_port"
 
 cleanup() {
-  if [[ -n "$worker_pid" ]] && kill -0 "$worker_pid" 2>/dev/null; then
-    kill "$worker_pid" 2>/dev/null || true
-    wait "$worker_pid" 2>/dev/null || true
-  fi
-  rm -rf "$state_dir"
+  stop_worker "$worker_pid"
+  rm -rf "$state_dir" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 
-npx wrangler d1 migrations apply DB --local --persist-to "$state_dir" >/dev/null
-npx wrangler d1 execute DB --local --persist-to "$state_dir" --file ./seed.sql >/dev/null
-npx wrangler d1 execute DB --local --persist-to "$state_dir" \
-  --command "INSERT INTO settings (key, value) VALUES ('setup_complete', '1');" >/dev/null
-npx wrangler d1 execute DB --local --persist-to "$state_dir" \
-  --command "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 30) INSERT INTO products (name, slug, description, price_cents, stock) SELECT 'Pagination Item ' || n, 'pagination-item-' || n, 'pagination fixture', 1000 + n, 10 FROM seq;" >/dev/null
-npx wrangler d1 execute DB --local --persist-to "$state_dir" \
-  --command "INSERT INTO categories (name, slug) VALUES ('Apparel', 'apparel'); INSERT INTO product_categories (product_id, category_id) SELECT p.id, c.id FROM products p, categories c WHERE p.slug = 'sample-tee' AND c.slug = 'apparel';" >/dev/null
+store_id="demo"
+store_host="demo.localhost:$test_port"
+store_origin="http://$store_host"
+platform_host="platform.localhost:$test_port"
+platform_origin="http://$platform_host"
+
+# Store rows go through tools/tenant-sql.mjs: it swaps `:tenant` for the store id (the same token the Worker's tenantDb()
+# uses) and runs the SQL with `d1 execute --file`. (`--command` runs only the FIRST statement of a multi-statement string.)
+tsql_for() { local id="$1"; shift; node tools/tenant-sql.mjs "$id" --persist-to "$state_dir" "$@"; }
+tsql() { tsql_for "$store_id" "$@"; }
+# One value back from a SELECT: tsql_value "SELECT stock FROM products WHERE tenant_id = :tenant AND slug = 'x';"
+tsql_value() {
+  tsql --json --command "$1" |
+    node -e 'let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s)[0].results[0]; process.stdout.write(String(Object.values(r)[0]))})'
+}
+
+npx wrangler d1 migrations apply DB_POOL --local --persist-to "$state_dir" >/dev/null
+tsql --command "INSERT INTO tenants (id, slug, name, canonical_origin) VALUES (:tenant, :tenant, 'Demo Store', 'https://canonical.example'); INSERT INTO tenant_hostnames (hostname, tenant_id, is_primary) VALUES ('demo.localhost', :tenant, 1);" >/dev/null
+tsql --file ./seed.sql >/dev/null
+tsql --command "INSERT INTO settings (tenant_id, key, value) VALUES (:tenant, 'setup_complete', '1');" >/dev/null
+tsql --command "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 30) INSERT INTO products (tenant_id, name, slug, description, price_cents, stock) SELECT :tenant, 'Pagination Item ' || n, 'pagination-item-' || n, 'pagination fixture', 1000 + n, 10 FROM seq;" >/dev/null
+tsql --command "INSERT INTO categories (tenant_id, name, slug) VALUES (:tenant, 'Apparel', 'apparel'); INSERT INTO product_categories (tenant_id, product_id, category_id) SELECT :tenant, p.id, c.id FROM products p, categories c WHERE p.tenant_id = :tenant AND c.tenant_id = :tenant AND p.slug = 'sample-tee' AND c.slug = 'apparel';" >/dev/null
 image_bucket="$(node -e '
   const config = require("node:fs").readFileSync("wrangler.jsonc", "utf8");
   const match = config.match(/"binding"\s*:\s*"BUCKET"[\s\S]*?"bucket_name"\s*:\s*"([^"]+)"/);
@@ -37,20 +57,18 @@ files_bucket="$(node -e '
   if (!match) throw new Error("FILES binding is missing a bucket_name");
   process.stdout.write(match[1]);
 ')"
-npx wrangler r2 object put "$image_bucket/media/cache-header-fixture.svg" \
+npx wrangler r2 object put "$image_bucket/t/$store_id/media/cache-header-fixture.svg" \
   --local --persist-to "$state_dir" --file public/favicon.svg \
   --content-type image/svg+xml >/dev/null
-npx wrangler r2 object put "$files_bucket/deliverables/integration/guide.txt" \
+npx wrangler r2 object put "$files_bucket/t/$store_id/deliverables/integration/guide.txt" \
   --local --persist-to "$state_dir" --file README.md \
   --content-type text/plain --cache-control 'private, no-store' >/dev/null
-npx wrangler d1 execute DB --local --persist-to "$state_dir" \
-  --command "UPDATE products SET file_key = 'deliverables/integration/guide.txt', file_name = 'integration-guide.txt', file_mime = 'text/plain', file_size_bytes = 1 WHERE slug = 'sample-tee';" >/dev/null
+tsql --command "UPDATE products SET file_key = 'deliverables/integration/guide.txt', file_name = 'integration-guide.txt', file_mime = 'text/plain', file_size_bytes = 1 WHERE tenant_id = :tenant AND slug = 'sample-tee';" >/dev/null
 # Fixture rows need valid public_ids (hex ⊂ the Crockford alphabet) — the
 # public serializers refuse rows without one.
-npx wrangler d1 execute DB --local --persist-to "$state_dir" \
-  --command "UPDATE products SET public_id = 'prod_' || lower(substr(hex(randomblob(10)),1,10)) WHERE public_id IS NULL; UPDATE categories SET public_id = 'cat_' || lower(substr(hex(randomblob(10)),1,10)) WHERE public_id IS NULL;" >/dev/null
+tsql --command "UPDATE products SET public_id = 'prod_' || lower(substr(hex(randomblob(10)),1,10)) WHERE tenant_id = :tenant AND public_id IS NULL; UPDATE categories SET public_id = 'cat_' || lower(substr(hex(randomblob(10)),1,10)) WHERE tenant_id = :tenant AND public_id IS NULL;" >/dev/null
 
-index_rows="$(npx wrangler d1 execute DB --local --persist-to "$state_dir" \
+index_rows="$(npx wrangler d1 execute DB_POOL --local --persist-to "$state_dir" \
   --command "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('idx_orders_created', 'idx_orders_email_created', 'idx_products_active_created') ORDER BY name;")"
 for index_name in idx_orders_created idx_orders_email_created idx_products_active_created; do
   if [[ "$index_rows" != *"$index_name"* ]]; then
@@ -68,11 +86,16 @@ export X_LOCAL_OBSERVABILITY=false
 npx wrangler dev \
   --config dist/server/wrangler.json \
   --persist-to "$state_dir" \
-  --var CANONICAL_ORIGIN:https://canonical.example \
   --var AUTH_SECRET:integration-auth-secret \
+  --var STOREPIER_MASTER_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY= \
   --ip 127.0.0.1 \
   --port "$test_port" >"$worker_log" 2>&1 &
 worker_pid="$!"
+
+# The connection goes to 127.0.0.1; the Host header picks the store. store_curl talks to the demo store on its own hostname,
+# platform_curl to the shared platform host (where /s/<slug>, /app, /op, /api/v1 and /hooks live).
+store_curl() { curl --max-time 30 -H "Host: $store_host" "$@"; }
+platform_curl() { curl --max-time 30 -H "Host: $platform_host" "$@"; }
 
 # Every curl is bounded with --max-time. The readiness loop below bounds RETRIES,
 # not individual requests: if wrangler accepts the connection and then never
@@ -82,7 +105,7 @@ worker_pid="$!"
 # that into a fast, legible failure with the worker log attached.
 catalog=""
 for _ in {1..40}; do
-  if catalog="$(curl --max-time 30 --fail --silent --show-error "http://127.0.0.1:$test_port/api/products?limit=1" 2>/dev/null)"; then
+  if catalog="$(store_curl --fail --silent --show-error "http://127.0.0.1:$test_port/api/products?limit=1" 2>/dev/null)"; then
     break
   fi
   if ! kill -0 "$worker_pid" 2>/dev/null; then
@@ -106,15 +129,15 @@ node -e '
     throw new Error("catalog product shape is invalid");
   }
   if (!body.products[0].url?.startsWith("https://canonical.example/products/")) {
-    throw new Error("catalog product URL did not use CANONICAL_ORIGIN");
+    throw new Error("catalog product URL did not use the canonical origin");
   }
   if (!body.products[0].image?.startsWith("https://canonical.example/")) {
-    throw new Error("catalog image URL did not use CANONICAL_ORIGIN");
+    throw new Error("catalog image URL did not use the canonical origin");
   }
 ' "$catalog"
 
 # Search pagination must operate at the FTS query, not slice a fixed-size result.
-search_page="$(curl --max-time 30 --fail --silent --show-error \
+search_page="$(store_curl --fail --silent --show-error \
   "http://127.0.0.1:$test_port/api/products?q=pagination&limit=10&offset=10")"
 node -e '
   const body = JSON.parse(process.argv[1]);
@@ -126,7 +149,7 @@ node -e '
 ' "$search_page"
 
 # Catalog list serialization should fetch categories in bulk and preserve them.
-sample_page="$(curl --max-time 30 --fail --silent --show-error \
+sample_page="$(store_curl --fail --silent --show-error \
   "http://127.0.0.1:$test_port/api/products?q=sample&limit=2")"
 node -e '
   const body = JSON.parse(process.argv[1]);
@@ -144,7 +167,7 @@ sample_id="$(node -e '
 
 # The media library must exist and already contain every product image key, so
 # existing uploads are manageable without moving a single R2 object.
-media_rows="$(npx wrangler d1 execute DB --local --persist-to "$state_dir" \
+media_rows="$(npx wrangler d1 execute DB_POOL --local --persist-to "$state_dir" \
   --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('media','pages','page_media') ORDER BY name;")"
 for table in media page_media pages; do
   if [[ "$media_rows" != *"$table"* ]]; then
@@ -153,9 +176,8 @@ for table in media page_media pages; do
   fi
 done
 
-backfill="$(npx wrangler d1 execute DB --local --persist-to "$state_dir" \
-  --command "SELECT COUNT(*) AS missing FROM (SELECT image_key FROM product_images UNION SELECT image_key FROM products WHERE image_key IS NOT NULL AND image_key != '') refs LEFT JOIN media m ON m.image_key = refs.image_key WHERE m.id IS NULL;")"
-if [[ "$backfill" != *"0"* ]]; then
+backfill="$(tsql_value "SELECT COUNT(*) AS missing FROM (SELECT image_key FROM product_images WHERE tenant_id = :tenant UNION SELECT image_key FROM products WHERE tenant_id = :tenant AND image_key IS NOT NULL AND image_key != '') refs LEFT JOIN media m ON m.tenant_id = :tenant AND m.image_key = refs.image_key WHERE m.id IS NULL;")"
+if [[ "$backfill" != "0" ]]; then
   echo "D1 integration failed: product image keys missing from media" >&2
   exit 1
 fi
@@ -165,7 +187,7 @@ fi
 for pair in "product/sample-tee:/products/sample-tee" "category/apparel:/categories/apparel"; do
   old_path="${pair%%:*}"
   expected="${pair##*:}"
-  redirect="$(curl --max-time 30 --silent --output /dev/null \
+  redirect="$(store_curl --silent --output /dev/null \
     --write-out '%{http_code} %{redirect_url}' \
     "http://127.0.0.1:$test_port/$old_path?sort=price")"
   if [[ "$redirect" != "301 http://127.0.0.1:$test_port$expected?sort=price" ]]; then
@@ -175,7 +197,7 @@ for pair in "product/sample-tee:/products/sample-tee" "category/apparel:/categor
 done
 
 for path in /products/sample-tee /categories/apparel; do
-  status="$(curl --max-time 30 --silent --output /dev/null --write-out '%{http_code}' \
+  status="$(store_curl --silent --output /dev/null --write-out '%{http_code}' \
     "http://127.0.0.1:$test_port$path")"
   if [[ "$status" != "200" ]]; then
     echo "D1 integration failed: $path returned $status" >&2
@@ -185,23 +207,21 @@ done
 
 # Merchant-authored pages: published ones are public and discoverable, drafts are
 # neither. Seeded directly because the integration harness has no admin session.
-npx wrangler d1 execute DB --local --persist-to "$state_dir" \
-  --command "INSERT INTO pages (title, slug, body_markdown, published) VALUES ('Shipping Info', 'shipping', '## Shipping\n\nWe ship worldwide.', 1), ('Secret Draft', 'secret-draft', 'Not ready.', 0);" >/dev/null
+tsql --command "INSERT INTO pages (tenant_id, title, slug, body_markdown, published) VALUES (:tenant, 'Shipping Info', 'shipping', '## Shipping\n\nWe ship worldwide.', 1), (:tenant, 'Secret Draft', 'secret-draft', 'Not ready.', 0);" >/dev/null
 
 # Navigation is explicit now: publishing a page no longer puts it in the footer
 # by itself. The migration's seed only backfills pages that existed when it ran,
 # and these were created after it, so link them the way a merchant would.
-npx wrangler d1 execute DB --local --persist-to "$state_dir" \
-  --command "INSERT INTO menu_items (location, target_type, target_id, position) SELECT 'footer', 'page', id, 0 FROM pages WHERE slug = 'shipping';" >/dev/null
+tsql --command "INSERT INTO menu_items (tenant_id, location, target_type, target_id, position) SELECT :tenant, 'footer', 'page', id, 0 FROM pages WHERE tenant_id = :tenant AND slug = 'shipping';" >/dev/null
 
-page_status="$(curl --max-time 30 --silent --output /dev/null --write-out '%{http_code}' \
+page_status="$(store_curl --silent --output /dev/null --write-out '%{http_code}' \
   "http://127.0.0.1:$test_port/pages/shipping")"
 if [[ "$page_status" != "200" ]]; then
   echo "D1 integration failed: published page returned $page_status" >&2
   exit 1
 fi
 
-page_body="$(curl --max-time 30 --fail --silent --show-error "http://127.0.0.1:$test_port/pages/shipping")"
+page_body="$(store_curl --fail --silent --show-error "http://127.0.0.1:$test_port/pages/shipping")"
 if [[ "$page_body" != *"We ship worldwide."* ]]; then
   echo "D1 integration failed: published page did not render its Markdown" >&2
   exit 1
@@ -226,12 +246,12 @@ assert_cache_control() {
   local status curl_rc attempt
   for attempt in 1 2 3; do
     if [[ "$method" == "HEAD" ]]; then
-      status="$(curl --max-time 30 --silent --head --output /dev/null --dump-header "$headers" \
+      status="$(store_curl --silent --head --output /dev/null --dump-header "$headers" \
         --write-out '%{http_code}' \
         "http://127.0.0.1:$test_port$path")" && curl_rc=0 || curl_rc=$?
       : >"$body"
     else
-      status="$(curl --max-time 30 --silent --output "$body" --dump-header "$headers" \
+      status="$(store_curl --silent --output "$body" --dump-header "$headers" \
         --write-out '%{http_code}' \
         "http://127.0.0.1:$test_port$path")" && curl_rc=0 || curl_rc=$?
     fi
@@ -280,13 +300,17 @@ for path in \
   /cart /checkout /express /payment-setup /partials/cart-count \
   /account /account/login /order/not-a-token /order/not-a-token/status \
   /order/not-a-token/download/itm_k7m2qx8vn6 /pay/not-an-id \
-  /admin /api/admin/products /api/internal/cache-purge /api/cart /api/checkout
+  /app /app/api/products /api/internal/cache-purge /api/cart /api/checkout
 do
   assert_cache_control "$path" "$private_cache"
 done
+# The retired prefixes are permanent redirects, never cached by anyone.
+for path in /admin /admin/orders /api/admin/products /platform; do
+  assert_cache_control "$path" 'no-store'
+done
 
 deploy_purge_headers="$state_dir/deploy-purge-headers.txt"
-deploy_purge_status="$(curl --max-time 30 --silent --output /dev/null \
+deploy_purge_status="$(store_curl --silent --output /dev/null \
   --dump-header "$deploy_purge_headers" \
   --write-out '%{http_code}' \
   --request POST \
@@ -318,7 +342,7 @@ assert_cache_tags() {
   local expected="$2"
   local headers="$state_dir/cache-tag-headers.txt"
 
-  curl --max-time 30 --silent --output /dev/null --dump-header "$headers" \
+  store_curl --silent --output /dev/null --dump-header "$headers" \
     "http://127.0.0.1:$test_port$path"
 
   local actual
@@ -334,7 +358,7 @@ assert_cache_tags_match() {
   local expected_pattern="$2"
   local headers="$state_dir/cache-tag-headers.txt"
 
-  curl --max-time 30 --silent --output /dev/null --dump-header "$headers" \
+  store_curl --silent --output /dev/null --dump-header "$headers" \
     "http://127.0.0.1:$test_port$path"
 
   local actual
@@ -354,7 +378,7 @@ assert_cache_tags /not-a-route ''
 
 # A draft must 404, and must say no-store so a browser or proxy cannot keep
 # serving that 404 after the page is published.
-draft_headers="$(curl --max-time 30 --silent --include --output /dev/null --write-out '%{http_code}' \
+draft_headers="$(store_curl --silent --include --output /dev/null --write-out '%{http_code}' \
   --dump-header - "http://127.0.0.1:$test_port/pages/secret-draft")"
 if [[ "$draft_headers" != *"404"* ]]; then
   echo "D1 integration failed: draft page did not 404" >&2
@@ -365,7 +389,7 @@ if [[ "$draft_headers" != *"no-store"* ]]; then
   exit 1
 fi
 
-missing_status="$(curl --max-time 30 --silent --output /dev/null --write-out '%{http_code}' \
+missing_status="$(store_curl --silent --output /dev/null --write-out '%{http_code}' \
   "http://127.0.0.1:$test_port/pages/no-such-page")"
 if [[ "$missing_status" != "404" ]]; then
   echo "D1 integration failed: unknown page returned $missing_status" >&2
@@ -375,10 +399,9 @@ fi
 # The footer renders what the merchant put in the menu, and hides a menu item
 # whose target stops being published — the draft below is deliberately linked to
 # prove the storefront drops it rather than rendering a dead link.
-npx wrangler d1 execute DB --local --persist-to "$state_dir" \
-  --command "INSERT INTO menu_items (location, target_type, target_id, position) SELECT 'footer', 'page', id, 1 FROM pages WHERE slug = 'secret-draft';" >/dev/null
+tsql --command "INSERT INTO menu_items (tenant_id, location, target_type, target_id, position) SELECT :tenant, 'footer', 'page', id, 1 FROM pages WHERE tenant_id = :tenant AND slug = 'secret-draft';" >/dev/null
 
-home="$(curl --max-time 30 --fail --silent --show-error "http://127.0.0.1:$test_port/")"
+home="$(store_curl --fail --silent --show-error "http://127.0.0.1:$test_port/")"
 if [[ "$home" != *"/pages/shipping"* ]]; then
   echo "D1 integration failed: menu-linked page missing from the footer" >&2
   exit 1
@@ -390,7 +413,7 @@ fi
 
 # Discovery surfaces published pages and hides drafts.
 for surface in sitemap.xml llms.txt; do
-  body="$(curl --max-time 30 --fail --silent --show-error "http://127.0.0.1:$test_port/$surface")"
+  body="$(store_curl --fail --silent --show-error "http://127.0.0.1:$test_port/$surface")"
   if [[ "$body" != *"/pages/shipping"* ]]; then
     echo "D1 integration failed: published page missing from $surface" >&2
     exit 1
@@ -400,14 +423,14 @@ for surface in sitemap.xml llms.txt; do
     exit 1
   fi
   if [[ "$body" != *"https://canonical.example/"* ]]; then
-    echo "D1 integration failed: $surface did not use CANONICAL_ORIGIN" >&2
+    echo "D1 integration failed: $surface did not use the store's canonical origin" >&2
     exit 1
   fi
 done
 
-robots="$(curl --max-time 30 --fail --silent --show-error "http://127.0.0.1:$test_port/robots.txt")"
+robots="$(store_curl --fail --silent --show-error "http://127.0.0.1:$test_port/robots.txt")"
 if [[ "$robots" != *"Sitemap: https://canonical.example/sitemap.xml"* ]]; then
-  echo "D1 integration failed: robots.txt did not use CANONICAL_ORIGIN" >&2
+  echo "D1 integration failed: robots.txt did not use the store's canonical origin" >&2
   exit 1
 fi
 
@@ -415,10 +438,10 @@ fi
 # count fragment reads only the HttpOnly cookie, and the full drawer resolves
 # all cart rows through the batched product/variant/extra path.
 cookie_jar="$state_dir/cart-cookies.txt"
-cart_status="$(curl --max-time 30 --silent --output /dev/null --write-out '%{http_code}' \
+cart_status="$(store_curl --silent --output /dev/null --write-out '%{http_code}' \
   --cookie-jar "$cookie_jar" \
   -H 'content-type: application/x-www-form-urlencoded' \
-  -H "origin: http://127.0.0.1:$test_port" \
+  -H "origin: $store_origin" \
   -H 'x-partial: 1' \
   --data "_action=add&product_id=$sample_id" \
   "http://127.0.0.1:$test_port/api/cart")"
@@ -427,7 +450,7 @@ if [[ "$cart_status" != "204" ]]; then
   exit 1
 fi
 
-cart_count_json="$(curl --max-time 30 --fail --silent --show-error \
+cart_count_json="$(store_curl --fail --silent --show-error \
   --cookie "$cookie_jar" \
   "http://127.0.0.1:$test_port/partials/cart-count")"
 node -e '
@@ -435,7 +458,7 @@ node -e '
   if (body.count !== 1) throw new Error(`expected cart count 1, got ${body.count}`);
 ' "$cart_count_json"
 
-cart_fragment="$(curl --max-time 30 --fail --silent --show-error \
+cart_fragment="$(store_curl --fail --silent --show-error \
   --cookie "$cookie_jar" \
   "http://127.0.0.1:$test_port/partials/cart")"
 if [[ "$cart_fragment" != *"Sample Tee"* ]]; then
@@ -445,7 +468,7 @@ fi
 
 storefront_headers="$state_dir/storefront-headers.txt"
 storefront_body="$state_dir/storefront.html"
-curl --max-time 30 --fail --silent --show-error \
+store_curl --fail --silent --show-error \
   --cookie "$cookie_jar" \
   --dump-header "$storefront_headers" \
   --output "$storefront_body" \
@@ -455,7 +478,7 @@ if ! tr -d '\r' <"$storefront_headers" | grep -qi '^cache-control: public, max-a
   exit 1
 fi
 if ! grep -q '<link rel="canonical" href="https://canonical.example/"' "$storefront_body"; then
-  echo "D1 integration failed: storefront canonical did not use CANONICAL_ORIGIN" >&2
+  echo "D1 integration failed: storefront canonical did not use the store's canonical origin" >&2
   exit 1
 fi
 if grep -q 'Cart (1)' "$storefront_body"; then
@@ -467,25 +490,21 @@ fi
 # stock reservation + pending payment, settlement atomically writes the paid
 # order + items without decrementing twice, and the confirmation page reads that
 # committed state back.
-stock_before_demo="$(npx wrangler d1 execute DB --local --persist-to "$state_dir" --json \
-  --command "SELECT stock FROM products WHERE slug = 'sample-tee';" |
-  node -e 'let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s)[0].results[0].stock)))')"
-checkout="$(curl --max-time 30 --fail --silent --show-error \
+stock_before_demo="$(tsql_value "SELECT stock FROM products WHERE tenant_id = :tenant AND slug = 'sample-tee';")"
+checkout="$(store_curl --fail --silent --show-error \
   -H 'content-type: application/json' \
-  -H "origin: http://127.0.0.1:$test_port" \
+  -H "origin: $store_origin" \
   --data '{"items":[{"slug":"sample-tee","quantity":1}],"method":"demo","ship_to":{"email":"integration@example.com","name":"Integration Test","line1":"1 Test St","city":"Testville","postal":"12345","country":"US"}}' \
   "http://127.0.0.1:$test_port/api/checkout")"
 status_path="$(node -e 'const b=JSON.parse(process.argv[1]); if (!b.order_status_url) process.exit(1); process.stdout.write(new URL(b.order_status_url).pathname)' "$checkout")"
-confirming="$(curl --max-time 30 --fail --silent --show-error -H 'Accept:' "http://127.0.0.1:$test_port$status_path")"
+confirming="$(store_curl --fail --silent --show-error -H 'Accept:' "http://127.0.0.1:$test_port$status_path")"
 confirming_item_id="$(node -e '
   const b=JSON.parse(process.argv[1]);
   if (b.status !== "confirming") throw new Error(`expected confirming, got ${b.status}`);
   if (!b.items?.[0]?.item_public_id?.startsWith("itm_")) throw new Error("confirming item has no itm_ identity");
   process.stdout.write(b.items[0].item_public_id);
 ' "$confirming")"
-stock_after_demo_hold="$(npx wrangler d1 execute DB --local --persist-to "$state_dir" --json \
-  --command "SELECT stock FROM products WHERE slug = 'sample-tee';" |
-  node -e 'let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s)[0].results[0].stock)))')"
+stock_after_demo_hold="$(tsql_value "SELECT stock FROM products WHERE tenant_id = :tenant AND slug = 'sample-tee';")"
 if [[ "$stock_after_demo_hold" -ne $((stock_before_demo - 1)) ]]; then
   echo "D1 integration failed: demo checkout did not reserve one unit of stock" >&2
   exit 1
@@ -498,13 +517,12 @@ fi
 # it against zone 1 before ship_to was even read — while a US order still fails
 # with the real missing_weight reason.
 two_zone_config='{"schema":2,"revision":1,"enabled":true,"packageWeightGrams":0,"zones":[{"name":"United States","countries":["US"],"rates":[{"label":"By weight","pricing":{"type":"weight","bands":[{"upToGrams":1000,"amountCents":500}]}}],"freeOverCents":null},{"name":"Rest of world","countries":["*"],"rates":[{"label":"International","pricing":{"type":"flat","amountCents":3000}}],"freeOverCents":null}]}'
-npx wrangler d1 execute DB --local --persist-to "$state_dir" \
-  --command "INSERT INTO settings (key, value) VALUES ('shipping_config', '$two_zone_config')" >/dev/null
+tsql --command "INSERT INTO settings (tenant_id, key, value) VALUES (:tenant, 'shipping_config', '$two_zone_config')" >/dev/null
 
 ca_body="$state_dir/ca-checkout.json"
-ca_status="$(curl --max-time 30 --silent --output "$ca_body" --write-out '%{http_code}' \
+ca_status="$(store_curl --silent --output "$ca_body" --write-out '%{http_code}' \
   -H 'content-type: application/json' \
-  -H "origin: http://127.0.0.1:$test_port" \
+  -H "origin: $store_origin" \
   --data '{"items":[{"slug":"sample-tee","quantity":1}],"method":"demo","ship_to":{"email":"integration@example.com","name":"Integration Test","line1":"1 Test St","city":"Testville","postal":"12345","country":"CA"}}' \
   "http://127.0.0.1:$test_port/api/checkout")"
 if [[ "$ca_status" != "200" ]]; then
@@ -513,9 +531,9 @@ if [[ "$ca_status" != "200" ]]; then
 fi
 
 us_body="$state_dir/us-checkout.json"
-us_status="$(curl --max-time 30 --silent --output "$us_body" --write-out '%{http_code}' \
+us_status="$(store_curl --silent --output "$us_body" --write-out '%{http_code}' \
   -H 'content-type: application/json' \
-  -H "origin: http://127.0.0.1:$test_port" \
+  -H "origin: $store_origin" \
   --data '{"items":[{"slug":"sample-tee","quantity":1}],"method":"demo","ship_to":{"email":"integration@example.com","name":"Integration Test","line1":"1 Test St","city":"Testville","postal":"12345","country":"US"}}' \
   "http://127.0.0.1:$test_port/api/checkout")"
 if [[ "$us_status" != "422" ]]; then
@@ -532,14 +550,13 @@ node -e '
   }
 ' "$us_body"
 
-npx wrangler d1 execute DB --local --persist-to "$state_dir" \
-  --command "DELETE FROM settings WHERE key = 'shipping_config'" >/dev/null
+tsql --command "DELETE FROM settings WHERE tenant_id = :tenant AND key = 'shipping_config'" >/dev/null
 
 # A shipped in-app order without a destination must be refused, not quietly
 # accepted with zero shipping (the pre-fix behaviour this test used to rely on).
-no_ship_status="$(curl --max-time 30 --silent --output /dev/null --write-out '%{http_code}' \
+no_ship_status="$(store_curl --silent --output /dev/null --write-out '%{http_code}' \
   -H 'content-type: application/json' \
-  -H "origin: http://127.0.0.1:$test_port" \
+  -H "origin: $store_origin" \
   --data '{"items":[{"slug":"sample-tee","quantity":1}],"method":"demo"}' \
   "http://127.0.0.1:$test_port/api/checkout")"
 if [[ "$no_ship_status" != "400" ]]; then
@@ -554,7 +571,7 @@ order_id="$(node -e 'const b=JSON.parse(process.argv[1]); if (!b.order_public_id
 # The otk_ URL is already the bearer credential, so its demo form must remain
 # usable without relaxing origin checks for any cookie-authenticated route.
 originless_decline="$state_dir/originless-decline.html"
-originless_status="$(curl --max-time 30 --silent --output "$originless_decline" --write-out '%{http_code}' \
+originless_status="$(store_curl --silent --output "$originless_decline" --write-out '%{http_code}' \
   -H 'content-type: application/x-www-form-urlencoded' \
   --data 'outcome=decline&email=integration%40example.com' \
   "http://127.0.0.1:$test_port$pay_path")"
@@ -563,35 +580,29 @@ if [[ "$originless_status" != "200" ]] || ! grep -q 'Payment declined' "$originl
   exit 1
 fi
 
-stock_before_demo_settle="$(npx wrangler d1 execute DB --local --persist-to "$state_dir" --json \
-  --command "SELECT stock FROM products WHERE slug = 'sample-tee';" |
-  node -e 'let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s)[0].results[0].stock)))')"
-settle_status="$(curl --max-time 30 --silent --output /dev/null --write-out '%{http_code}' \
+stock_before_demo_settle="$(tsql_value "SELECT stock FROM products WHERE tenant_id = :tenant AND slug = 'sample-tee';")"
+settle_status="$(store_curl --silent --output /dev/null --write-out '%{http_code}' \
   -H 'content-type: application/x-www-form-urlencoded' \
-  -H "origin: http://127.0.0.1:$test_port" \
+  -H "origin: $store_origin" \
   --data 'outcome=approve&email=integration%40example.com' \
   "http://127.0.0.1:$test_port$pay_path")"
 if [[ "$settle_status" != "303" ]]; then
   echo "D1 integration failed: demo settlement returned HTTP $settle_status" >&2
   exit 1
 fi
-stock_after_demo_settle="$(npx wrangler d1 execute DB --local --persist-to "$state_dir" --json \
-  --command "SELECT stock FROM products WHERE slug = 'sample-tee';" |
-  node -e 'let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s)[0].results[0].stock)))')"
+stock_after_demo_settle="$(tsql_value "SELECT stock FROM products WHERE tenant_id = :tenant AND slug = 'sample-tee';")"
 if [[ "$stock_after_demo_settle" -ne "$stock_before_demo_settle" ]]; then
   echo "D1 integration failed: demo settlement decremented reserved stock twice" >&2
   exit 1
 fi
-reservation_status="$(npx wrangler d1 execute DB --local --persist-to "$state_dir" --json \
-  --command "SELECT status FROM checkout_reservations WHERE public_id = '$order_id';" |
-  node -e 'let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s)[0].results[0].status)))')"
+reservation_status="$(tsql_value "SELECT status FROM checkout_reservations WHERE tenant_id = :tenant AND public_id = '$order_id';")"
 if [[ "$reservation_status" != "settled" ]]; then
   echo "D1 integration failed: demo reservation ended as $reservation_status, expected settled" >&2
   exit 1
 fi
 
 status_headers="$state_dir/status-headers.txt"
-paid_status="$(curl --max-time 30 --fail --silent --show-error --dump-header "$status_headers" "http://127.0.0.1:$test_port$status_path")"
+paid_status="$(store_curl --fail --silent --show-error --dump-header "$status_headers" "http://127.0.0.1:$test_port$status_path")"
 download_path="$(node -e '
   const b=JSON.parse(process.argv[1]);
   if (b.status !== "paid") throw new Error(`expected paid, got ${b.status}`);
@@ -604,16 +615,14 @@ if ! tr -d '\r' <"$status_headers" | grep -qi '^cache-control: private, no-store
   exit 1
 fi
 download_headers="$state_dir/download-headers.txt"
-curl --max-time 30 --fail --silent --show-error --dump-header "$download_headers" \
+store_curl --fail --silent --show-error --dump-header "$download_headers" \
   --output "$state_dir/downloaded-guide.txt" "http://127.0.0.1:$test_port$download_path"
 cmp README.md "$state_dir/downloaded-guide.txt"
 if ! tr -d '\r' <"$download_headers" | grep -qi '^content-disposition: attachment; filename="integration-guide.txt"'; then
   echo "D1 integration failed: download did not use its snapshotted filename" >&2
   exit 1
 fi
-download_count="$(npx wrangler d1 execute DB --local --persist-to "$state_dir" --json \
-  --command "SELECT downloads FROM order_items WHERE public_id = '$confirming_item_id';" |
-  node -e 'let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s)[0].results[0].downloads)))')"
+download_count="$(tsql_value "SELECT downloads FROM order_items WHERE tenant_id = :tenant AND public_id = '$confirming_item_id';")"
 if [[ "$download_count" != "1" ]]; then
   echo "D1 integration failed: download counter was $download_count" >&2
   exit 1
@@ -622,18 +631,143 @@ fi
 # The order page is a capability URL: the guest TOKEN (from checkout_url's
 # /pay/<token>) reads it; the bare ord_ public id must NOT.
 guest_token="${pay_path#/pay/}"
-confirmation="$(curl --max-time 30 --fail --silent --show-error "http://127.0.0.1:$test_port/order/$guest_token")"
+confirmation="$(store_curl --fail --silent --show-error "http://127.0.0.1:$test_port/order/$guest_token")"
 if [[ "$confirmation" != *"Sample Tee"* ]]; then
   echo "D1 integration failed: committed order was not readable via its guest token" >&2
   exit 1
 fi
 
-bare_status="$(curl --max-time 30 --silent --output /dev/null --write-out '%{http_code}' \
+bare_status="$(store_curl --silent --output /dev/null --write-out '%{http_code}' \
   "http://127.0.0.1:$test_port/order/$order_id")"
 if [[ "$bare_status" != "404" ]]; then
   echo "D1 integration failed: bare order public id granted access (HTTP $bare_status)" >&2
   exit 1
 fi
+
+
+# ── Storepier addressing ──────────────────────────────────────────────────────────────────────────────────────────
+# One Worker, two kinds of store. `demo` (above) is on its own hostname. `pathy` has NO hostname: it lives at /s/pathy on
+# the platform host, next to /app (store admin), /op (operator console), /api/v1 and /hooks. The retired /admin and
+# /platform prefixes survive only as redirects.
+fail() { echo "D1 integration failed: $*" >&2; exit 1; }
+
+# assert_redirect <store|platform> <METHOD> <path> <status> <location>
+assert_redirect() {
+  local who="$1" method="$2" path="$3" want_status="$4" want_location="$5"
+  local headers="$state_dir/redirect-headers.txt" status location
+  if [[ "$who" == store ]]; then
+    status="$(store_curl --silent --output /dev/null --dump-header "$headers" --write-out '%{http_code}' -X "$method" "http://127.0.0.1:$test_port$path")"
+  else
+    status="$(platform_curl --silent --output /dev/null --dump-header "$headers" --write-out '%{http_code}' -X "$method" "http://127.0.0.1:$test_port$path")"
+  fi
+  location="$(tr -d '\r' <"$headers" | awk 'tolower($0) ~ /^location:/ { sub(/^[^:]+:[[:space:]]*/, ""); print; exit }')"
+  if [[ "$status" != "$want_status" || "$location" != "$want_location" ]]; then
+    fail "$method $path on the $who host answered '$status $location' (expected '$want_status $want_location')"
+  fi
+}
+
+# assert_status <store|platform> <path> <status> [curl args...]
+assert_status() {
+  local who="$1" path="$2" want="$3"; shift 3
+  local status
+  if [[ "$who" == store ]]; then
+    status="$(store_curl --silent --output /dev/null --write-out '%{http_code}' "$@" "http://127.0.0.1:$test_port$path")"
+  else
+    status="$(platform_curl --silent --output /dev/null --write-out '%{http_code}' "$@" "http://127.0.0.1:$test_port$path")"
+  fi
+  [[ "$status" == "$want" ]] || fail "$who host $path returned $status (expected $want)"
+}
+
+# The slug-only store, and a store that was renamed (its old address must keep redirecting).
+tsql_for pathy --command "INSERT INTO tenants (id, slug, name, canonical_origin) VALUES (:tenant, :tenant, 'Pathy Goods', '$platform_origin'); INSERT INTO settings (tenant_id, key, value) VALUES (:tenant, 'store_name', 'Pathy Goods'), (:tenant, 'setup_complete', '1'); INSERT INTO products (tenant_id, name, slug, description, price_cents, stock) VALUES (:tenant, 'Pathy Tee', 'pathy-tee', 'Sold only at /s/pathy.', 1800, 40); UPDATE products SET public_id = 'prod_' || lower(substr(hex(randomblob(10)),1,10)) WHERE tenant_id = :tenant AND public_id IS NULL;" >/dev/null
+tsql_for moved --command "INSERT INTO tenants (id, slug, name, canonical_origin) VALUES (:tenant, 'moved-new', 'Moved Goods', '$platform_origin'); INSERT INTO settings (tenant_id, key, value) VALUES (:tenant, 'store_name', 'Moved Goods'), (:tenant, 'setup_complete', '1'); INSERT INTO tenant_slug_history (old_slug, tenant_id, expires_at) VALUES ('moved-old', :tenant, datetime('now', '+90 days')), ('moved-lapsed', :tenant, datetime('now', '-1 day'));" >/dev/null
+
+# 1. A slug-only store renders under /s/<slug>: pages, canonical, links, sitemap.
+pathy_home="$(platform_curl --fail --silent --show-error "http://127.0.0.1:$test_port/s/pathy/")"
+[[ "$pathy_home" == *'data-store-base="/s/pathy"'* ]] || fail "/s/pathy/ did not render with its store base"
+[[ "$pathy_home" == *'href="/s/pathy/cart"'* ]] || fail "/s/pathy/ links are not under /s/pathy (cart link)"
+[[ "$pathy_home" == *"Pathy Tee"* ]] || fail "/s/pathy/ did not show the store's own product"
+[[ "$pathy_home" != *"Sample Tee"* ]] || fail "/s/pathy/ leaked another store's product"
+if grep -q 'href="/cart"' <<<"$pathy_home" || grep -q 'href="/products' <<<"$pathy_home"; then fail "/s/pathy/ still has a bare, un-prefixed store link"; fi
+[[ "$pathy_home" == *"rel=\"canonical\" href=\"$platform_origin/s/pathy\""* ]] || fail "/s/pathy/ canonical is not the store's path-mode URL"
+assert_status platform /s/pathy/products/pathy-tee 200
+pathy_sitemap="$(platform_curl --fail --silent --show-error "http://127.0.0.1:$test_port/s/pathy/sitemap.xml")"
+[[ "$pathy_sitemap" == *"$platform_origin/s/pathy/products/pathy-tee"* ]] || fail "/s/pathy/sitemap.xml does not list /s/pathy product URLs"
+[[ "$pathy_sitemap" != *"sample-tee"* ]] || fail "/s/pathy/sitemap.xml leaked another store"
+
+# 2. The public API: /api/v1 on the store hostname, /api/v1/stores/<slug> on the platform host.
+v1_demo="$(store_curl --fail --silent --show-error "http://127.0.0.1:$test_port/api/v1/products?limit=1")"
+node -e 'const b=JSON.parse(process.argv[1]); if(!b.products?.length || !b.products[0].url.startsWith("https://canonical.example/products/")) throw new Error("/api/v1/products did not serve the demo store")' "$v1_demo" || fail "/api/v1/products"
+v1_pathy="$(platform_curl --fail --silent --show-error "http://127.0.0.1:$test_port/api/v1/stores/pathy/products?limit=5")"
+node -e '
+  const b=JSON.parse(process.argv[1]); const origin=process.argv[2];
+  if (b.total !== 1 || b.products[0].slug !== "pathy-tee") throw new Error("expected only pathy-tee, got " + JSON.stringify(b.products.map(p=>p.slug)));
+  if (b.products[0].url !== origin + "/s/pathy/products/pathy-tee") throw new Error("product url is " + b.products[0].url);
+  if (!b.products[0].image.startsWith(origin + "/s/pathy/")) throw new Error("image url is " + b.products[0].image);
+' "$v1_pathy" "$platform_origin" || fail "/api/v1/stores/pathy/products"
+assert_status platform /api/v1/products 404          # the platform host needs a store in the path
+assert_status platform /api/v1/stores/nosuchstore/products 404
+assert_status store /api/v1/cart 404                 # only the public catalog is /api/v1
+pathy_pid="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).products[0].id)' "$v1_pathy")"
+
+# 3. Cookies are scoped to the store: /s/pathy in path mode (the stores share one origin), / on a custom hostname.
+pathy_cookie_headers="$state_dir/pathy-cart-headers.txt"
+pathy_cart_status="$(platform_curl --silent --output /dev/null --dump-header "$pathy_cookie_headers" --write-out '%{http_code}' \
+  -H 'content-type: application/x-www-form-urlencoded' -H "origin: $platform_origin" -H 'x-partial: 1' \
+  --data "_action=add&product_id=$pathy_pid" "http://127.0.0.1:$test_port/s/pathy/api/cart")"
+[[ "$pathy_cart_status" == "204" ]] || fail "add-to-cart on /s/pathy returned HTTP $pathy_cart_status"
+cart_cookie_line="$(tr -d '\r' <"$pathy_cookie_headers" | grep -i '^set-cookie: cart=')"
+[[ "$cart_cookie_line" == *"Path=/s/pathy"* ]] || fail "the /s/pathy cart cookie is not scoped to /s/pathy: $cart_cookie_line"
+[[ "$cart_cookie_line" != *"Domain="* ]] || fail "the cart cookie carries a Domain attribute: $cart_cookie_line"
+if tr -d '\r' <"$pathy_cookie_headers" | grep -i '^set-cookie:' | grep -q 'Path=/;'; then fail "a /s/pathy cookie was set on Path=/"; fi
+demo_cookie_headers="$state_dir/demo-cart-headers.txt"
+store_curl --silent --output /dev/null --dump-header "$demo_cookie_headers" \
+  -H 'content-type: application/x-www-form-urlencoded' -H "origin: $store_origin" -H 'x-partial: 1' \
+  --data "_action=add&product_id=$sample_id" "http://127.0.0.1:$test_port/api/cart"
+tr -d '\r' <"$demo_cookie_headers" | grep -i '^set-cookie: cart=' | grep -q 'Path=/;' || fail "the demo (own hostname) cart cookie is not on Path=/"
+
+# 4. Host first, then path: a path never moves a request to another store.
+assert_status store /s/pathy/products/pathy-tee 404          # on demo's hostname, /s/<other> is nothing
+assert_status platform /s/nosuchstore/ 404
+assert_status platform /s/admin/ 404                          # reserved word
+assert_status platform /s/pathy/nosuchpage 404
+assert_redirect platform GET /s/demo/products/sample-tee 301 "https://canonical.example/products/sample-tee"   # has a hostname: moves there
+assert_redirect platform GET "/s/moved-old/products?x=1" 301 "/s/moved-new/products?x=1"                       # renamed: old address redirects
+assert_status platform /s/moved-lapsed/ 404                                                                    # ...until it expires
+assert_status platform /s/moved-new/ 200
+
+# 5. Admin lives at /app, the operator console at /op; the old prefixes are redirects only.
+assert_redirect store GET /admin 301 /app
+assert_redirect store GET "/admin/orders/5?tab=items" 301 "/app/orders/5?tab=items"
+assert_redirect store GET /api/admin/products 301 /app/api/products
+assert_redirect store POST /admin/login 308 /app/login
+assert_redirect platform GET /admin/orders 301 /app/orders
+assert_redirect platform GET "/platform/login?next=1" 301 "/op/login?next=1"
+assert_redirect store GET /platform 301 /op
+assert_redirect platform GET /s/pathy/admin/orders 301 "/app/orders?store=pathy"
+assert_status platform /op/login 200
+assert_status store /op/login 404                             # the operator console exists on the platform host only
+assert_status store /app/login 200
+# /app on the shared host needs to know the store: a sign-in page names it, anything else asks which store.
+assert_redirect platform GET "/app/orders?store=pathy" 302 "/app/login?store=pathy"
+pathy_login="$(platform_curl --fail --silent --show-error "http://127.0.0.1:$test_port/app/login?store=pathy")"
+[[ "$pathy_login" == *'action="/app/login?store=pathy"'* ]] || fail "/app/login?store=pathy does not post back to its own store"
+[[ "$(platform_curl --fail --silent --show-error "http://127.0.0.1:$test_port/app")" == *"Sign in to your store"* ]] || fail "/app with no store did not ask which store"
+
+# 6. Webhooks: /hooks/<provider> on a store hostname, /hooks/<slug>/<provider> on the platform host. The route reaches the
+# store's own handler (an unconfigured provider answers its own 404), and a made-up store never gets that far.
+hooks_demo="$(store_curl --silent -X POST -H 'content-type: application/json' --data '{}' "http://127.0.0.1:$test_port/hooks/stripe")"
+[[ "$hooks_demo" == *"Unknown or unconfigured payment method"* ]] || fail "/hooks/stripe on the store hostname did not reach the store's webhook handler: $hooks_demo"
+hooks_pathy="$(platform_curl --silent -X POST -H 'content-type: application/json' --data '{}' "http://127.0.0.1:$test_port/hooks/pathy/stripe")"
+[[ "$hooks_pathy" == *"Unknown or unconfigured payment method"* ]] || fail "/hooks/pathy/stripe did not reach the store's webhook handler: $hooks_pathy"
+hooks_none="$(platform_curl --silent -X POST -H 'content-type: application/json' --data '{}' "http://127.0.0.1:$test_port/hooks/nosuchstore/stripe")"
+[[ "$hooks_none" != *"Unknown or unconfigured"* ]] || fail "/hooks/nosuchstore/stripe reached a webhook handler"
+assert_status platform /hooks/nosuchstore/stripe 404 -X POST -H 'content-type: application/json' --data '{}'
+
+# 7. The platform host has no storefront of its own: the root goes to the operator console.
+assert_redirect platform GET / 302 /op
+
+echo "D1 integration: addressing ok (slug-only /s/pathy, /app, /op, /api/v1, /hooks, redirects from /admin and /platform)"
 
 # The cron handler only exists because wrangler `main` points at src/worker.ts
 # and the Astro adapter bundles it. If an adapter upgrade stops honouring that,
@@ -647,4 +781,4 @@ if [[ "$scheduled_status" != "200" ]]; then
   exit 1
 fi
 
-echo "D1 integration passed: migrations + seed + bound reads + paid-order write/read + cron handler"
+echo "D1 integration passed: pooled migrations + seed + bound reads + paid-order write/read + addressing (path and host mode) + cron handler"

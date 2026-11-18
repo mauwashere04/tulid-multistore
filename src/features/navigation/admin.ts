@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb.ts';
 import type { MenuItem, MenuLocation, MenuTargetType } from './db.ts';
 
 /**
@@ -44,7 +44,7 @@ export interface TargetChoices {
  * add"), so they deliberately disagree.
  */
 export async function targetChoices(
-  db: D1Database,
+  db: TenantDb,
   targetType: MenuTargetType,
   query: string,
 ): Promise<TargetChoices> {
@@ -63,11 +63,11 @@ export async function targetChoices(
   const pattern = `%${q.slice(0, 60)}%`;
 
   const listSql = `SELECT id, public_id, ${source.name} AS name FROM ${source.table}
-                    WHERE ${source.where} ${filter}
+                    WHERE tenant_id = :tenant AND ${source.where} ${filter}
                     ORDER BY ${source.name} COLLATE NOCASE, id
                     LIMIT ${PICKER_LIMIT}`;
   const countSql = `SELECT COUNT(*) AS c FROM ${source.table}
-                     WHERE ${source.where} ${filter}`;
+                     WHERE tenant_id = :tenant AND ${source.where} ${filter}`;
 
   const [list, count] = await db.batch<Record<string, unknown>>([
     q ? db.prepare(listSql).bind(pattern) : db.prepare(listSql),
@@ -117,7 +117,7 @@ export function unavailableReason(item: MenuItem): string | null {
  * bound parameters per query.
  */
 export async function menuReferencesFor(
-  db: D1Database,
+  db: TenantDb,
   targetType: MenuTargetType,
   ids: number[],
 ): Promise<Map<number, MenuLocation[]>> {
@@ -131,7 +131,7 @@ export async function menuReferencesFor(
     const { results } = await db
       .prepare(
         `SELECT DISTINCT target_id, location FROM menu_items
-          WHERE target_type = ? AND target_id IN (${placeholders})`,
+          WHERE tenant_id = :tenant AND target_type = ? AND target_id IN (${placeholders})`,
       )
       .bind(targetType, ...chunk)
       .all<{ target_id: number; location: MenuLocation }>();

@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb.ts';
 import { generateAccessToken, isAccessToken } from '../ids/token.ts';
 import { generatePublicId, isPublicIdConflict } from '../ids/publicId.ts';
 import { guestLinkReissueKind } from '../email/outboxStore.ts';
@@ -30,14 +30,14 @@ export interface GuestAccess {
  * the token could never resolve an order-id collision.
  */
 export async function claimOrderIdentity(
-  db: D1Database,
+  db: TenantDb,
 ): Promise<{ publicId: string; accessToken: string }> {
   for (let i = 0; i < 3; i++) {
     const publicId = generatePublicId('order');
     const accessToken = generateAccessToken();
     try {
       await db
-        .prepare('INSERT INTO order_guest_access (order_public_id, access_token) VALUES (?, ?)')
+        .prepare('INSERT INTO order_guest_access (tenant_id, order_public_id, access_token) VALUES (:tenant, ?, ?)')
         .bind(publicId, accessToken)
         .run();
       return { publicId, accessToken };
@@ -50,22 +50,22 @@ export async function claimOrderIdentity(
 
 /** Resolve a presented token to its mapping. Strict shape check first. */
 export async function resolveAccessToken(
-  db: D1Database,
+  db: TenantDb,
   token: unknown,
 ): Promise<GuestAccess | null> {
   if (!isAccessToken(token)) return null;
   return db
-    .prepare('SELECT * FROM order_guest_access WHERE access_token = ?')
+    .prepare('SELECT * FROM order_guest_access WHERE tenant_id = :tenant AND access_token = ?')
     .bind(token)
     .first<GuestAccess>();
 }
 
 export async function getGuestAccess(
-  db: D1Database,
+  db: TenantDb,
   orderPublicId: string,
 ): Promise<GuestAccess | null> {
   return db
-    .prepare('SELECT * FROM order_guest_access WHERE order_public_id = ?')
+    .prepare('SELECT * FROM order_guest_access WHERE tenant_id = :tenant AND order_public_id = ?')
     .bind(orderPublicId)
     .first<GuestAccess>();
 }
@@ -82,7 +82,7 @@ export async function getGuestAccess(
  * is unsettled or unknown.
  */
 export async function reissueGuestAccess(
-  db: D1Database,
+  db: TenantDb,
   orderPublicId: string,
 ): Promise<{ generation: number } | null> {
   for (let i = 0; i < 3; i++) {
@@ -90,8 +90,8 @@ export async function reissueGuestAccess(
       .prepare(
         `SELECT g.generation, o.id AS order_id
            FROM order_guest_access g
-           JOIN orders o ON o.public_id = g.order_public_id
-          WHERE g.order_public_id = ?`,
+           JOIN orders o ON o.public_id = g.order_public_id AND o.tenant_id = :tenant
+          WHERE g.tenant_id = :tenant AND g.order_public_id = ?`,
       )
       .bind(orderPublicId)
       .first<{ generation: number; order_id: number }>();
@@ -106,15 +106,15 @@ export async function reissueGuestAccess(
           .prepare(
             `UPDATE order_guest_access
                 SET access_token = ?1, generation = ?2, rotated_at = datetime('now')
-              WHERE order_public_id = ?3 AND generation = ?4`,
+              WHERE tenant_id = :tenant AND order_public_id = ?3 AND generation = ?4`,
           )
           .bind(token, next, orderPublicId, current.generation),
         db
           .prepare(
-            `INSERT OR IGNORE INTO order_notifications (order_id, kind)
-             SELECT ?1, ?2
+            `INSERT OR IGNORE INTO order_notifications (tenant_id, order_id, kind)
+             SELECT :tenant, ?1, ?2
               WHERE EXISTS (SELECT 1 FROM order_guest_access
-                             WHERE order_public_id = ?3 AND generation = ?4)`,
+                             WHERE tenant_id = :tenant AND order_public_id = ?3 AND generation = ?4)`,
           )
           .bind(current.order_id, guestLinkReissueKind(next), orderPublicId, next),
       ]);
@@ -135,7 +135,7 @@ export async function reissueGuestAccess(
  * use the authenticated /admin/orders/<public_id> route instead, never this.
  */
 export async function guestOrderUrl(
-  db: D1Database,
+  db: TenantDb,
   orderPublicId: string | null,
   baseUrl: string,
 ): Promise<string | null> {
@@ -159,17 +159,19 @@ export async function guestOrderUrl(
  * LIMIT keeps it piggyback-sized; it rides along on settlements like the
  * notification sweep.
  */
-export async function sweepAbandonedGuestAccess(db: D1Database, limit = 5): Promise<number> {
+export async function sweepAbandonedGuestAccess(db: TenantDb, limit = 5): Promise<number> {
   const hidden = await db
     .prepare(
       `UPDATE order_guest_access
           SET hidden_at = COALESCE(hidden_at, datetime('now'))
-        WHERE order_public_id IN (
+        WHERE tenant_id = :tenant AND order_public_id IN (
           SELECT g.order_public_id FROM order_guest_access g
-          JOIN checkout_reservations r ON r.public_id = g.order_public_id
-         WHERE r.status IN ('expired', 'failed')
+          JOIN checkout_reservations r ON r.public_id = g.order_public_id AND r.tenant_id = :tenant
+         WHERE g.tenant_id = :tenant
+           AND r.status IN ('expired', 'failed')
            AND r.terminal_at < datetime('now', '-3 days')
-           AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.public_id = g.order_public_id)
+           AND NOT EXISTS (SELECT 1 FROM orders o
+                            WHERE o.tenant_id = :tenant AND o.public_id = g.order_public_id)
          LIMIT ?1)`,
     )
     .bind(limit)
@@ -177,14 +179,16 @@ export async function sweepAbandonedGuestAccess(db: D1Database, limit = 5): Prom
   const deleted = await db
     .prepare(
       `DELETE FROM order_guest_access
-        WHERE order_public_id IN (
+        WHERE tenant_id = :tenant AND order_public_id IN (
           SELECT g.order_public_id FROM order_guest_access g
-           WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.public_id = g.order_public_id)
+           WHERE g.tenant_id = :tenant
+             AND NOT EXISTS (SELECT 1 FROM orders o
+                              WHERE o.tenant_id = :tenant AND o.public_id = g.order_public_id)
              AND g.created_at < datetime('now', '-7 days')
              AND NOT EXISTS (SELECT 1 FROM checkout_reservations r
-                              WHERE r.public_id = g.order_public_id)
+                              WHERE r.tenant_id = :tenant AND r.public_id = g.order_public_id)
              AND NOT EXISTS (SELECT 1 FROM pending_payments p
-                              WHERE p.public_id = g.order_public_id)
+                              WHERE p.tenant_id = :tenant AND p.public_id = g.order_public_id)
            LIMIT ?1)`,
     )
     .bind(limit)
@@ -198,14 +202,14 @@ export async function sweepAbandonedGuestAccess(db: D1Database, limit = 5): Prom
  * the delete, so a paid webhook that raced local expiry keeps its row.
  */
 export async function deleteGuestAccessIfUnsettled(
-  db: D1Database,
+  db: TenantDb,
   orderPublicId: string,
 ): Promise<boolean> {
   const result = await db
     .prepare(
       `DELETE FROM order_guest_access
-        WHERE order_public_id = ?1
-          AND NOT EXISTS (SELECT 1 FROM orders WHERE public_id = ?1)`,
+        WHERE tenant_id = :tenant AND order_public_id = ?1
+          AND NOT EXISTS (SELECT 1 FROM orders WHERE tenant_id = :tenant AND public_id = ?1)`,
     )
     .bind(orderPublicId)
     .run();

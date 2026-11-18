@@ -1,4 +1,5 @@
-import { tenantDb } from '../tenant/context';
+import { currentTenant, tenantDb } from '../tenant/context';
+import { storeCookiePath, storeUrl } from '../tenant/storeUrl';
 import type { AstroCookies } from 'astro';
 import { getConfig } from '../../config';
 import { getSetting } from '../settings/db';
@@ -47,14 +48,15 @@ export function isValidEmail(email: string): boolean {
  * Email a magic sign-in link. From the caller's view this always "succeeds" — we
  * never reveal whether anything is attached to the address (there's no account
  * record to enumerate). In dev the link is also logged so you can test without
- * email delivery.
+ * email delivery. `_origin` is no longer used: the link is built from the store's own address (storeUrl), which a
+ * request origin cannot express for a store that lives under /s/<slug>.
  */
-export async function requestLogin(email: string, origin: string): Promise<void> {
+export async function requestLogin(email: string, _origin?: string): Promise<void> {
   const secret = await signingSecret();
   if (!secret) return;
   const addr = normalize(email);
   const token = await signToken(addr, secret, MAGIC_TTL, now());
-  const link = `${origin}/account/verify?token=${encodeURIComponent(token)}`;
+  const link = storeUrl(currentTenant(), `/account/verify?token=${encodeURIComponent(token)}`, { absolute: true });
 
   if (import.meta.env.DEV) console.log(`[magic-link] ${addr} → ${link}`);
 
@@ -89,13 +91,14 @@ export async function setCustomerSession(
     httpOnly: true,
     secure,
     sameSite: 'lax',
-    path: '/',
+    // '/s/<slug>' on the shared platform host, so one store's customer session is not sent to another's pages.
+    path: storeCookiePath(currentTenant()),
     maxAge: SESSION_TTL,
   });
 }
 
 export function clearCustomerSession(cookies: AstroCookies): void {
-  cookies.delete(COOKIE, { path: '/' });
+  cookies.delete(COOKIE, { path: storeCookiePath(currentTenant()) });
 }
 
 /** The logged-in customer's email (verified session cookie), or null. */

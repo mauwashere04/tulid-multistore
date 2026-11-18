@@ -1,4 +1,6 @@
 ---
+import { currentTenant } from '../features/tenant/context';
+import { storeBaseUrl } from '../features/tenant/storeUrl';
 import { tenantDb } from '../features/tenant/context';
 export const prerender = false;
 import Layout from '../layouts/Layout.astro';
@@ -296,8 +298,8 @@ if (submitted) {
                     currency,
                     quantity: l.qty,
                   })),
-                  successUrl: `${Astro.url.origin}/order/${accessToken}`,
-                  cancelUrl: `${Astro.url.origin}/cart`,
+                  successUrl: `${storeBaseUrl(currentTenant())}/order/${accessToken}`,
+                  cancelUrl: `${storeBaseUrl(currentTenant())}/cart`,
                   orderItemsJson: itemsJson,
                   // Provider metadata NEVER carries the access token.
                   metadata: { public_id: publicId, reservation_id: publicId },
@@ -314,7 +316,7 @@ if (submitted) {
                 return Astro.redirect(result.url, 303);
               }
               const minted = await mintLightningOrder(tenantDb(), await getLightningBackend(), {
-                origin: Astro.url.origin,
+                origin: storeBaseUrl(currentTenant()),
                 publicId,
                 accessToken,
                 currency,

@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import { listProducts, countProducts } from '../products/db';
 import { listCategories, childrenOf } from '../categories/db';
 import { orderByClause, parseStoreSortQuery, STORE_SORTS } from '../products/sort';
@@ -118,7 +118,7 @@ export interface CatalogPageOptions {
 }
 
 export async function loadCatalogPage(
-  db: D1Database,
+  db: TenantDb,
   options: CatalogPageOptions,
 ): Promise<CatalogPageModel> {
   const { sort, dir } = parseStoreSortQuery(

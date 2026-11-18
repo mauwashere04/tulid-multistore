@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { Miniflare } from 'miniflare';
+import { openPoolDb } from '../helpers/pool-db.ts';
+import { TenantDb } from '../../src/features/tenant/tenantDb.ts';
 import {
   recordExternalRefund,
   syncProviderRefund,
@@ -18,12 +19,9 @@ import { persistRefundEvent, applyRefundEvent } from '../../src/features/refunds
 // a mocked database cannot show: that the guarded batches actually serialize,
 // that a replay applies nothing, and that the generated aggregate can't drift.
 
-const mf = new Miniflare({
-  modules: true,
-  script: 'export default { fetch() { return new Response("ok") } }',
-  compatibilityDate: '2026-07-20',
-  d1Databases: ['DB'],
-});
+// The real pooled schema (migrations-pool/), including the generated refunded_cents aggregate under test, with one store's
+// handle on top of it. Every statement below names its store with :tenant, as the Worker's tenantDb() requires.
+const { d1, dispose } = await openPoolDb();
 
 let failures = 0;
 const check = async (name, fn) => {
@@ -37,66 +35,7 @@ const check = async (name, fn) => {
 };
 
 try {
-  const db = await mf.getD1Database('DB');
-
-  // Post-0025 shape, including the generated aggregate under test.
-  for (const sql of [
-    `CREATE TABLE orders (
-       id INTEGER PRIMARY KEY AUTOINCREMENT,
-       public_id TEXT UNIQUE,
-       provider_session_id TEXT UNIQUE,
-       amount_total_cents INTEGER NOT NULL,
-       currency TEXT NOT NULL DEFAULT 'usd',
-       status TEXT NOT NULL DEFAULT 'pending',
-       payment_method TEXT,
-       provider_payment_id TEXT,
-       provider_refunded_cents INTEGER NOT NULL DEFAULT 0,
-       external_refunded_cents INTEGER NOT NULL DEFAULT 0,
-       refund_review_reason TEXT,
-       refund_reviewed_at TEXT,
-       refund_reviewed_by TEXT,
-       created_at TEXT NOT NULL DEFAULT (datetime('now')),
-       refunded_cents INTEGER GENERATED ALWAYS AS (
-         MIN(amount_total_cents, provider_refunded_cents + external_refunded_cents)
-       ) VIRTUAL
-     )`,
-    `CREATE TABLE refunds (
-       id INTEGER PRIMARY KEY AUTOINCREMENT,
-       public_id TEXT NOT NULL UNIQUE,
-       order_id INTEGER NOT NULL REFERENCES orders(id),
-       kind TEXT NOT NULL,
-       status TEXT NOT NULL DEFAULT 'pending',
-       amount_cents INTEGER NOT NULL,
-       provider TEXT,
-       provider_refund_id TEXT,
-       provider_event_id TEXT,
-       reason TEXT,
-       note TEXT,
-       created_by TEXT,
-       idempotency_key TEXT NOT NULL UNIQUE,
-       reverses_refund_id INTEGER UNIQUE REFERENCES refunds(id),
-       created_at TEXT NOT NULL DEFAULT (datetime('now')),
-       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-     )`,
-    `CREATE TABLE refund_sync_events (
-       provider_event_id TEXT PRIMARY KEY,
-       provider TEXT NOT NULL,
-       provider_payment_id TEXT,
-       provider_charge_id TEXT,
-       cumulative_refunded_cents INTEGER NOT NULL,
-       currency TEXT,
-       status TEXT NOT NULL DEFAULT 'pending',
-       attempts INTEGER NOT NULL DEFAULT 0,
-       last_error TEXT,
-       created_at TEXT NOT NULL DEFAULT (datetime('now')),
-       processed_at TEXT
-     )`,
-    `CREATE UNIQUE INDEX refunds_provider_refund ON refunds (provider, provider_refund_id) WHERE provider_refund_id IS NOT NULL`,
-    `CREATE UNIQUE INDEX refunds_provider_event ON refunds (provider, provider_event_id) WHERE provider_event_id IS NOT NULL`,
-  ]) {
-    // D1's exec() splits on newlines, so the schema has to arrive as one line.
-    await db.exec(sql.replace(/\s+/g, ' ').trim());
-  }
+  const db = new TenantDb(d1, 'demo');
 
   let seq = 0;
   /** Orders mutated directly by a fixture, bypassing the ledger on purpose. */
@@ -106,18 +45,18 @@ try {
     seq++;
     await db
       .prepare(
-        `INSERT INTO orders (public_id, amount_total_cents, status, payment_method,
+        `INSERT INTO orders (tenant_id, public_id, amount_total_cents, status, payment_method,
                              provider_refunded_cents, external_refunded_cents)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+         VALUES (:tenant, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(`ord-${seq}`, total, status, method, provider, external)
       .run();
-    return (await db.prepare('SELECT id FROM orders WHERE public_id = ?').bind(`ord-${seq}`).first()).id;
+    return (await db.prepare('SELECT id FROM orders WHERE tenant_id = :tenant AND public_id = ?').bind(`ord-${seq}`).first()).id;
   };
   const totals = (id) =>
     db
       .prepare(
-        'SELECT refunded_cents r, provider_refunded_cents p, external_refunded_cents e, status FROM orders WHERE id = ?',
+        'SELECT refunded_cents r, provider_refunded_cents p, external_refunded_cents e, status FROM orders WHERE tenant_id = :tenant AND id = ?',
       )
       .bind(id)
       .first();
@@ -326,7 +265,7 @@ try {
     // below excludes it.
     forcedOrders.add(id);
     await db
-      .prepare('UPDATE orders SET provider_refunded_cents = 9000, external_refunded_cents = 9000 WHERE id = ?')
+      .prepare('UPDATE orders SET provider_refunded_cents = 9000, external_refunded_cents = 9000 WHERE tenant_id = :tenant AND id = ?')
       .bind(id)
       .run();
     const t = await totals(id);
@@ -400,14 +339,14 @@ try {
     await openRefundReview(db, id, 'currency_mismatch');
     await acknowledgeRefundReview(db, id, 'admin');
     let o = await db
-      .prepare('SELECT refund_review_reason rr, refund_reviewed_at ra FROM orders WHERE id = ?')
+      .prepare('SELECT refund_review_reason rr, refund_reviewed_at ra FROM orders WHERE tenant_id = :tenant AND id = ?')
       .bind(id)
       .first();
     assert.ok(o.ra, 'acknowledged');
 
     await openRefundReview(db, id, 'exceeds_total');
     o = await db
-      .prepare('SELECT refund_review_reason rr, refund_reviewed_at ra FROM orders WHERE id = ?')
+      .prepare('SELECT refund_review_reason rr, refund_reviewed_at ra FROM orders WHERE tenant_id = :tenant AND id = ?')
       .bind(id)
       .first();
     assert.equal(o.rr, 'exceeds_total');
@@ -417,10 +356,10 @@ try {
   console.log('provider webhook events');
 
   const eventStatus = (eid) =>
-    db.prepare('SELECT status FROM refund_sync_events WHERE provider_event_id = ?').bind(eid).first();
+    db.prepare('SELECT status FROM refund_sync_events WHERE tenant_id = :tenant AND provider_event_id = ?').bind(eid).first();
   const withPi = async (pi) => {
     const id = await newOrder({ method: 'stripe' });
-    await db.prepare('UPDATE orders SET provider_payment_id = ? WHERE id = ?').bind(pi, id).run();
+    await db.prepare('UPDATE orders SET provider_payment_id = ? WHERE tenant_id = :tenant AND id = ?').bind(pi, id).run();
     return id;
   };
   const evt = (o) => ({ providerChargeId: 'ch_x', currency: 'usd', ...o });
@@ -447,7 +386,7 @@ try {
     assert.equal(out.status, 'no_change');
     assert.equal((await totals(id)).p, 2500);
     const n = await db
-      .prepare("SELECT COUNT(*) n FROM refunds WHERE order_id = ? AND kind = 'provider_sync'")
+      .prepare("SELECT COUNT(*) n FROM refunds WHERE tenant_id = :tenant AND order_id = ? AND kind = 'provider_sync'")
       .bind(id)
       .first();
     assert.equal(n.n, 1, 'a retry must not add a second ledger row');
@@ -502,7 +441,7 @@ try {
     // Settled before payment ids were stored: session id only.
     const id = await newOrder({ method: 'stripe' });
     await db
-      .prepare('UPDATE orders SET provider_session_id = ? WHERE id = ?')
+      .prepare('UPDATE orders SET provider_session_id = ? WHERE tenant_id = :tenant AND id = ?')
       .bind('cs_legacy', id)
       .run();
     const input = evt({
@@ -517,7 +456,7 @@ try {
     assert.equal(out.status, 'processed', 'lookup should have correlated it');
     assert.equal((await totals(id)).p, 3000);
     const o = await db
-      .prepare('SELECT provider_payment_id p FROM orders WHERE id = ?')
+      .prepare('SELECT provider_payment_id p FROM orders WHERE tenant_id = :tenant AND id = ?')
       .bind(id)
       .first();
     assert.equal(o.p, 'pi_legacy', 'payment id must be backfilled');
@@ -542,7 +481,7 @@ try {
   await check('correlation never steals a session already claimed', async () => {
     const owner = await newOrder({ method: 'stripe' });
     await db
-      .prepare("UPDATE orders SET provider_session_id = 'cs_taken', provider_payment_id = 'pi_owner' WHERE id = ?")
+      .prepare("UPDATE orders SET provider_session_id = 'cs_taken', provider_payment_id = 'pi_owner' WHERE tenant_id = :tenant AND id = ?")
       .bind(owner)
       .run();
     const input = evt({
@@ -555,7 +494,7 @@ try {
       findSessionIdForPayment: async () => 'cs_taken',
     });
     assert.equal(out.status, 'unmatched');
-    const o = await db.prepare('SELECT provider_payment_id p FROM orders WHERE id = ?').bind(owner).first();
+    const o = await db.prepare('SELECT provider_payment_id p FROM orders WHERE tenant_id = :tenant AND id = ?').bind(owner).first();
     assert.equal(o.p, 'pi_owner', 'existing payment id must not be overwritten');
   });
 
@@ -573,7 +512,7 @@ try {
     assert.equal(out.reason, 'currency_mismatch');
     assert.equal((await totals(id)).p, 0, 'totals must be untouched');
     const o = await db
-      .prepare('SELECT refund_review_reason rr, refund_reviewed_at ra FROM orders WHERE id = ?')
+      .prepare('SELECT refund_review_reason rr, refund_reviewed_at ra FROM orders WHERE tenant_id = :tenant AND id = ?')
       .bind(id)
       .first();
     assert.equal(o.rr, 'currency_mismatch');
@@ -599,7 +538,7 @@ try {
 
   const reviewOf = (id) =>
     db
-      .prepare('SELECT refund_review_reason rr, refund_reviewed_at ra FROM orders WHERE id = ?')
+      .prepare('SELECT refund_review_reason rr, refund_reviewed_at ra FROM orders WHERE tenant_id = :tenant AND id = ?')
       .bind(id)
       .first();
 
@@ -671,7 +610,7 @@ try {
 
   await check('dismissal preserves the original conflict reason', async () => {
     const e = await db
-      .prepare('SELECT last_error le FROM refund_sync_events WHERE provider_event_id = ?')
+      .prepare('SELECT last_error le FROM refund_sync_events WHERE tenant_id = :tenant AND provider_event_id = ?')
       .bind('ev_dismiss')
       .first();
     assert.ok(
@@ -727,7 +666,7 @@ try {
     const row = await db
       .prepare(
         `SELECT COUNT(*) n FROM orders
-          WHERE refunded_cents <> MIN(amount_total_cents,
+          WHERE tenant_id = :tenant AND refunded_cents <> MIN(amount_total_cents,
                                       provider_refunded_cents + external_refunded_cents)`,
       )
       .first();
@@ -736,7 +675,7 @@ try {
 
   await check('net revenue never went negative', async () => {
     const row = await db
-      .prepare('SELECT COUNT(*) n FROM orders WHERE amount_total_cents - refunded_cents < 0')
+      .prepare('SELECT COUNT(*) n FROM orders WHERE tenant_id = :tenant AND amount_total_cents - refunded_cents < 0')
       .first();
     assert.equal(row.n, 0);
   });
@@ -747,9 +686,9 @@ try {
         `SELECT o.id,
                 o.external_refunded_cents e,
                 COALESCE((SELECT SUM(r.amount_cents) FROM refunds r
-                           WHERE r.order_id = o.id AND r.status = 'succeeded'
+                           WHERE r.tenant_id = :tenant AND r.order_id = o.id AND r.status = 'succeeded'
                              AND r.kind IN ('manual_external','demo','manual_reversal')), 0) s
-           FROM orders o`,
+           FROM orders o WHERE o.tenant_id = :tenant`,
       )
       .all();
     for (const r of rows.results) {
@@ -759,7 +698,7 @@ try {
     assert.ok(rows.results.length > forcedOrders.size, 'invariant covered no real orders');
   });
 } finally {
-  await mf.dispose();
+  await dispose();
 }
 
 if (failures > 0) {

@@ -18,8 +18,9 @@ the MCP typecheck/deployment dry run. If it's green, the change holds together.
 Run it after every meaningful edit, not just at the end.
 
 Other commands: `npm run dev` (astro dev), `npm run preview` (wrangler dev =
-production mode, for testing middleware/auth), `npm run db:migrate` (local D1),
-`npm test`.
+production mode), `npm run db:migrate` / `npm run db:seed` (the local pooled D1 and
+the sample stores), `npm run add-store` (a new local store), `npm test`. The README
+has a "Scripts" section listing every script.
 
 ### Inspecting local data: use Local Explorer, not the CLI
 
@@ -32,12 +33,13 @@ Prefer it over `npx wrangler d1 execute --local` for reads and fixture setup:
 that spawns a process each time (~1.2s) where this is an HTTP call (~0.02s) —
 roughly 70x, which is the difference between checking state freely and avoiding
 it. `GET /cdn-cgi/explorer/api` returns the OpenAPI spec, so the endpoints are
-discoverable rather than memorized. The D1 database id is the binding name:
+discoverable rather than memorized. The D1 database id is the binding name, and every
+store lives in the one pooled database (`DB_POOL`), so scope reads by `tenant_id`:
 
 ```sh
-curl -s localhost:4321/cdn-cgi/explorer/api/d1/database/DB/raw \
+curl -s localhost:4321/cdn-cgi/explorer/api/d1/database/DB_POOL/raw \
   -H 'content-type: application/json' \
-  -d '{"sql":"SELECT status, COUNT(*) FROM orders GROUP BY status"}'
+  -d '{"sql":"SELECT tenant_id, status, COUNT(*) FROM orders GROUP BY tenant_id, status"}'
 ```
 
 Local only, and unauthenticated on the dev origin — it is never exposed on a
@@ -124,7 +126,10 @@ To swap/add a provider, write one adapter file + wire the factory:
 
 **Bindings.** Access Cloudflare bindings via `import { env } from 'cloudflare:workers'`
 (typed by `Cloudflare.Env` in `env.d.ts`). Never `Astro.locals.runtime.env`
-(removed in Astro v6). D1 = `env.DB`, R2 = `env.BUCKET`.
+(removed in Astro v6). D1 is never read from `env` in application code: use `tenantDb()` (one
+store's rows) or `platformDb()` (the registry), from `features/tenant/context.ts`
+(`tools/check-no-legacy-db.mjs` bans `env.DB` and `env.DB_POOL` in `src/`). R2 = `env.BUCKET`,
+reached through `getStorage()`, which prefixes every key with the store (`t/<slug>/`).
 
 ## Invariants — do not break these
 
@@ -142,7 +147,7 @@ To swap/add a provider, write one adapter file + wire the factory:
 4. **Provider-agnostic core.** `checkout.ts` / `webhook.ts` / shipping never
    import a vendor SDK directly — only the ports. Vendor code stays in adapters.
 5. **Admin is fail-closed.** In production, if nothing is configured the admin is
-   blocked. Don't add an open admin path. Don't make `/admin` a "secret" path
+   blocked. Don't add an open admin path. Don't make `/app` (the store admin) a "secret" path
    (security-through-obscurity) — the auth gate is the protection.
 6. **Migrations are additive.** Numbered files in `migrations/`, `CREATE TABLE IF
    NOT EXISTS` / `ALTER TABLE ADD COLUMN`. Never edit an applied migration; never
@@ -154,7 +159,7 @@ To swap/add a provider, write one adapter file + wire the factory:
    can't load it). Keep DB/env logic out of unit-tested modules — pass `db` and
    secrets as params (see `lightning/rate.ts`, `auth/session.ts`).
 9. **Public routes are plural for browsable collections** — `/products/<slug>`,
-   `/categories/<slug>` — matching the admin (`/admin/products`), the JSON API
+   `/categories/<slug>` — matching the admin (`/app/products`), the JSON API
    (`/api/products/<slug>`), and the feature directories. Token-addressed single
    resources stay singular: `/order/<token>`, `/pay/<publicId>`. Retiring a
    public URL means leaving a 301 stub behind permanently; these paths appear in
@@ -162,7 +167,7 @@ To swap/add a provider, write one adapter file + wire the factory:
 
 10. **Media is the only owner of stored files.** Products, pages, and the logo
     record USAGE by `image_key`; removing an image from any of them deletes the
-    association only. Only `/api/admin/media/:id` deletes an R2 object, and it
+    association only. Only `/app/api/media/:id` deletes an R2 object, and it
     refuses while anything still references the row. Deletion and every
     association write are guarded in a single SQL statement so the two cannot
     race; never re-introduce a check-then-write.
@@ -171,12 +176,19 @@ To swap/add a provider, write one adapter file + wire the factory:
     compromised admin session. The storefront and the admin preview call the
     SAME server-side `renderMarkdown()`; do not add a client-side parser.
 
+12. **Store links go through `storeUrl()`.** A store is reached at its own hostname or at `/s/<slug>` on the shared
+    platform host, so a hand-written `/products/x` or `${request.origin}/order/..` is wrong in path mode. Build links
+    with `storeUrl()` / `adminUrl()` / `hooksUrl()` (`src/features/tenant/storeUrl.ts`); the public layout (`/s`,
+    `/app`, `/op`, `/api/v1`, `/hooks`) is defined only in `src/config/addressing.ts`. The page tree under `src/pages`
+    keeps its own paths (`/admin/...`, `/platform/...`); the first middleware maps them. HTML `href`/`action`/`src` are
+    rewritten as a safety net, but JSON, emails and inline script are not. Cookies are path-scoped the same way.
+
 ## Recipes — how to add X
 
 - **A product field:** new migration (`ALTER TABLE products ADD COLUMN …`) →
   update `Product`/`AdminProduct` + queries in `features/products/db.ts` → add to
   `ProductForm.astro` + `parseProductForm` in `features/products/form.ts`.
-- **A content page:** nothing to add — merchants create them at `/admin/pages`.
+- **A content page:** nothing to add — merchants create them at `/app/pages`.
   Published pages appear at `/pages/<slug>`, in the footer, sitemap, and
   `llms.txt` automatically.
 - **A page layout preset:** add ONE entry to `PAGE_LAYOUTS` in
@@ -190,7 +202,7 @@ To swap/add a provider, write one adapter file + wire the factory:
   `defaultConfig()` in `config.ts`; read via `getConfig()`; document the override
   in `store.config.example.ts` (per-env overrides can read an env var, see
   `TIME_ZONE`). Runtime (dashboard) → add a `SettingKey` + `StoreSettings` field in
-  `features/settings/db.ts` and a form in `/admin/settings`.
+  `features/settings/db.ts` and a form in `/app/settings`.
 - **A payment provider:** implement `PaymentProvider` in a new
   `features/payments/<name>.ts`; add a case to `getPaymentProvider()` in
   `payments/index.ts`; add its key as a `SecretName` in `features/secrets/store.ts`
@@ -200,10 +212,13 @@ To swap/add a provider, write one adapter file + wire the factory:
   `features/payments/lightning/<name>.ts`; add a case to `getLightningBackend()`.
 - **A shipping zone/rate:** edit `shipping.zones` in `config.ts` default (or
   `store.config.ts`). Pure logic lives in `shipping/calculator.ts` — unit-test it.
-- **A migration:** `npx wrangler d1 migrations create minshop-db <name>` → edit →
-  `npm run db:migrate` (local) → `npm run db:migrate:remote` (prod, before deploy).
+- **A migration:** add the next numbered file in `migrations-pool/` (the pooled database, binding
+  `DB_POOL`). A tenant table needs `tenant_id` first in its keys and an entry in
+  `features/tenant/tables.ts`; the isolation test fails otherwise. Then `npm run db:migrate`
+  (local) → `npm run db:migrate:remote` (prod, before deploy).
 - **An admin page:** `src/pages/admin/<x>.astro` using `AdminLayout` (add a nav
-  entry there). Mutations go through `/api/admin/*` (covered by the auth gate).
+  entry there); it is served at `/app/<x>`. Mutations go through `src/pages/api/admin/*`
+  (served at `/app/api/*`, covered by the auth gate).
 - **A storefront feature behind a flag:** `config.features.<x>` toggle; gate the
   nav link in `Layout.astro` and the route.
 - **Customer auth:** `features/auth/customer.ts` is the magic-link adapter (no
@@ -219,6 +234,10 @@ To swap/add a provider, write one adapter file + wire the factory:
 These cost afternoons. Most are in the README "Gotchas" section too.
 
 - **Node ≥ 22.12** (`nvm use 22`). Use Node 22 (the tested/supported release line).
+- **Run `npm test` / `npm run verify` from PowerShell or cmd.exe, not Git Bash** (Windows). Git Bash lowercases
+  the drive letter (`c:/...`) and Vitest loads a second runner, so every file fails at its first `describe()` with
+  `Cannot read properties of undefined (reading 'config')` and zero tests run. It looks like a broken install or a
+  version mismatch; it is neither.
 - **Bare `<` / `<=` in an Astro `{expression}`** parses as a tag open → a
   misleading "Unable to assign attributes when using <> Fragment shorthand"
   error. Fix: flip operands (`0 >= x`), use `!==`, or compute the boolean in
@@ -228,11 +247,11 @@ These cost afternoons. Most are in the README "Gotchas" section too.
 - **CSRF on POST:** Astro rejects cross-origin form POSTs (403). Browsers send
   `Origin` automatically; `curl` needs `-H "Origin: http://localhost:4321"` +
   `-H "Content-Type: application/x-www-form-urlencoded"`.
-- **Admin auth only enforces in production mode.** `astro dev` bypasses the gate
-  (so you can't lock yourself out). Test login/middleware with `npm run preview`
-  (wrangler dev). On a fresh store the password is set via the `/admin/setup`
-  wizard (hashed in D1) — there is no `ADMIN_PASSWORD` env var; until one is set,
-  `/admin/setup` is open (bootstrap), then the gate locks.
+- **The admin gate is always on.** There is no admin password and no dev bypass: admins
+  sign in with an emailed single-use link (`/app/login`) and a store's first owner is
+  created by an invitation. Locally (`BENCH_ENABLED=1` in `.dev.vars`) links are captured
+  instead of emailed: `node tools/issue-invite.mjs --slug alpha --email you@example.com`
+  (or `scripts/admin-reset.sh`) prints one.
 - **Lightning settlement = re-poll the node.** The webhook is an untrusted nudge;
   authority is `backend.getIncoming()`. Don't trust a webhook to mark paid.
 - **Webhooks need `constructEventAsync`** (Stripe) — the sync verifier uses Node

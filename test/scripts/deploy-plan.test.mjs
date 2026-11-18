@@ -217,7 +217,7 @@ describe('private deliverable provisioning', () => {
   it('records the per-instance bucket and preserves that record if deletion fails', () => {
     const provision = readFileSync('scripts/provision-cf.sh', 'utf8');
     const destroy = readFileSync('scripts/destroy-cf.sh', 'utf8');
-    expect(provision).toContain('FILES_BUCKET="${SLUG}-files"');
+    expect(provision).toContain('FILES_BUCKET="${NAME}-files"');
     expect(provision).toContain('echo "FILES_BUCKET=$FILES_BUCKET"');
     expect(destroy).toContain("recorded_files_bucket=");
     expect(destroy).toContain('if [[ "$files_bucket_deleted" == "1" ]]');

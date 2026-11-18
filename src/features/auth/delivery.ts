@@ -4,6 +4,7 @@ import { getEmailProvider } from '../email';
 import { adminLinkEmail } from '../email/authLink';
 import { getSetting } from '../settings/db';
 import { currentTenant, tenantDb } from '../tenant/context';
+import { adminUrl } from '../tenant/storeUrl';
 
 /**
  * Hand an admin sign-in or invite link to the person it is for.
@@ -44,7 +45,8 @@ export async function deliverAdminLink(opts: {
   origin?: string;
 }): Promise<'sent' | 'captured' | 'undeliverable'> {
   const tenant = currentTenant();
-  const url = `${opts.origin ?? tenant.canonicalOrigin}/admin/verify?token=${encodeURIComponent(opts.token)}`;
+  // Built from the store's own address, not the request origin: in path mode the link must also name the store.
+  const url = adminUrl(tenant, `/verify?token=${encodeURIComponent(opts.token)}`, { absolute: true });
 
   if (devCapture()) {
     captureLink({ slug: tenant.slug, email: opts.email, kind: opts.kind, url });

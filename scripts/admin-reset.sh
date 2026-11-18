@@ -1,38 +1,28 @@
 #!/usr/bin/env bash
 #
-# Forgot the admin password? This clears the `admin_password_hash` row from the
-# `settings` table, which drops the store back into BOOTSTRAP mode — /admin/setup
-# reopens so you can set a new password (see src/middleware.ts).
+# Locked out of a store's admin? There is no admin password to reset: admins sign in with an emailed single-use link, and
+# a store's first owner is created by an invitation. This issues a fresh owner (or staff) invitation for a LOCAL store and
+# prints the link, with no email provider needed.
 #
-#   Usage:  scripts/admin-reset.sh [--remote] [--yes]
-#   --remote: target the DEPLOYED D1 (default: the local .wrangler/state store).
-#   --yes:    skip the confirmation prompt.
+#   Usage:  scripts/admin-reset.sh <store> <email> [owner|staff]
 #
-# Requires Cloudflare account access (wrangler) — only the store owner can run it;
-# it is NOT a public "forgot password" endpoint. After running, open /admin/setup
-# and set a new password promptly (the wizard is open until you do).
+# Local only. The link is signed with AUTH_SECRET from ./.dev.vars and recorded in the store's auth_tokens in the local
+# pooled database (DB_POOL). For a DEPLOYED platform the operator console does this: sign in at /op and resend the owner
+# invite for the store (it emails the link or shows it once); this script cannot, because the production AUTH_SECRET is
+# a Worker secret that never leaves Cloudflare.
 set -euo pipefail
 
-REMOTE=0
-YES=0
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --remote) REMOTE=1; shift ;;
-    --yes|-y) YES=1; shift ;;
-    *) echo "unknown option: $1" >&2; exit 1 ;;
-  esac
-done
+STORE="${1:-}"
+EMAIL="${2:-}"
+ROLE="${3:-owner}"
+if [[ -z "$STORE" || -z "$EMAIL" ]]; then
+  echo "usage: scripts/admin-reset.sh <store> <email> [owner|staff]   (local only; deployed: use /op → resend owner invite)" >&2
+  exit 1
+fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-W="npx --yes wrangler"
-if [[ "$REMOTE" == "1" ]]; then TARGET="--remote"; WHERE="DEPLOYED"; else TARGET="--local"; WHERE="local"; fi
 
-if [[ "$YES" != "1" ]]; then
-  read -rp "Clear the admin password on the $WHERE store (reopens /admin/setup)? [y/N] " ans
-  [[ "$ans" == "y" || "$ans" == "Y" ]] || { echo "aborted."; exit 0; }
-fi
-
-# CI=1 → skip wrangler's own confirmation on a --remote write (we already confirmed).
-CI=1 $W d1 execute DB $TARGET --command "DELETE FROM settings WHERE key='admin_password_hash';"
-echo "✓ Admin password cleared on the $WHERE store. Open /admin/setup to set a new one."
+echo "▸ Issuing a $ROLE invitation for '$STORE' ($EMAIL) in the local pooled database…"
+node tools/issue-invite.mjs --slug "$STORE" --email "$EMAIL" --role "$ROLE"
+echo "✓ Open the link above on the store's address (shown once; single use, valid 7 days)."

@@ -1,4 +1,4 @@
-import { tenantDb, canonicalOrigin } from '../features/tenant/context';
+import { tenantDb, currentTenant } from '../features/tenant/context';
 import { markdownExcerpt } from '../features/pages/markdown.ts';
 import type { APIRoute } from 'astro';
 import { PUBLIC_CACHE_CONTROL } from '../features/cache/public';
@@ -7,7 +7,7 @@ import { getConfig, formatPrice } from '../config';
 import { listProducts, countProducts } from '../features/products/db';
 import { listCategories } from '../features/categories/db';
 import { listPublishedPages } from '../features/pages/db';
-import { publicOrigin } from '../features/http/origin';
+import { storeBaseUrl } from '../features/tenant/storeUrl';
 
 export const prerender = false;
 
@@ -23,8 +23,9 @@ const oneLine = (s: string | null, max = 100) => {
 // /llms.txt — the llmstxt.org convention: a concise, link-rich map of the store
 // for LLMs/agents. Beyond the usual catalog, it documents the JSON checkout so an
 // agentic buyer can go from "what's for sale" to "place the order" without scraping.
-export const GET: APIRoute = async ({ url }) => {
-  const origin = publicOrigin(url.origin, canonicalOrigin());
+export const GET: APIRoute = async () => {
+  // The store's base URL (its own origin, or <platform origin>/s/<slug>): every link below is `${origin}/path`.
+  const origin = storeBaseUrl(currentTenant());
   const { storeName, currency } = getConfig();
 
   const total = await countProducts(tenantDb());

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../../src/features/tenant/tenantDb';
 
 /**
  * Exercises loadProductDetail itself, not the helper it calls.
@@ -57,7 +57,7 @@ vi.mock('../../src/features/payments', () => ({
 const { loadProductDetail } = await import('../../src/features/storefront/productDetail');
 
 const load = () =>
-  loadProductDetail({} as D1Database, {
+  loadProductDetail({} as TenantDb, {
     slug: 'sample-tee',
     searchParams: new URLSearchParams(),
     settings: undefined,

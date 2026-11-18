@@ -11,7 +11,7 @@
  * `calculator.ts` stays pure shipping policy — all JSON and D1 concerns live here.
  */
 
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb.ts';
 import {
   FREE_SHIPPING_LABEL,
   type RatePricing,
@@ -561,7 +561,7 @@ export type ShippingSaveResult =
  * which is the 409 signal. The first save has no row, so the plain insert wins.
  */
 export async function saveRuntimeShippingConfig(
-  db: D1Database,
+  db: TenantDb,
   expectedRevision: number,
   config: Omit<RuntimeShippingConfig, 'schema' | 'revision'>,
 ): Promise<ShippingSaveResult> {
@@ -580,9 +580,9 @@ export async function saveRuntimeShippingConfig(
 
   const row = await db
     .prepare(
-      `INSERT INTO settings (key, value)
-       VALUES (?, ?)
-       ON CONFLICT(key) DO UPDATE SET
+      `INSERT INTO settings (tenant_id, key, value)
+       VALUES (:tenant, ?, ?)
+       ON CONFLICT(tenant_id, key) DO UPDATE SET
          value = excluded.value,
          updated_at = datetime('now')
        WHERE json_valid(settings.value)
@@ -604,12 +604,12 @@ export async function saveRuntimeShippingConfig(
  * that read and this write.
  */
 export async function replaceInvalidShippingConfig(
-  db: D1Database,
+  db: TenantDb,
   expectedFingerprint: string,
   config: Omit<RuntimeShippingConfig, 'schema' | 'revision'>,
 ): Promise<ShippingSaveResult> {
   const current = await db
-    .prepare('SELECT value FROM settings WHERE key = ?')
+    .prepare('SELECT value FROM settings WHERE tenant_id = :tenant AND key = ?')
     .bind(SHIPPING_CONFIG_KEY)
     .first<{ value: string }>();
   if (!current) return { ok: false, reason: 'conflict' };
@@ -629,7 +629,7 @@ export async function replaceInvalidShippingConfig(
   const row = await db
     .prepare(
       `UPDATE settings SET value = ?, updated_at = datetime('now')
-        WHERE key = ? AND value = ?
+        WHERE tenant_id = :tenant AND key = ? AND value = ?
         RETURNING value`,
     )
     .bind(value, SHIPPING_CONFIG_KEY, current.value)

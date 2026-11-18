@@ -1,5 +1,6 @@
 import { markdownExcerpt } from '../pages/markdown.ts';
-import type { Ai, D1Database, VectorizeIndex } from '@cloudflare/workers-types';
+import type { Ai, VectorizeIndex } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import type { SearchProvider, SearchResult } from './provider';
 import { getProductsByIds, type Product } from '../products/db';
 import { normalizeSearchQuery } from './query';
@@ -54,7 +55,7 @@ const QUERY_INSTRUCTION = 'Represent this sentence for searching relevant passag
 const MIN_SCORE = 0.5;
 
 export interface VectorSearchDeps {
-  db: D1Database;
+  db: TenantDb;
   ai: Ai;
   index: VectorizeIndex;
   model: string;
@@ -113,7 +114,7 @@ export function selectRelatedIds(
  */
 export async function relatedByVector(
   index: VectorizeIndex,
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   limit: number,
 ): Promise<Product[]> {

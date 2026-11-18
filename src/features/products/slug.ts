@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 
 const DIACRITICS = /[̀-ͯ]/g;
 
@@ -20,7 +20,7 @@ export function slugify(input: string): string {
  * Pass excludeId when updating so a product doesn't collide with itself.
  */
 export async function uniqueSlug(
-  db: D1Database,
+  db: TenantDb,
   base: string,
   excludeId?: number,
 ): Promise<string> {
@@ -30,7 +30,7 @@ export async function uniqueSlug(
   while (true) {
     const row = await db
       .prepare(
-        `SELECT id FROM products WHERE slug = ?${excludeId ? ' AND id != ?' : ''} LIMIT 1`,
+        `SELECT id FROM products WHERE tenant_id = :tenant AND slug = ?${excludeId ? ' AND id != ?' : ''} LIMIT 1`,
       )
       .bind(...(excludeId ? [candidate, excludeId] : [candidate]))
       .first<{ id: number }>();

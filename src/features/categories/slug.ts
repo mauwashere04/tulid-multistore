@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import { slugify } from '../products/slug';
 
 /**
@@ -6,7 +6,7 @@ import { slugify } from '../products/slug';
  * Pass excludeId when updating so a category doesn't collide with itself.
  */
 export async function uniqueCategorySlug(
-  db: D1Database,
+  db: TenantDb,
   base: string,
   excludeId?: number,
 ): Promise<string> {
@@ -16,7 +16,7 @@ export async function uniqueCategorySlug(
   while (true) {
     const row = await db
       .prepare(
-        `SELECT id FROM categories WHERE slug = ?${excludeId ? ' AND id != ?' : ''} LIMIT 1`,
+        `SELECT id FROM categories WHERE tenant_id = :tenant AND slug = ?${excludeId ? ' AND id != ?' : ''} LIMIT 1`,
       )
       .bind(...(excludeId ? [candidate, excludeId] : [candidate]))
       .first<{ id: number }>();

@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import type {
   PaymentProvider,
   CreateCheckoutParams,
@@ -14,6 +14,8 @@ import {
   pendingToPaidOrder,
 } from './lightning/pending';
 import { getConfig } from '../../config';
+import { currentTenant } from '../tenant/context';
+import { hooksUrl, storeBaseUrl } from '../tenant/storeUrl';
 
 export interface MintLightningOrderInput {
   origin: string;
@@ -41,7 +43,7 @@ export interface MintLightningOrderInput {
  * programmatic/agent path can pay it directly without the page).
  */
 export async function mintLightningOrder(
-  db: D1Database,
+  db: TenantDb,
   backend: LightningBackend,
   input: MintLightningOrderInput,
 ): Promise<{ payUrl: string; bolt11: string; amountSat: number; paymentHash: string; expiresAt: string }> {
@@ -61,7 +63,7 @@ export async function mintLightningOrder(
     expirySeconds,
     // Per-provider path so Lightning settlements route to the Lightning verifier
     // even when another rail (e.g. Stripe) owns the default /api/webhook.
-    webhookUrl: `${input.origin}/api/webhook/lightning`,
+    webhookUrl: hooksUrl(currentTenant(), 'lightning'),
   });
 
   const expiresAt = new Date(Date.now() + expirySeconds * 1000).toISOString();
@@ -102,7 +104,7 @@ export async function mintLightningOrder(
  * node (the webhook is only a nudge). No refund — Lightning can't reverse.
  */
 export function createLightningProvider(
-  db: D1Database,
+  db: TenantDb,
   backend: LightningBackend,
 ): PaymentProvider {
   return {
@@ -111,7 +113,7 @@ export function createLightningProvider(
       const currency = params.lineItems[0]?.currency ?? cfg.currency;
       const subtotalCents = params.lineItems.reduce((s, l) => s + l.amountCents * l.quantity, 0);
       const publicId = params.metadata?.public_id ?? crypto.randomUUID();
-      const origin = new URL(params.successUrl).origin;
+      const origin = storeBaseUrl(currentTenant());
 
       const minted = await mintLightningOrder(db, backend, {
         origin,

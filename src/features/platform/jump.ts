@@ -1,6 +1,6 @@
-import type { D1Database } from '@cloudflare/workers-types';
 import { deriveSecret } from '../auth/derive';
 import { b64urlDecode, b64urlEncode, constantTimeEqual, hmacHex, randomNonce } from '../auth/hmac';
+import type { TenantDb } from '../tenant/tenantDb';
 
 /**
  * "Jump into this store's admin" from the platform dashboard, without sharing a cookie between hosts.
@@ -57,27 +57,29 @@ export async function readJump(token: string | null | undefined, slug: string, n
 }
 
 /** Platform side: sign a token for `slug` and record it in that store's database. */
-export async function issueJump(opts: { slug: string; origin: string; operator: string; db: D1Database }): Promise<{ url: string; nonce: string; expiresAt: string }> {
+export async function issueJump(opts: { slug: string; origin: string; operator: string; db: TenantDb }): Promise<{ url: string; nonce: string; expiresAt: string }> {
   const x = Math.floor(Date.now() / 1000) + JUMP_TTL;
   const payload: JumpPayload = { k: 'jump', s: opts.slug, e: opts.operator, n: randomNonce(), x };
   const token = await signJump(payload);
   await opts.db.batch([
-    opts.db.prepare("DELETE FROM auth_tokens WHERE expires_at < datetime('now', '-1 day')"),
+    opts.db.prepare("DELETE FROM auth_tokens WHERE tenant_id = :tenant AND expires_at < datetime('now', '-1 day')"),
     opts.db
-      .prepare("INSERT INTO auth_tokens (nonce, kind, email, role, issued_by, expires_at) VALUES (?1, 'login', ?2, 'platform', ?3, ?4)")
+      .prepare(
+        "INSERT INTO auth_tokens (tenant_id, nonce, kind, email, role, issued_by, expires_at) VALUES (:tenant, ?1, 'login', ?2, 'platform', ?3, ?4)",
+      )
       .bind(payload.n, opts.operator, JUMP_ISSUER, sqlTime(x)),
   ]);
-  return { url: `${opts.origin}/admin/jump?token=${encodeURIComponent(token)}`, nonce: payload.n, expiresAt: sqlTime(x) };
+  return { url: `${opts.origin}/app/jump?token=${encodeURIComponent(token)}`, nonce: payload.n, expiresAt: sqlTime(x) };
 }
 
 /** Store side: spend the token. Returns the operator's email, or null. */
-export async function consumeJump(token: string | null | undefined, slug: string, db: D1Database): Promise<string | null> {
+export async function consumeJump(token: string | null | undefined, slug: string, db: TenantDb): Promise<string | null> {
   const p = await readJump(token, slug);
   if (!p) return null;
   const res = await db
     .prepare(
       `UPDATE auth_tokens SET used_at = datetime('now')
-        WHERE nonce = ?1 AND kind = 'login' AND role = 'platform' AND issued_by = ?2 AND email = ?3
+        WHERE tenant_id = :tenant AND nonce = ?1 AND kind = 'login' AND role = 'platform' AND issued_by = ?2 AND email = ?3
           AND used_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')`,
     )
     .bind(p.n, JUMP_ISSUER, p.e)

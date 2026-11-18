@@ -1,3 +1,5 @@
+import { currentTenant } from '../../../features/tenant/context';
+import { storeBaseUrl } from '../../../features/tenant/storeUrl';
 import { tenantDb } from '../../../features/tenant/context';
 import type { APIRoute } from 'astro';
 import { isAccessToken } from '../../../features/ids/token.ts';
@@ -26,7 +28,7 @@ const headers = {
 export const OPTIONS: APIRoute = () =>
   new Response(null, { status: 204, headers: { ...CORS, 'cache-control': 'private, no-store' } });
 
-export const GET: APIRoute = async ({ params, request }) => {
+export const GET: APIRoute = async ({ params }) => {
   const token = params.token;
   if (!token || !isAccessToken(token)) {
     return new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers });
@@ -38,7 +40,7 @@ export const GET: APIRoute = async ({ params, request }) => {
   if (order) {
     const items = await listOrderItems(tenantDb(), order.id);
     const fullyRefunded = order.refunded_cents >= order.amount_total_cents;
-    const base = new URL(request.url).origin;
+    const base = storeBaseUrl(currentTenant());
     return new Response(
       JSON.stringify({
         status: fullyRefunded ? 'refunded' : 'paid',

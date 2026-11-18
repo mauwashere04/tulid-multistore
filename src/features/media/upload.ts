@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb.ts';
 import type { StorageProvider } from '../storage';
 // Explicit .ts: test/integration/media.mjs loads this module through Node's type
 // stripping, which does not resolve extensionless relative imports.
@@ -66,7 +66,7 @@ export function mediaKeyFor(file: File, prefix = 'media'): string {
  * because the optimizer replaces the File and its name.
  */
 export async function uploadMedia(
-  db: D1Database,
+  db: TenantDb,
   storage: StorageProvider,
   file: File,
   originalName: string,

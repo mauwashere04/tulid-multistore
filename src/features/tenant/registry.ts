@@ -1,41 +1,64 @@
 import type { D1Database } from '@cloudflare/workers-types';
-import { env } from 'cloudflare:workers';
-import registryJson from './tenants.json';
+import platformJson from './platform.json';
+import type { PlatformDb } from './tenantDb';
 
 /**
- * The tenant registry. One entry per store: the hostnames it is served on, the D1 binding that holds its data,
- * its public origin, its currency and its theme. Resolving a tenant is a lookup in this bundled file, so it costs
- * no I/O and an unknown host never reaches any database. The file holds no secrets.
+ * The tenant registry. One row per store in the pooled database: `tenants` (plan, status, shard, currency, theme,
+ * public origin) and `tenant_hostnames` (every hostname the store answers on). A request resolves
+ * hostname -> tenant_hostnames -> tenants, which also names the shard (the D1 binding) that holds the store's data.
+ * Adding a store is therefore inserting rows (src/features/tenant/provision.ts): no binding, no redeploy.
  *
- * Adding a store means an entry in tenants.json plus a `d1_databases` binding in wrangler.jsonc
- * (scripts/add-store.mjs does both for local development).
+ * Lookups are cached in memory for CACHE_TTL_MS per Worker isolate, including "unknown host" answers, so a flood of
+ * requests for made-up hostnames costs one D1 read per hostname per minute, not one per request. A change to the
+ * registry (a hostname added, a store suspended) therefore shows up within a minute on every isolate, and at once
+ * on the isolate that made it (invalidateRegistryCache()).
+ *
+ * The platform dashboard's own hostname is not a tenant. It comes from platform.json, so it needs no I/O at all.
  */
 export type TenantStatus = 'active' | 'suspended' | 'provisioning';
+export type SiteType = 'store' | 'business';
+export type BudgetState = 'ok' | 'warn' | 'over';
 
 export interface TenantEntry {
-  /** Short stable id: lowercase letters, digits and dashes. Used in R2 keys (t/<slug>/), logs and counters. */
+  /** Short stable id: lowercase letters, digits and dashes. It is the tenant_id on every row the store owns. */
+  id: string;
+  /**
+   * Same value as `id`, and just as immutable. Kept because R2 keys (t/<slug>/), signing keys, caches, logs and
+   * counters already use this name. It is NOT the public address: that is `urlSlug`.
+   */
   slug: string;
-  /** Lowercase hostnames without port. */
+  /** The public, renameable name in path-mode URLs: /s/<urlSlug>. Unique. Build links with storeUrl(), never by hand. */
+  urlSlug: string;
+  name: string;
+  siteType: SiteType;
+  plan: string;
+  status: TenantStatus;
+  cacheVersion: number;
+  budgetState: BudgetState;
+  /** The D1 binding that holds this tenant's data (DB_POOL today). */
+  shard: string;
+  /** Lowercase hostnames without port, primary first. Empty for a store that is only reached at /s/<urlSlug>. */
   hostnames: string[];
-  /** Name of the D1 binding in wrangler.jsonc, e.g. DB_ALPHA. */
-  dbBinding: string;
+  primaryHostname: string;
   /** Public origin used for absolute URLs and emails, e.g. https://shop.example.com. No path. */
   canonicalOrigin: string;
   /** ISO 4217 code, lowercase. One currency per store. */
   currency: string;
-  /** The store's default theme id (a package under src/themes). Every theme is compiled into the Worker and chosen
-   *  per request; a store's live theme install (database) overrides this once it has one. Unknown ids fall back to
-   *  the default theme. */
+  /** The store's default theme id (a package under src/themes). A live theme install (database) overrides it. */
   themeId: string;
-  status: TenantStatus;
-  /** ISO date the store was created (shown on the platform dashboard). */
-  createdAt?: string;
+  /** `YYYY-MM-DD HH:MM:SS` as stored. */
+  createdAt: string;
 }
 
-const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
-const BINDING = /^DB_[A-Z0-9_]+$/;
+/** The D1 binding that holds the registry and, until shards exist, every tenant's data. */
+export const DEFAULT_SHARD = 'DB_POOL';
+
+/** How long a lookup is reused inside one isolate. */
+export const CACHE_TTL_MS = 60_000;
+const MAX_CACHED_HOSTS = 1000;
+
 const HOSTNAME = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
-const STATUSES: readonly TenantStatus[] = ['active', 'suspended', 'provisioning'];
+const SHARD = /^DB_[A-Z0-9_]+$/;
 
 /** Lowercase, drop the port and a trailing dot. Returns '' for a missing header. */
 export function normalizeHost(raw: string | null | undefined): string {
@@ -49,176 +72,257 @@ export function isLoopbackHost(hostname: string): boolean {
   return h === 'localhost' || h === '127.0.0.1' || h.endsWith('.localhost');
 }
 
-function fail(index: number, message: string): never {
-  throw new Error(`tenants.json entry ${index}: ${message}`);
+export function isValidHostname(h: string): boolean {
+  return h === normalizeHost(h) && HOSTNAME.test(h);
 }
 
-/** Validate the registry file contents. Pure: used at startup, by the dashboard and by tests. */
-export function parseRegistry(input: unknown): TenantEntry[] {
-  const list = (input as { tenants?: unknown } | null)?.tenants;
-  if (!Array.isArray(list)) throw new Error('tenants.json must be { "tenants": [...] }');
-  const slugs = new Set<string>();
-  const hosts = new Set<string>();
-  const bindings = new Set<string>();
-  return list.map((raw: Record<string, unknown>, i) => {
-    const slug = String(raw.slug ?? '');
-    if (!SLUG.test(slug)) fail(i, `bad slug "${slug}"`);
-    if (slugs.has(slug)) fail(i, `duplicate slug "${slug}"`);
-    slugs.add(slug);
-
-    const hostnames = Array.isArray(raw.hostnames) ? raw.hostnames.map((h) => String(h)) : [];
-    if (hostnames.length === 0) fail(i, 'needs at least one hostname');
-    for (const h of hostnames) {
-      if (h !== normalizeHost(h) || !HOSTNAME.test(h)) fail(i, `bad hostname "${h}" (lowercase, no port)`);
-      if (hosts.has(h)) fail(i, `hostname "${h}" is used by two tenants`);
-      hosts.add(h);
-    }
-
-    const dbBinding = String(raw.dbBinding ?? '');
-    if (!BINDING.test(dbBinding)) fail(i, `bad dbBinding "${dbBinding}" (DB_UPPER_CASE)`);
-    if (bindings.has(dbBinding)) fail(i, `binding "${dbBinding}" is used by two tenants`);
-    bindings.add(dbBinding);
-
-    let canonicalOrigin = String(raw.canonicalOrigin ?? '');
-    try {
-      const u = new URL(canonicalOrigin);
-      if (u.pathname !== '/' || u.search || u.hash || u.username || u.password) throw new Error('has a path');
-      if (u.protocol !== 'https:' && !(u.protocol === 'http:' && isLoopbackHost(u.hostname))) throw new Error('needs https');
-      canonicalOrigin = u.origin;
-    } catch (e) {
-      fail(i, `bad canonicalOrigin "${canonicalOrigin}" (${(e as Error).message}; https origin, http only for localhost)`);
-    }
-
-    const currency = String(raw.currency ?? '').toLowerCase();
-    try {
-      new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase() });
-    } catch {
-      fail(i, `bad currency "${currency}"`);
-    }
-
-    const themeId = String(raw.themeId ?? '');
-    if (!/^[a-z0-9-]+$/.test(themeId)) fail(i, `bad themeId "${themeId}"`);
-
-    const status = String(raw.status ?? '') as TenantStatus;
-    if (!STATUSES.includes(status)) fail(i, `bad status "${status}"`);
-
-    const entry: TenantEntry = { slug, hostnames, dbBinding, canonicalOrigin, currency, themeId, status };
-    if (raw.createdAt !== undefined) {
-      const created = String(raw.createdAt);
-      if (Number.isNaN(Date.parse(created))) fail(i, `bad createdAt "${created}"`);
-      entry.createdAt = created;
-    }
-    return entry;
-  });
+/** `http://host:8787` for a loopback host, `https://host` for anything else. */
+export function originFor(hostname: string, port = 8787): string {
+  return isLoopbackHost(hostname) ? `http://${hostname}:${port}` : `https://${hostname}`;
 }
 
-/**
- * The platform dashboard's own hostnames: a NON-STORE entry. It has no database and no theme; it only serves the
- * operator pages under /platform. Optional in the file (a build without a dashboard simply omits it).
- */
+// ── the platform host (bundled) ───────────────────────────────────────────────────────────────────────────────
+
 export interface PlatformEntry {
   hostnames: string[];
   canonicalOrigin: string;
 }
 
-function parsePlatform(input: unknown, taken: Set<string>): PlatformEntry | null {
+function parsePlatform(input: unknown): PlatformEntry | null {
   const raw = (input as { platform?: Record<string, unknown> } | null)?.platform;
   if (!raw) return null;
   const hostnames = Array.isArray(raw.hostnames) ? raw.hostnames.map((h) => String(h)) : [];
-  if (hostnames.length === 0) throw new Error('tenants.json platform: needs at least one hostname');
+  if (hostnames.length === 0) throw new Error('platform.json: needs at least one hostname');
   for (const h of hostnames) {
-    if (h !== normalizeHost(h) || !HOSTNAME.test(h)) throw new Error(`tenants.json platform: bad hostname "${h}"`);
-    if (taken.has(h)) throw new Error(`tenants.json platform: hostname "${h}" is also used by a store`);
+    if (!isValidHostname(h)) throw new Error(`platform.json: bad hostname "${h}"`);
   }
   const u = new URL(String(raw.canonicalOrigin ?? ''));
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && isLoopbackHost(u.hostname))) {
-    throw new Error('tenants.json platform: canonicalOrigin needs https (http only for localhost)');
+    throw new Error('platform.json: canonicalOrigin needs https (http only for localhost)');
   }
   return { hostnames, canonicalOrigin: u.origin };
 }
 
-export interface Registry {
-  platform: PlatformEntry | null;
-  tenants: readonly TenantEntry[];
-  byHost: ReadonlyMap<string, TenantEntry>;
-  platformHosts: ReadonlySet<string>;
+const PLATFORM = parsePlatform(platformJson);
+const PLATFORM_HOSTS: ReadonlySet<string> = new Set(PLATFORM?.hostnames ?? []);
+
+/** The platform dashboard's hostnames and origin, or null when this build has no dashboard. */
+export function getPlatformEntry(): PlatformEntry | null {
+  return PLATFORM;
 }
 
-/** Validate a whole registry document (stores and the optional platform entry). Pure. */
-export function buildRegistry(input: unknown): Registry {
-  const tenants = parseRegistry(input);
-  const taken = new Set(tenants.flatMap((t) => t.hostnames));
-  const platform = parsePlatform(input, taken);
+// ── rows -> entries ───────────────────────────────────────────────────────────────────────────────────────────
+
+interface TenantRow {
+  id: string;
+  slug: string | null;
+  name: string;
+  site_type: SiteType;
+  plan: string;
+  status: TenantStatus;
+  cache_version: number;
+  budget_state: BudgetState;
+  shard: string;
+  currency: string;
+  theme_id: string;
+  canonical_origin: string;
+  created_at: string;
+}
+interface HostRow {
+  tenant_id: string;
+  hostname: string;
+}
+
+const TENANT_COLUMNS =
+  't.id, t.slug, t.name, t.site_type, t.plan, t.status, t.cache_version, t.budget_state, t.shard, t.currency, t.theme_id, t.canonical_origin, t.created_at';
+
+export function toEntry(row: TenantRow, hostnames: string[]): TenantEntry {
+  if (!SHARD.test(row.shard)) throw new Error(`Tenant "${row.id}" has an invalid shard "${row.shard}".`);
   return {
-    platform,
-    tenants,
-    byHost: new Map(tenants.filter((t) => t.status === 'active').flatMap((t) => t.hostnames.map((h) => [h, t] as const))),
-    platformHosts: new Set(platform?.hostnames ?? []),
+    id: row.id,
+    slug: row.id,
+    urlSlug: row.slug ?? row.id,
+    name: row.name,
+    siteType: row.site_type,
+    plan: row.plan,
+    status: row.status,
+    cacheVersion: row.cache_version,
+    budgetState: row.budget_state,
+    shard: row.shard,
+    hostnames,
+    primaryHostname: hostnames[0] ?? '',
+    canonicalOrigin: row.canonical_origin,
+    currency: row.currency,
+    themeId: row.theme_id,
+    createdAt: row.created_at,
   };
 }
 
-/** Every store in the bundled file, validated at startup. Tools and tests read this; requests use getRegistry(). */
-export const TENANTS: readonly TenantEntry[] = parseRegistry(registryJson);
+// ── lookups (cached per isolate) ──────────────────────────────────────────────────────────────────────────────
 
-let cachedRegistry: Registry | undefined;
+interface Cached<T> {
+  expires: number;
+  value: T;
+}
+const hostCache = new Map<string, Cached<TenantEntry | null>>();
+let listCache: Cached<TenantEntry[]> | undefined;
 
-/**
- * The registry this isolate serves. Normally the bundled tenants.json. When the Worker has a `TENANTS_JSON` text
- * binding (set by the platform's redeploy step, in the same API call that adds the new store's D1 binding) that
- * document wins, so adding a store needs no rebuild. Parsed once per isolate; a malformed value fails every request
- * loudly rather than serving the wrong store.
- */
-export function getRegistry(): Registry {
-  if (!cachedRegistry) {
-    const fromEnv = (env as unknown as { TENANTS_JSON?: string }).TENANTS_JSON;
-    cachedRegistry = buildRegistry(fromEnv ? JSON.parse(fromEnv) : registryJson);
-  }
-  return cachedRegistry;
+/** Forget every cached lookup in this isolate. Called after the registry is written. */
+export function invalidateRegistryCache(): void {
+  hostCache.clear();
+  slugCache.clear();
+  listCache = undefined;
+}
+
+async function lookupHost(db: PlatformDb, host: string): Promise<TenantEntry | null> {
+  const [tenantResult, hostResult] = await db.batch<TenantRow & HostRow>([
+    db
+      .prepare(
+        `SELECT ${TENANT_COLUMNS}
+           FROM tenant_hostnames h JOIN tenants t ON t.id = h.tenant_id
+          WHERE h.hostname = ?1 AND t.status = 'active'`,
+      )
+      .bind(host),
+    db
+      .prepare(
+        `SELECT tenant_id, hostname FROM tenant_hostnames
+          WHERE tenant_id = (SELECT tenant_id FROM tenant_hostnames WHERE hostname = ?1)
+          ORDER BY is_primary DESC, hostname`,
+      )
+      .bind(host),
+  ]);
+  const row = tenantResult.results?.[0];
+  if (!row) return null;
+  return toEntry(
+    row,
+    (hostResult.results ?? []).map((h) => h.hostname),
+  );
 }
 
 export type ResolvedHost = { kind: 'store'; tenant: TenantEntry } | { kind: 'platform' };
 
-/** What this Host header is: an active store, the platform dashboard, or unknown (null). Pure lookup, no I/O. */
-export function resolveHost(hostHeader: string | null | undefined): ResolvedHost | null {
+/**
+ * What this Host header is: an active store (hostname -> tenant_hostnames -> tenants), the platform dashboard, or
+ * unknown (null). The platform host and the cache answer without touching D1.
+ */
+export async function resolveHost(hostHeader: string | null | undefined, db: PlatformDb): Promise<ResolvedHost | null> {
   const host = normalizeHost(hostHeader);
-  const reg = getRegistry();
-  const tenant = reg.byHost.get(host);
-  if (tenant) return { kind: 'store', tenant };
-  if (reg.platformHosts.has(host)) return { kind: 'platform' };
-  return null;
+  if (!host) return null;
+  if (PLATFORM_HOSTS.has(host)) return { kind: 'platform' };
+
+  const hit = hostCache.get(host);
+  if (hit && hit.expires > Date.now()) return hit.value ? { kind: 'store', tenant: hit.value } : null;
+
+  // A hostname that cannot exist never reaches D1 (and cannot fill the cache with junk keys).
+  if (!isValidHostname(host)) return null;
+
+  const tenant = await lookupHost(db, host);
+  if (hostCache.size >= MAX_CACHED_HOSTS) {
+    const now = Date.now();
+    for (const [k, v] of hostCache) if (v.expires <= now) hostCache.delete(k);
+    if (hostCache.size >= MAX_CACHED_HOSTS) hostCache.clear();
+  }
+  hostCache.set(host, { expires: Date.now() + CACHE_TTL_MS, value: tenant });
+  return tenant ? { kind: 'store', tenant } : null;
 }
 
 /** The active tenant that owns this Host header, or null (the platform host is not a tenant). */
-export function resolveTenant(hostHeader: string | null | undefined): TenantEntry | null {
-  const r = resolveHost(hostHeader);
+export async function resolveTenant(hostHeader: string | null | undefined, db: PlatformDb): Promise<TenantEntry | null> {
+  const r = await resolveHost(hostHeader, db);
   return r?.kind === 'store' ? r.tenant : null;
 }
 
+// ── path mode: slug -> tenant ─────────────────────────────────────────────────────────────────────────────────
+
+/** A slug names an active store, used to name one (answer with a 301 to `movedTo`), or names nothing (null). */
+export type ResolvedSlug = { tenant: TenantEntry } | { movedTo: string } | null;
+
+const slugCache = new Map<string, Cached<ResolvedSlug>>();
+const URL_SLUG = /^[a-z0-9-]{3,40}$/;
+
+async function lookupSlug(db: PlatformDb, slug: string): Promise<ResolvedSlug> {
+  const [tenantResult, hostResult, historyResult] = await db.batch<TenantRow & HostRow & { current: string }>([
+    db.prepare(`SELECT ${TENANT_COLUMNS} FROM tenants t WHERE t.slug = ?1 AND t.status = 'active'`).bind(slug),
+    db
+      .prepare(
+        `SELECT tenant_id, hostname FROM tenant_hostnames
+          WHERE tenant_id = (SELECT id FROM tenants WHERE slug = ?1)
+          ORDER BY is_primary DESC, hostname`,
+      )
+      .bind(slug),
+    db
+      .prepare(
+        `SELECT t.slug AS current
+           FROM tenant_slug_history h JOIN tenants t ON t.id = h.tenant_id
+          WHERE h.old_slug = ?1 AND h.expires_at > datetime('now') AND t.status = 'active'`,
+      )
+      .bind(slug),
+  ]);
+  const row = tenantResult.results?.[0];
+  if (row) return { tenant: toEntry(row, (hostResult.results ?? []).map((h) => h.hostname)) };
+  const moved = historyResult.results?.[0]?.current;
+  return moved ? { movedTo: moved } : null;
+}
+
+/**
+ * The active store called `slug` (path mode: /s/<slug>), where a renamed store went, or null. Cached per isolate
+ * like host lookups, "no such store" included, and a string that cannot be a slug never reaches D1.
+ */
+export async function resolveSlug(slug: string | null | undefined, db: PlatformDb): Promise<ResolvedSlug> {
+  if (!slug || !URL_SLUG.test(slug)) return null;
+  const hit = slugCache.get(slug);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = await lookupSlug(db, slug);
+  if (slugCache.size >= MAX_CACHED_HOSTS) slugCache.clear();
+  slugCache.set(slug, { expires: Date.now() + CACHE_TTL_MS, value });
+  return value;
+}
+
+/** The active tenant with this id, or null. Reads the cached registry list. */
+export async function activeTenantById(id: string | null | undefined, db: PlatformDb): Promise<TenantEntry | null> {
+  if (!id) return null;
+  return (await activeTenants(db)).find((t) => t.id === id) ?? null;
+}
+
+/** Every tenant in the registry, any status (the platform dashboard's list). Cached like host lookups. */
+export async function listTenants(db: PlatformDb): Promise<readonly TenantEntry[]> {
+  if (listCache && listCache.expires > Date.now()) return listCache.value;
+  const [tenants, hosts] = await db.batch<TenantRow & HostRow>([
+    db.prepare(`SELECT ${TENANT_COLUMNS} FROM tenants t ORDER BY t.created_at, t.id`),
+    db.prepare('SELECT tenant_id, hostname FROM tenant_hostnames ORDER BY tenant_id, is_primary DESC, hostname'),
+  ]);
+  const byTenant = new Map<string, string[]>();
+  for (const h of hosts.results ?? []) byTenant.set(h.tenant_id, [...(byTenant.get(h.tenant_id) ?? []), h.hostname]);
+  const value = (tenants.results ?? []).map((row) => toEntry(row, byTenant.get(row.id) ?? []));
+  listCache = { expires: Date.now() + CACHE_TTL_MS, value };
+  return value;
+}
+
 /** Tenants that serve traffic and get cron sweeps. */
-export function activeTenants(): readonly TenantEntry[] {
-  return getRegistry().tenants.filter((t) => t.status === 'active');
+export async function activeTenants(db: PlatformDb): Promise<readonly TenantEntry[]> {
+  return (await listTenants(db)).filter((t) => t.status === 'active');
 }
 
 // ── dev-only instrumentation ────────────────────────────────────────────────────────────────────────────────
 // Counters live in module memory (one Worker isolate). They only move when BENCH_ENABLED=1 (gitignored
 // .dev.vars), so a deployed Worker gets the raw binding and pays nothing.
 
-/** Calls that touched each tenant's D1 (prepare / batch / exec / dump), by slug. */
+/** Calls that touched each tenant's D1 (prepare / batch / exec / dump), by tenant id. */
 export const dbCalls: Record<string, number> = {};
-/** Completed cron sweeps, by slug. */
+/** Completed cron sweeps, by tenant id. */
 export const cronRuns: Record<string, number> = {};
 
 const COUNTED = new Set<PropertyKey>(['prepare', 'batch', 'exec', 'dump']);
 const wrapped = new Map<string, D1Database>();
 
-function counting(db: D1Database, slug: string): D1Database {
+function counting(db: D1Database, label: string): D1Database {
   return new Proxy(db, {
     get(target, prop) {
       const value = Reflect.get(target, prop, target);
       if (typeof value !== 'function') return value;
       if (COUNTED.has(prop)) {
         return (...args: unknown[]) => {
-          dbCalls[slug] = (dbCalls[slug] ?? 0) + 1;
+          dbCalls[label] = (dbCalls[label] ?? 0) + 1;
           return value.apply(target, args);
         };
       }
@@ -228,10 +332,9 @@ function counting(db: D1Database, slug: string): D1Database {
 }
 
 // ── legacy single-store binding trap (dev only) ─────────────────────────────────────────────────────────────────
-// The shared `DB` binding is gone from wrangler.jsonc, so a missed conversion would read `undefined` and crash. The
+// There is no shared `DB` binding in wrangler.jsonc, so a missed conversion would read `undefined` and crash. The
 // ban check (tools/check-no-legacy-db.mjs) is the build-time guard; under BENCH_ENABLED=1 this is the runtime one:
-// `env.DB` becomes a getter that counts the read and throws, so tools/isolation-check.mjs can assert the count is 0
-// after a whole run. Nothing is installed when BENCH_ENABLED is unset.
+// `env.DB` becomes a getter that counts the read and throws. Nothing is installed when BENCH_ENABLED is unset.
 export const legacy = { reads: 0, trapInstalled: false, trapError: '' };
 
 function installLegacyTrap(env: object): void {
@@ -266,19 +369,24 @@ export function probeLegacyDb(env: object): { threw: boolean; message: string; r
   }
 }
 
-type TenantEnv = { BENCH_ENABLED?: string } & Record<string, unknown>;
+type PoolEnv = { BENCH_ENABLED?: string } & Record<string, unknown>;
 
-/** The D1 for a tenant. Counted when BENCH_ENABLED=1, otherwise the raw binding. */
-export function tenantDatabase(tenant: TenantEntry, env: TenantEnv): D1Database {
-  const raw = env[tenant.dbBinding] as D1Database | undefined;
-  if (!raw) {
-    throw new Error(`D1 binding ${tenant.dbBinding} for tenant "${tenant.slug}" is missing from wrangler.jsonc`);
+/**
+ * The D1 binding named by a shard. Only context.ts calls this: application code gets its database from tenantDb()
+ * and platformDb(). Counted per `label` when BENCH_ENABLED=1, otherwise the raw binding.
+ */
+export function poolDatabase(shard: string, label: string, env: PoolEnv): D1Database {
+  if (!SHARD.test(shard)) throw new Error(`Invalid shard "${shard}": expected a D1 binding name like DB_POOL.`);
+  const raw = env[shard] as D1Database | undefined;
+  if (!raw || typeof raw.prepare !== 'function') {
+    throw new Error(`D1 binding ${shard} is missing from wrangler.jsonc`);
   }
   if (env.BENCH_ENABLED !== '1') return raw;
-  let db = wrapped.get(tenant.slug);
+  const key = `${shard}:${label}`;
+  let db = wrapped.get(key);
   if (!db) {
-    db = counting(raw, tenant.slug);
-    wrapped.set(tenant.slug, db);
+    db = counting(raw, label);
+    wrapped.set(key, db);
   }
   return db;
 }

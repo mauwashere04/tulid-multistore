@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { Miniflare } from 'miniflare';
+import { openPoolDb } from '../helpers/pool-db.ts';
+import { TenantDb } from '../../src/features/tenant/tenantDb.ts';
 import {
   getActiveReservationItems,
   getSettlementReservation,
@@ -19,41 +20,21 @@ import {
   MAX_ATTEMPTS,
 } from '../../src/features/email/outboxStore.ts';
 
-const mf = new Miniflare({
-  modules: true,
-  script: 'export default { fetch() { return new Response("ok") } }',
-  compatibilityDate: '2026-07-20',
-  d1Databases: ['DB'],
-});
+// The real pooled schema (migrations-pool/) in a local D1, with one store's TenantDb on top of it; every statement below
+// names its store with :tenant, as the Worker's tenantDb() requires.
+const { d1, dispose } = await openPoolDb();
 
 try {
-  const db = await mf.getD1Database('DB');
-  // Minimal production-shaped schema for the reservation state machine. The
-  // separate Wrangler integration gate applies every real migration clean-room.
-  for (const sql of [
-    'CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, public_id TEXT UNIQUE, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, description TEXT NOT NULL, price_cents INTEGER NOT NULL, currency TEXT NOT NULL, stock INTEGER NOT NULL, active INTEGER NOT NULL, file_key TEXT, file_name TEXT, file_mime TEXT, file_size_bytes INTEGER)',
-    'CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, provider_session_id TEXT NOT NULL UNIQUE, public_id TEXT NOT NULL UNIQUE, email TEXT, amount_total_cents INTEGER NOT NULL, shipping_cents INTEGER NOT NULL DEFAULT 0, shipping_label TEXT, shipping_weight_grams INTEGER, delivery_method TEXT, discount_cents INTEGER NOT NULL DEFAULT 0, tax_cents INTEGER NOT NULL DEFAULT 0, currency TEXT NOT NULL, ship_address TEXT, status TEXT NOT NULL, payment_method TEXT, settlement_token TEXT, provider_payment_id TEXT)',
-    'CREATE TABLE order_items (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, product_id INTEGER, variant_id INTEGER, name TEXT NOT NULL, price_cents INTEGER NOT NULL, quantity INTEGER NOT NULL, public_id TEXT UNIQUE, file_key TEXT, file_name TEXT, file_mime TEXT, file_size_bytes INTEGER, downloads INTEGER NOT NULL DEFAULT 0)',
-    'CREATE TABLE product_variants (id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL, label TEXT NOT NULL, price_delta_cents INTEGER NOT NULL DEFAULT 0, stock INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1)',
-    "CREATE TABLE checkout_reservations (public_id TEXT PRIMARY KEY, items TEXT NOT NULL, payment_method TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', expires_at TEXT NOT NULL, terminal_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
-    "CREATE TABLE order_item_ids (public_id TEXT PRIMARY KEY, order_public_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
-    "CREATE TABLE order_inventory_exceptions (id INTEGER PRIMARY KEY AUTOINCREMENT, public_id TEXT NOT NULL UNIQUE, order_id INTEGER NOT NULL, product_id INTEGER NOT NULL, variant_id INTEGER, requested_qty INTEGER NOT NULL, consumed_qty INTEGER NOT NULL, shortfall_qty INTEGER NOT NULL, resolved_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
-    // Just the columns recordPaidOrder's batched settle statement touches.
-    "CREATE TABLE pending_payments (payment_hash TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'pending')",
-    // Outbox rows are born inside the same batch (0032).
-    "CREATE TABLE order_notifications (order_id INTEGER NOT NULL, kind TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, lease_expires_at TEXT, last_error TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), sent_at TEXT, PRIMARY KEY (order_id, kind))",
-  ]) {
-    await db.exec(sql);
-  }
+  const db = new TenantDb(d1, 'demo');
 
   await db
     .prepare(
-      `INSERT INTO products (public_id, name, slug, description, price_cents, currency, stock, active)
-       VALUES ('prod_0123456789', 'Reserved product', 'reserved-product', '', 1200, 'usd', 5, 1)`,
+      `INSERT INTO products (tenant_id, public_id, name, slug, description, price_cents, currency, stock, active)
+       VALUES (:tenant, 'prod_0123456789', 'Reserved product', 'reserved-product', '', 1200, 'usd', 5, 1)`,
     )
     .run();
   const product = await db
-    .prepare("SELECT id FROM products WHERE slug = 'reserved-product'")
+    .prepare("SELECT id FROM products WHERE tenant_id = :tenant AND slug = 'reserved-product'")
     .first();
   assert(product?.id);
 
@@ -68,11 +49,11 @@ try {
   // with more than 50 distinct lines.
   await db
     .prepare(
-      `INSERT INTO products (public_id, name, slug, description, price_cents, currency, stock, active)
-       VALUES ('prod_many123456', 'Many lines', 'many-lines', '', 1, 'usd', 100, 1)`,
+      `INSERT INTO products (tenant_id, public_id, name, slug, description, price_cents, currency, stock, active)
+       VALUES (:tenant, 'prod_many123456', 'Many lines', 'many-lines', '', 1, 'usd', 100, 1)`,
     )
     .run();
-  const manyProduct = await db.prepare("SELECT id FROM products WHERE slug = 'many-lines'").first();
+  const manyProduct = await db.prepare("SELECT id FROM products WHERE tenant_id = :tenant AND slug = 'many-lines'").first();
   const manyId = crypto.randomUUID();
   const manyItems = Array.from({ length: 60 }, (_, index) => ({
     productId: manyProduct.id,
@@ -88,7 +69,7 @@ try {
   const statusExpiryId = crypto.randomUUID();
   assert.equal(await reserveInventory(db, statusExpiryId, [{ ...item, quantity: 1 }], 600, 'demo'), true);
   await db
-    .prepare("UPDATE checkout_reservations SET expires_at = datetime('now', '-1 minute') WHERE public_id = ?")
+    .prepare("UPDATE checkout_reservations SET expires_at = datetime('now', '-1 minute') WHERE tenant_id = :tenant AND public_id = ?")
     .bind(statusExpiryId)
     .run();
   assert.equal(await expireSelfRenderedReservation(db, statusExpiryId), true);
@@ -99,12 +80,12 @@ try {
   // only when their available/sold-out boolean flips.
   await db
     .prepare(
-      `INSERT INTO products (public_id, name, slug, description, price_cents, currency, stock, active)
-       VALUES ('prod_abcdefghj', 'Transition product', 'transition-product', '', 1200, 'usd', 7, 1)`,
+      `INSERT INTO products (tenant_id, public_id, name, slug, description, price_cents, currency, stock, active)
+       VALUES (:tenant, 'prod_abcdefghj', 'Transition product', 'transition-product', '', 1200, 'usd', 7, 1)`,
     )
     .run();
   const transitionProduct = await db
-    .prepare("SELECT id FROM products WHERE slug = 'transition-product'")
+    .prepare("SELECT id FROM products WHERE tenant_id = :tenant AND slug = 'transition-product'")
     .first();
   assert(transitionProduct?.id);
   const purges = [];
@@ -154,13 +135,13 @@ try {
 
   await db
     .prepare(
-      `INSERT INTO product_variants (product_id, label, stock)
-       VALUES (?, 'Limited', 2)`,
+      `INSERT INTO product_variants (tenant_id, product_id, label, price_cents, stock)
+       VALUES (:tenant, ?, 'Limited', 1200, 2)`,
     )
     .bind(transitionProduct.id)
     .run();
   const transitionVariant = await db
-    .prepare("SELECT id FROM product_variants WHERE product_id = ? AND label = 'Limited'")
+    .prepare("SELECT id FROM product_variants WHERE tenant_id = :tenant AND product_id = ? AND label = 'Limited'")
     .bind(transitionProduct.id)
     .first();
   assert(transitionVariant?.id);
@@ -194,22 +175,22 @@ try {
     reserveInventory(db, crypto.randomUUID(), [item], 600, 'lightning'),
   ]);
   assert.equal(concurrent.filter(Boolean).length, 1);
-  assert.equal((await db.prepare('SELECT stock FROM products WHERE id = ?').bind(product.id).first()).stock, 1);
+  assert.equal((await db.prepare('SELECT stock FROM products WHERE tenant_id = :tenant AND id = ?').bind(product.id).first()).stock, 1);
 
   const active = await db
-    .prepare("SELECT public_id FROM checkout_reservations WHERE status = 'active'")
+    .prepare("SELECT public_id FROM checkout_reservations WHERE tenant_id = :tenant AND status = 'active'")
     .first();
   assert(active?.public_id);
   await markInventoryReservationPaymentPending(db, active.public_id);
   await db
-    .prepare("UPDATE checkout_reservations SET expires_at = datetime('now', '-1 minute') WHERE public_id = ?")
+    .prepare("UPDATE checkout_reservations SET expires_at = datetime('now', '-1 minute') WHERE tenant_id = :tenant AND public_id = ?")
     .bind(active.public_id)
     .run();
   await releaseExpiredReservations(db);
   assert(await getActiveReservationItems(db, active.public_id));
   assert.equal(await releaseInventoryReservation(db, active.public_id), true);
   assert.equal(await releaseInventoryReservation(db, active.public_id), false);
-  assert.equal((await db.prepare('SELECT stock FROM products WHERE id = ?').bind(product.id).first()).stock, 5);
+  assert.equal((await db.prepare('SELECT stock FROM products WHERE tenant_id = :tenant AND id = ?').bind(product.id).first()).stock, 5);
 
   // Settlement consumes an active hold once; duplicate delivery is a no-op.
   const reservationId = crypto.randomUUID();
@@ -226,23 +207,23 @@ try {
   };
   assert(await recordPaidOrder(db, paid));
   assert.equal(await recordPaidOrder(db, paid), null);
-  assert.equal((await db.prepare('SELECT stock FROM products WHERE id = ?').bind(product.id).first()).stock, 3);
+  assert.equal((await db.prepare('SELECT stock FROM products WHERE tenant_id = :tenant AND id = ?').bind(product.id).first()).stock, 3);
   assert.equal(
-    (await db.prepare('SELECT status FROM checkout_reservations WHERE public_id = ?').bind(reservationId).first()).status,
+    (await db.prepare('SELECT status FROM checkout_reservations WHERE tenant_id = :tenant AND public_id = ?').bind(reservationId).first()).status,
     'settled',
   );
-  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM order_items').first()).n, 1);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM order_items WHERE tenant_id = :tenant').first()).n, 1);
 
   // Demo uses the same hold-and-settle lifecycle: checkout decrements once,
   // approval settles the hold, and settlement cannot decrement a second time.
   await db
     .prepare(
-      `INSERT INTO products (public_id, name, slug, description, price_cents, currency, stock, active)
-       VALUES ('prod_dem0123456', 'Demo product', 'demo-product', '', 900, 'usd', 2, 1)`,
+      `INSERT INTO products (tenant_id, public_id, name, slug, description, price_cents, currency, stock, active)
+       VALUES (:tenant, 'prod_dem0123456', 'Demo product', 'demo-product', '', 900, 'usd', 2, 1)`,
     )
     .run();
   const demoProduct = await db
-    .prepare("SELECT id FROM products WHERE slug = 'demo-product'")
+    .prepare("SELECT id FROM products WHERE tenant_id = :tenant AND slug = 'demo-product'")
     .first();
   assert(demoProduct?.id);
   const demoReservationId = crypto.randomUUID();
@@ -257,7 +238,7 @@ try {
     true,
   );
   assert.equal(
-    (await db.prepare('SELECT stock FROM products WHERE id = ?').bind(demoProduct.id).first()).stock,
+    (await db.prepare('SELECT stock FROM products WHERE tenant_id = :tenant AND id = ?').bind(demoProduct.id).first()).stock,
     1,
   );
   assert(
@@ -273,13 +254,13 @@ try {
     }),
   );
   assert.equal(
-    (await db.prepare('SELECT stock FROM products WHERE id = ?').bind(demoProduct.id).first()).stock,
+    (await db.prepare('SELECT stock FROM products WHERE tenant_id = :tenant AND id = ?').bind(demoProduct.id).first()).stock,
     1,
   );
   assert.equal(
     (
       await db
-        .prepare('SELECT status FROM checkout_reservations WHERE public_id = ?')
+        .prepare('SELECT status FROM checkout_reservations WHERE tenant_id = :tenant AND public_id = ?')
         .bind(demoReservationId)
         .first()
     ).status,
@@ -294,21 +275,21 @@ try {
     true,
   );
   await db
-    .prepare("UPDATE checkout_reservations SET expires_at = datetime('now', '-1 minute') WHERE public_id = ?")
+    .prepare("UPDATE checkout_reservations SET expires_at = datetime('now', '-1 minute') WHERE tenant_id = :tenant AND public_id = ?")
     .bind(expiredDemoId)
     .run();
   await releaseExpiredReservations(db);
   assert.equal(
     (
       await db
-        .prepare('SELECT status FROM checkout_reservations WHERE public_id = ?')
+        .prepare('SELECT status FROM checkout_reservations WHERE tenant_id = :tenant AND public_id = ?')
         .bind(expiredDemoId)
         .first()
     ).status,
     'expired',
   );
   assert.equal(
-    (await db.prepare('SELECT stock FROM products WHERE id = ?').bind(demoProduct.id).first()).stock,
+    (await db.prepare('SELECT stock FROM products WHERE tenant_id = :tenant AND id = ?').bind(demoProduct.id).first()).stock,
     1,
   );
 
@@ -319,15 +300,15 @@ try {
     true,
   );
   await db
-    .prepare("UPDATE checkout_reservations SET expires_at = datetime('now', '-1 minute') WHERE public_id = ?")
+    .prepare("UPDATE checkout_reservations SET expires_at = datetime('now', '-1 minute') WHERE tenant_id = :tenant AND public_id = ?")
     .bind(expiredId)
     .run();
   await releaseExpiredReservations(db);
   assert.equal(
-    (await db.prepare('SELECT status FROM checkout_reservations WHERE public_id = ?').bind(expiredId).first()).status,
+    (await db.prepare('SELECT status FROM checkout_reservations WHERE tenant_id = :tenant AND public_id = ?').bind(expiredId).first()).status,
     'expired',
   );
-  assert.equal((await db.prepare('SELECT stock FROM products WHERE id = ?').bind(product.id).first()).stock, 3);
+  assert.equal((await db.prepare('SELECT stock FROM products WHERE tenant_id = :tenant AND id = ?').bind(product.id).first()).stock, 3);
 
   // Hosted holds never release from the local clock alone: a paid provider
   // webhook may be delayed, so only a verified expiry/failure can return them.
@@ -337,17 +318,17 @@ try {
     true,
   );
   await db
-    .prepare("UPDATE checkout_reservations SET expires_at = datetime('now', '-1 minute') WHERE public_id = ?")
+    .prepare("UPDATE checkout_reservations SET expires_at = datetime('now', '-1 minute') WHERE tenant_id = :tenant AND public_id = ?")
     .bind(hostedId)
     .run();
   await releaseExpiredReservations(db);
   assert.equal(
-    (await db.prepare('SELECT status FROM checkout_reservations WHERE public_id = ?').bind(hostedId).first()).status,
+    (await db.prepare('SELECT status FROM checkout_reservations WHERE tenant_id = :tenant AND public_id = ?').bind(hostedId).first()).status,
     'active',
   );
-  assert.equal((await db.prepare('SELECT stock FROM products WHERE id = ?').bind(product.id).first()).stock, 2);
+  assert.equal((await db.prepare('SELECT stock FROM products WHERE tenant_id = :tenant AND id = ?').bind(product.id).first()).stock, 2);
   assert.equal(await releaseInventoryReservation(db, hostedId), true);
-  assert.equal((await db.prepare('SELECT stock FROM products WHERE id = ?').bind(product.id).first()).stock, 3);
+  assert.equal((await db.prepare('SELECT stock FROM products WHERE tenant_id = :tenant AND id = ?').bind(product.id).first()).stock, 3);
 
   // A pre-0021 pending row has no explicit reservation and keeps legacy stock settlement.
   const legacy = pendingToPaidOrder({
@@ -371,21 +352,21 @@ try {
   assert.equal(legacy.reservationId, undefined);
   assert.equal(legacy.settlePaymentHash, 'legacy-payment');
   await db
-    .prepare("INSERT INTO pending_payments (payment_hash, status) VALUES ('legacy-payment', 'pending')")
+    .prepare("INSERT INTO pending_payments (tenant_id, public_id, payment_hash, backend, amount_total_cents, currency, status) VALUES (:tenant, 'pp-legacy', 'legacy-payment', 'lnbits', 0, 'usd', 'pending')")
     .run();
   assert(await recordPaidOrder(db, legacy));
-  assert.equal((await db.prepare('SELECT stock FROM products WHERE id = ?').bind(product.id).first()).stock, 2);
+  assert.equal((await db.prepare('SELECT stock FROM products WHERE tenant_id = :tenant AND id = ?').bind(product.id).first()).stock, 2);
   // The batched settle: recording the order flipped its pending row.
   assert.equal(
-    (await db.prepare("SELECT status FROM pending_payments WHERE payment_hash = 'legacy-payment'").first()).status,
+    (await db.prepare("SELECT status FROM pending_payments WHERE tenant_id = :tenant AND payment_hash = 'legacy-payment'").first()).status,
     'settled',
   );
   // Outbox rows born atomically with the order — one per email kind, pending.
   assert.equal(
     (await db.prepare(
       `SELECT COUNT(*) AS n FROM order_notifications
-        WHERE state = 'pending'
-          AND order_id = (SELECT id FROM orders WHERE provider_session_id = 'legacy-payment')`,
+        WHERE tenant_id = :tenant AND state = 'pending'
+          AND order_id = (SELECT id FROM orders WHERE tenant_id = :tenant AND provider_session_id = 'legacy-payment')`,
     ).first()).n,
     2,
   );
@@ -393,7 +374,7 @@ try {
   // A reservation-gated order whose reservation is gone must NOT settle its
   // pending row: the guard ties the settle to this batch's claimed order.
   await db
-    .prepare("INSERT INTO pending_payments (payment_hash, status) VALUES ('blocked-payment', 'pending')")
+    .prepare("INSERT INTO pending_payments (tenant_id, public_id, payment_hash, backend, amount_total_cents, currency, status) VALUES (:tenant, 'pp-blocked', 'blocked-payment', 'lnbits', 0, 'usd', 'pending')")
     .run();
   assert.equal(
     await recordPaidOrder(db, {
@@ -409,23 +390,23 @@ try {
     null,
   );
   assert.equal(
-    (await db.prepare("SELECT status FROM pending_payments WHERE payment_hash = 'blocked-payment'").first()).status,
+    (await db.prepare("SELECT status FROM pending_payments WHERE tenant_id = :tenant AND payment_hash = 'blocked-payment'").first()).status,
     'pending',
   );
   // ...and no outbox rows either: no order, no email intent. (6 = the three
   // successful orders above × two kinds; the blocked one added none.)
-  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM order_notifications').first()).n, 6);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM order_notifications WHERE tenant_id = :tenant').first()).n, 6);
 
   // Outbox state machine against REAL D1 — the exact statements outboxStore.ts
   // ships, not a unit-test interpretation of them: claim exclusivity, expired-
   // lease reclaim, the fencing token, and the spent-attempts park.
   const nid = (await db
-    .prepare("SELECT id FROM orders WHERE provider_session_id = 'legacy-payment'")
+    .prepare("SELECT id FROM orders WHERE tenant_id = :tenant AND provider_session_id = 'legacy-payment'")
     .first()).id;
   const KIND = 'customer-receipt';
   const notifRow = () =>
     db
-      .prepare('SELECT state, attempts, lease_expires_at FROM order_notifications WHERE order_id = ? AND kind = ?')
+      .prepare('SELECT state, attempts, lease_expires_at FROM order_notifications WHERE tenant_id = :tenant AND order_id = ? AND kind = ?')
       .bind(nid, KIND)
       .first();
 
@@ -436,7 +417,7 @@ try {
 
   // Lease expires → reclaimable, attempts advance.
   await db
-    .prepare("UPDATE order_notifications SET lease_expires_at = datetime('now', '-1 minute') WHERE order_id = ? AND kind = ?")
+    .prepare("UPDATE order_notifications SET lease_expires_at = datetime('now', '-1 minute') WHERE tenant_id = :tenant AND order_id = ? AND kind = ?")
     .bind(nid, KIND)
     .run();
   assert.equal(await claimNotification(db, nid, KIND), 2);
@@ -454,13 +435,13 @@ try {
     .prepare(
       `UPDATE order_notifications
           SET state = 'processing', attempts = ?, lease_expires_at = datetime('now', '-1 minute'), last_error = NULL
-        WHERE order_id = ? AND kind = 'owner-notification'`,
+        WHERE tenant_id = :tenant AND order_id = ? AND kind = 'owner-notification'`,
     )
     .bind(MAX_ATTEMPTS, nid)
     .run();
   assert.equal(await claimNotification(db, nid, 'owner-notification'), null);
   const parked = await db
-    .prepare("SELECT state, last_error FROM order_notifications WHERE order_id = ? AND kind = 'owner-notification'")
+    .prepare("SELECT state, last_error FROM order_notifications WHERE tenant_id = :tenant AND order_id = ? AND kind = 'owner-notification'")
     .bind(nid)
     .first();
   assert.equal(parked.state, 'dead');
@@ -470,10 +451,10 @@ try {
   // If the restored unit was resold before a delayed paid event arrives, the
   // paid order still lands once and records a resolvable inventory exception.
   await db.prepare(
-    `INSERT INTO products (public_id, name, slug, description, price_cents, currency, stock, active)
-     VALUES ('prod_late123456', 'Late digital', 'late-digital', '', 700, 'usd', 1, 1)`,
+    `INSERT INTO products (tenant_id, public_id, name, slug, description, price_cents, currency, stock, active)
+     VALUES (:tenant, 'prod_late123456', 'Late digital', 'late-digital', '', 700, 'usd', 1, 1)`,
   ).run();
-  const lateProduct = await db.prepare("SELECT id FROM products WHERE slug = 'late-digital'").first();
+  const lateProduct = await db.prepare("SELECT id FROM products WHERE tenant_id = :tenant AND slug = 'late-digital'").first();
   const latePublicId = crypto.randomUUID();
   const lateItem = {
     productId: lateProduct.id,
@@ -489,11 +470,11 @@ try {
   const beforeTerminal = await getSettlementReservation(db, latePublicId);
   assert.ok(beforeTerminal?.items[0].publicId?.startsWith('itm_'));
   await db
-    .prepare("UPDATE checkout_reservations SET expires_at = datetime('now', '-1 minute') WHERE public_id = ?")
+    .prepare("UPDATE checkout_reservations SET expires_at = datetime('now', '-1 minute') WHERE tenant_id = :tenant AND public_id = ?")
     .bind(latePublicId)
     .run();
   await releaseExpiredReservations(db);
-  await db.prepare('UPDATE products SET stock = 0 WHERE id = ?').bind(lateProduct.id).run();
+  await db.prepare('UPDATE products SET stock = 0 WHERE tenant_id = :tenant AND id = ?').bind(lateProduct.id).run();
   const terminal = await getSettlementReservation(db, latePublicId);
   assert.equal(terminal?.status, 'expired');
   const lateOrder = {
@@ -509,13 +490,13 @@ try {
   assert(await recordPaidOrder(db, lateOrder));
   assert.equal(await recordPaidOrder(db, lateOrder), null, 'redelivery is idempotent');
   const lateSaved = await db
-    .prepare("SELECT public_id, file_key, file_name FROM order_items WHERE order_id = (SELECT id FROM orders WHERE provider_session_id = 'late-paid-session')")
+    .prepare("SELECT public_id, file_key, file_name FROM order_items WHERE tenant_id = :tenant AND order_id = (SELECT id FROM orders WHERE tenant_id = :tenant AND provider_session_id = 'late-paid-session')")
     .first();
   assert.equal(lateSaved.public_id, beforeTerminal.items[0].publicId);
   assert.equal(lateSaved.file_key, 'deliverables/file-a.pdf');
   assert.equal(lateSaved.file_name, 'file-a.pdf');
   const exception = await db
-    .prepare("SELECT public_id, requested_qty, consumed_qty, shortfall_qty FROM order_inventory_exceptions WHERE order_id = (SELECT id FROM orders WHERE provider_session_id = 'late-paid-session')")
+    .prepare("SELECT public_id, requested_qty, consumed_qty, shortfall_qty FROM order_inventory_exceptions WHERE tenant_id = :tenant AND order_id = (SELECT id FROM orders WHERE tenant_id = :tenant AND provider_session_id = 'late-paid-session')")
     .first();
   assert.ok(exception.public_id.startsWith('iexc_'));
   assert.deepEqual(
@@ -540,10 +521,10 @@ try {
   // fresh one instead, an agent that already polled `confirming` would see the
   // item's identity change under it at `paid`.
   await db.prepare(
-    `INSERT INTO products (public_id, name, slug, description, price_cents, currency, stock, active)
-     VALUES ('prod_rollback1234', 'Rollback tee', 'rollback-tee', '', 500, 'usd', 5, 1)`,
+    `INSERT INTO products (tenant_id, public_id, name, slug, description, price_cents, currency, stock, active)
+     VALUES (:tenant, 'prod_rollback1234', 'Rollback tee', 'rollback-tee', '', 500, 'usd', 5, 1)`,
   ).run();
-  const rollbackProduct = await db.prepare("SELECT id FROM products WHERE slug = 'rollback-tee'").first();
+  const rollbackProduct = await db.prepare("SELECT id FROM products WHERE tenant_id = :tenant AND slug = 'rollback-tee'").first();
   const r2PublicId = crypto.randomUUID();
   const r2ItemId = 'itm_r2publish01';
   const r2Items = [
@@ -554,14 +535,14 @@ try {
   await db.batch([
     db
       .prepare(
-        `INSERT INTO checkout_reservations (public_id, items, payment_method, status, expires_at)
-         VALUES (?, ?, 'stripe', 'active', datetime('now', '+30 minutes'))`,
+        `INSERT INTO checkout_reservations (tenant_id, public_id, items, payment_method, status, expires_at)
+         VALUES (:tenant, ?, ?, 'stripe', 'active', datetime('now', '+30 minutes'))`,
       )
       .bind(r2PublicId, JSON.stringify(r2Items)),
     db
-      .prepare('INSERT INTO order_item_ids (public_id, order_public_id) VALUES (?, ?)')
+      .prepare('INSERT INTO order_item_ids (tenant_id, public_id, order_public_id) VALUES (:tenant, ?, ?)')
       .bind(r2ItemId, r2PublicId),
-    db.prepare('UPDATE products SET stock = stock - 1 WHERE id = ?').bind(rollbackProduct.id),
+    db.prepare('UPDATE products SET stock = stock - 1 WHERE tenant_id = :tenant AND id = ?').bind(rollbackProduct.id),
   ]);
 
   const r2Snapshot = await getSettlementReservation(db, r2PublicId);
@@ -581,17 +562,17 @@ try {
   );
   const r2Settled = await db
     .prepare(
-      "SELECT public_id FROM order_items WHERE order_id = (SELECT id FROM orders WHERE provider_session_id = 'r2-reservation-r1-settlement')",
+      "SELECT public_id FROM order_items WHERE tenant_id = :tenant AND order_id = (SELECT id FROM orders WHERE tenant_id = :tenant AND provider_session_id = 'r2-reservation-r1-settlement')",
     )
     .first();
   assert.equal(r2Settled.public_id, r2ItemId, 'settlement preserved the identity instead of minting a new one');
   const r2Claims = await db
-    .prepare('SELECT COUNT(*) AS n FROM order_item_ids WHERE order_public_id = ?')
+    .prepare('SELECT COUNT(*) AS n FROM order_item_ids WHERE tenant_id = :tenant AND order_public_id = ?')
     .bind(r2PublicId)
     .first();
   assert.equal(r2Claims.n, 1, 'no duplicate claim was minted for an already-claimed identity');
   assert.equal(
-    (await db.prepare('SELECT stock FROM products WHERE id = ?').bind(rollbackProduct.id).first()).stock,
+    (await db.prepare('SELECT stock FROM products WHERE tenant_id = :tenant AND id = ?').bind(rollbackProduct.id).first()).stock,
     4,
     'an active reservation is not decremented twice at settlement',
   );
@@ -604,8 +585,8 @@ try {
   const r2StatusItemId = 'itm_r2status01';
   await db
     .prepare(
-      `INSERT INTO checkout_reservations (public_id, items, payment_method, status, expires_at)
-       VALUES (?, ?, 'stripe', 'active', datetime('now', '+30 minutes'))`,
+      `INSERT INTO checkout_reservations (tenant_id, public_id, items, payment_method, status, expires_at)
+       VALUES (:tenant, ?, ?, 'stripe', 'active', datetime('now', '+30 minutes'))`,
     )
     .bind(
       r2StatusPublicId,
@@ -619,7 +600,7 @@ try {
   assert.equal(confirming.items[0].publicId, r2StatusItemId, 'and reports the identity it already published');
 
   await db
-    .prepare("UPDATE checkout_reservations SET status = 'expired', terminal_at = datetime('now') WHERE public_id = ?")
+    .prepare("UPDATE checkout_reservations SET status = 'expired', terminal_at = datetime('now') WHERE tenant_id = :tenant AND public_id = ?")
     .bind(r2StatusPublicId)
     .run();
   const terminalSnapshot = await getReservationStatusSnapshot(db, r2StatusPublicId);
@@ -632,19 +613,19 @@ try {
   // snapshot — otherwise the paid order records no file_key and the
   // entitlement is destroyed permanently, unrecoverable by rolling forward.
   await db.prepare(
-    `INSERT INTO products (public_id, name, slug, description, price_cents, currency, stock, active,
+    `INSERT INTO products (tenant_id, public_id, name, slug, description, price_cents, currency, stock, active,
                            file_key, file_name, file_mime, file_size_bytes)
-     VALUES ('prod_r4attached01', 'Attached guide', 'attached-guide', '', 900, 'usd', 2, 1,
+     VALUES (:tenant, 'prod_r4attached01', 'Attached guide', 'attached-guide', '', 900, 'usd', 2, 1,
              'deliverables/attached/guide.pdf', 'guide.pdf', 'application/pdf', 4096)`,
   ).run();
-  const attachedProduct = await db.prepare("SELECT id FROM products WHERE slug = 'attached-guide'").first();
+  const attachedProduct = await db.prepare("SELECT id FROM products WHERE tenant_id = :tenant AND slug = 'attached-guide'").first();
   const r3PublicId = crypto.randomUUID();
   // Drive the REAL builder over a file-bearing product row, not a hand-written
   // item: hand-writing the snapshot would pass even if checkout stopped copying
   // the entitlement, gated it at the wrong release, or dropped a field — which
   // is the entire failure this case exists to catch.
   const attachedRow = await db
-    .prepare('SELECT * FROM products WHERE id = ?')
+    .prepare('SELECT * FROM products WHERE tenant_id = :tenant AND id = ?')
     .bind(attachedProduct.id)
     .first();
   const [r3Item] = reservationItems([
@@ -678,7 +659,7 @@ try {
     .prepare(
       `SELECT public_id, file_key, file_name, file_mime, file_size_bytes
          FROM order_items
-        WHERE order_id = (SELECT id FROM orders WHERE provider_session_id = 'r4-attached-r3-checkout')`,
+        WHERE tenant_id = :tenant AND order_id = (SELECT id FROM orders WHERE tenant_id = :tenant AND provider_session_id = 'r4-attached-r3-checkout')`,
     )
     .first();
   assert.deepEqual(
@@ -696,10 +677,10 @@ try {
   // item identities is not equivalent under a Release 4 build, because that
   // build mints them before constructing its claim statements.
   await db.prepare(
-    `INSERT INTO products (public_id, name, slug, description, price_cents, currency, stock, active)
-     VALUES ('prod_purgeboundary', 'Last one', 'last-one', '', 400, 'usd', 1, 1)`,
+    `INSERT INTO products (tenant_id, public_id, name, slug, description, price_cents, currency, stock, active)
+     VALUES (:tenant, 'prod_purgeboundary', 'Last one', 'last-one', '', 400, 'usd', 1, 1)`,
   ).run();
-  const purgeProduct = await db.prepare("SELECT id FROM products WHERE slug = 'last-one'").first();
+  const purgeProduct = await db.prepare("SELECT id FROM products WHERE tenant_id = :tenant AND slug = 'last-one'").first();
   const purged = [];
   assert.equal(
     await reserveInventory(
@@ -719,5 +700,5 @@ try {
 
   console.log('Reservation integration passed: concurrency + pending + terminal settlement + inventory exception + legacy + cross-release rollback + stock purge offset');
 } finally {
-  await mf.dispose();
+  await dispose();
 }

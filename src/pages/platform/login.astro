@@ -6,7 +6,7 @@ import { authConfigured } from '../../features/auth/derive';
 import { captureLink, devCapture } from '../../features/auth/delivery';
 import { PLATFORM_COOKIE, isPlatformAdmin, issuePlatformLink, recentPlatformLink, resolveOperator } from '../../features/platform/platformAuth';
 import { platformAudit } from '../../features/platform/actions';
-import { getRegistry } from '../../features/tenant/registry';
+import { getPlatformEntry } from '../../features/tenant/registry';
 
 // Operator sign-in: an emailed single-use link, like the store admins. The form answers the same way for every
 // address, so it cannot be used to learn who the operators are.
@@ -24,8 +24,8 @@ if (Astro.request.method === 'POST' && !notConfigured) {
   } else {
     if (isPlatformAdmin(email) && !(await recentPlatformLink(email))) {
       const link = await issuePlatformLink(email);
-      const origin = Astro.url?.origin || getRegistry().platform?.canonicalOrigin;
-      const url = `${origin}/platform/verify?token=${encodeURIComponent(link.token)}`;
+      const origin = Astro.url?.origin || getPlatformEntry()?.canonicalOrigin;
+      const url = `${origin}/op/verify?token=${encodeURIComponent(link.token)}`;
       if (devCapture()) {
         captureLink({ slug: '_platform', email, kind: 'login', url });
       } else {

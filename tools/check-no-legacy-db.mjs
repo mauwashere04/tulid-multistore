@@ -1,6 +1,6 @@
-// Ban check: the legacy single-store D1 binding (`env.DB`) must not be used anywhere in src/ outside
-// src/features/tenant/. Every request reads its store's database through tenantDb() instead, so a missed
-// conversion cannot silently read the wrong store.
+// Ban check: the legacy single-store D1 binding (`env.DB`) and the pooled binding itself (`env.DB_POOL`) must not be
+// used anywhere in src/ outside src/features/tenant/. Every request reads its store's data through tenantDb() (and the
+// registry through platformDb()) instead, so a missed conversion cannot silently read the wrong store.
 //
 //   node tools/check-no-legacy-db.mjs            ban check (exit 1 on any violation not in the allowlist)
 //   node tools/check-no-legacy-db.mjs --count    print the legacy-use count per file, tests counted separately
@@ -22,6 +22,11 @@ const PATTERNS = [
   /\benv\s*\[\s*['"]DB['"]\s*\]/g,
   /\{[^{}]*\bDB\b(?!_)[^{}]*\}\s*=\s*[\w.$?]*\benv\b/g,
   /\blocals\.runtime\.env\.DB\b/g,
+  // The pooled database. Application code reaches it through tenantDb() / platformDb(), never the binding itself.
+  /\benv\s*\??\.\s*DB_POOL\b/g,
+  /\benv\s*\[\s*['"]DB_POOL['"]\s*\]/g,
+  /\{[^{}]*\bDB_POOL\b[^{}]*\}\s*=\s*[\w.$?]*\benv\b/g,
+  /\blocals\.runtime\.env\.DB_POOL\b/g,
 ];
 
 function walk(dir) {
@@ -93,6 +98,6 @@ if (violations.length === 0) {
   console.log(`check-no-legacy-db: OK (0 legacy env.DB uses outside ${EXEMPT_DIR}${used.length ? `, ${used.length} allowlisted file(s)` : ''})`);
   process.exit(0);
 }
-console.error('check-no-legacy-db: FAIL. env.DB (the legacy binding) is banned in src/. Use tenantDb() from src/features/tenant/context.ts.');
+console.error('check-no-legacy-db: FAIL. env.DB and env.DB_POOL are banned in src/. Use tenantDb() / platformDb() from src/features/tenant/context.ts.');
 for (const v of violations) for (const h of v.hits) console.error(`  ${v.file}:${h.line}  ${h.text}`);
 process.exit(1);

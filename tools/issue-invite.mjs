@@ -1,6 +1,6 @@
 // Local development: issue an admin invitation link for a tenant, with no email provider.
 //   node tools/issue-invite.mjs --slug alpha --email owner@alpha.test [--role owner|staff]
-// Writes the invite row into that tenant's local D1 and prints the link. Open it in a browser on the tenant host
+// Writes the invite row into the local pooled database (DB_POOL) and prints the link. Open it in a browser on the store host (or, for a store with no hostname, on the platform host)
 // (e.g. http://alpha.localhost:8787/...). Uses AUTH_SECRET from the repo-root .dev.vars. Local only.
 import { issueInvite } from './lib/links.mjs';
 

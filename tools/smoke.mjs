@@ -1,6 +1,6 @@
 // Wait for wrangler dev, then load each path once and print status, size and <title>.
 // Usage: node tools/smoke.mjs [baseUrl] [--as tenant.localhost] [path ...]
-//   default base http://127.0.0.1:8787, default paths  /  /products  /admin
+//   default base http://127.0.0.1:8787, default paths  /  /products  /app
 //   --as sets the Host header (tenant hostname) while still connecting to baseUrl.
 import { existsSync, readFileSync } from 'node:fs';
 import { req, waitForServer } from './lib/req.mjs';
@@ -16,11 +16,11 @@ for (let i = 0; i < argv.length; i++) {
   else if (argv[i].startsWith('http')) base = argv[i];
   else paths.push(argv[i]);
 }
-if (paths.length === 0) paths.push('/', '/products', '/admin');
+if (paths.length === 0) paths.push('/', '/products', '/app');
 
 await waitForServer(base);
 
-// Send the saved admin cookie (from tools/setup-store.mjs) when present, so /admin paths can load.
+// Send the saved admin cookie (from tools/setup-store.mjs) when present, so /app paths can load.
 const cookieFile = new URL('../.spike/admin-cookie.txt', import.meta.url);
 const cookie = existsSync(cookieFile) ? readFileSync(cookieFile, 'utf8').trim() : '';
 

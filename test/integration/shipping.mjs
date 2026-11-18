@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { Miniflare } from 'miniflare';
+import { openPoolDb } from '../helpers/pool-db.ts';
+import { TenantDb } from '../../src/features/tenant/tenantDb.ts';
 import {
   SHIPPING_CONFIG_KEY,
   SHIPPING_SCHEMA_VERSION,
@@ -31,15 +32,10 @@ import { fulfillOrder } from '../../src/features/orders/db.ts';
 // path, that the fingerprint-guarded replacement refuses to clobber a repair made
 // meanwhile, and that the missing-weight count reflects real variant inheritance.
 //
-// Schema is hand-rolled to the production shape, matching test-menus.mjs.
-// test/integration/d1-integration.sh remains the sole full-migration gate.
+// The schema is the real pooled one (migrations-pool/), with one store's TenantDb on top of it; every statement here names
+// its store with :tenant, as the Worker's tenantDb() requires.
 
-const mf = new Miniflare({
-  modules: true,
-  script: 'export default { fetch() { return new Response("ok") } }',
-  compatibilityDate: '2026-07-20',
-  d1Databases: ['DB'],
-});
+const { d1, dispose } = await openPoolDb();
 
 let failures = 0;
 const check = async (name, fn) => {
@@ -52,51 +48,6 @@ const check = async (name, fn) => {
   }
 };
 
-const SCHEMA = `
-  CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL,
-                         updated_at TEXT NOT NULL DEFAULT (datetime('now')));
-  CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
-                         active INTEGER NOT NULL DEFAULT 1,
-                         weight_grams INTEGER,
-                         requires_shipping INTEGER NOT NULL DEFAULT 1);
-  CREATE TABLE product_variants (id INTEGER PRIMARY KEY AUTOINCREMENT,
-                                 product_id INTEGER NOT NULL, label TEXT NOT NULL,
-                                 active INTEGER NOT NULL DEFAULT 1,
-                                 weight_grams INTEGER);
-
-  CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT,
-                       public_id TEXT UNIQUE, email TEXT,
-                       status TEXT NOT NULL DEFAULT 'paid',
-                       fulfillment_status TEXT NOT NULL DEFAULT 'unfulfilled',
-                       tracking_carrier TEXT, tracking_number TEXT,
-                       fulfilled_at TEXT, label_url TEXT, delivery_method TEXT);
-  CREATE TABLE shipping_labels (order_id INTEGER PRIMARY KEY,
-                                status TEXT NOT NULL, shipment_id TEXT NOT NULL,
-                                rate_id TEXT, transaction_id TEXT, provider TEXT,
-                                service TEXT, amount_cents INTEGER,
-                                tracking_number TEXT, label_url TEXT, error TEXT,
-                                claim_token TEXT,
-                                created_at TEXT NOT NULL DEFAULT (datetime('now')),
-                                updated_at TEXT NOT NULL DEFAULT (datetime('now')));
-  CREATE TABLE shipping_label_attempts (
-                                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                                order_id INTEGER NOT NULL,
-                                claim_token TEXT NOT NULL UNIQUE,
-                                outcome TEXT NOT NULL,
-                                shipment_id TEXT NOT NULL, rate_id TEXT,
-                                transaction_id TEXT, provider TEXT, service TEXT,
-                                amount_cents INTEGER, tracking_number TEXT,
-                                label_url TEXT, error TEXT,
-                                created_at TEXT NOT NULL,
-                                settled_at TEXT NOT NULL DEFAULT (datetime('now')));
-  CREATE TABLE order_notifications (order_id INTEGER NOT NULL, kind TEXT NOT NULL,
-                                    state TEXT NOT NULL DEFAULT 'pending',
-                                    attempts INTEGER NOT NULL DEFAULT 0,
-                                    lease_expires_at TEXT, last_error TEXT,
-                                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-                                    sent_at TEXT, PRIMARY KEY (order_id, kind));
-`;
-
 const zone = (name = 'United States', amountCents = 600) => ({
   name,
   countries: ['US'],
@@ -106,23 +57,17 @@ const zone = (name = 'United States', amountCents = 600) => ({
 
 const document = (overrides = {}) => ({ enabled: true, packageWeightGrams: 0, zones: [zone()], ...overrides });
 
+/** A clean store for each check: its rows are emptied and the id counters restart, so fixtures can use literal ids. */
 async function freshDb() {
-  const db = await mf.getD1Database('DB');
-  await db.exec('DROP TABLE IF EXISTS settings');
-  await db.exec('DROP TABLE IF EXISTS products');
-  await db.exec('DROP TABLE IF EXISTS product_variants');
-  await db.exec('DROP TABLE IF EXISTS shipping_label_attempts');
-  await db.exec('DROP TABLE IF EXISTS shipping_labels');
-  await db.exec('DROP TABLE IF EXISTS orders');
-  await db.exec('DROP TABLE IF EXISTS order_notifications');
-  for (const stmt of SCHEMA.split(';').map((s) => s.trim()).filter(Boolean)) {
-    await db.exec(stmt.replace(/\s+/g, ' '));
+  for (const table of ['shipping_label_attempts', 'shipping_labels', 'order_notifications', 'orders', 'product_variants', 'products', 'settings']) {
+    await d1.prepare(`DELETE FROM ${table}`).run();
   }
-  return db;
+  await d1.prepare("DELETE FROM sqlite_sequence WHERE name IN ('orders', 'products', 'product_variants', 'shipping_label_attempts')").run();
+  return new TenantDb(d1, 'demo');
 }
 
 const readRaw = async (db) =>
-  (await db.prepare('SELECT value FROM settings WHERE key = ?').bind(SHIPPING_CONFIG_KEY).first())
+  (await db.prepare('SELECT value FROM settings WHERE tenant_id = :tenant AND key = ?').bind(SHIPPING_CONFIG_KEY).first())
     ?.value ?? null;
 
 console.log('shipping (D1)');
@@ -169,7 +114,7 @@ await check('a stale write returns conflict and changes nothing', async () => {
 
 await check('invalid existing JSON cannot be overwritten by the ordinary save path', async () => {
   const db = await freshDb();
-  await db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').bind(SHIPPING_CONFIG_KEY, '{ broken').run();
+  await db.prepare('INSERT INTO settings (tenant_id, key, value) VALUES (:tenant, ?, ?)').bind(SHIPPING_CONFIG_KEY, '{ broken').run();
   const result = await saveRuntimeShippingConfig(db, 0, document());
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'conflict');
@@ -178,7 +123,7 @@ await check('invalid existing JSON cannot be overwritten by the ordinary save pa
 
 await check('replace succeeds when the guarded raw value is unchanged', async () => {
   const db = await freshDb();
-  await db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').bind(SHIPPING_CONFIG_KEY, '{ broken').run();
+  await db.prepare('INSERT INTO settings (tenant_id, key, value) VALUES (:tenant, ?, ?)').bind(SHIPPING_CONFIG_KEY, '{ broken').run();
   const fingerprint = await fingerprintRawConfig('{ broken');
   const result = await replaceInvalidShippingConfig(db, fingerprint, document());
   assert.equal(result.ok, true);
@@ -187,7 +132,7 @@ await check('replace succeeds when the guarded raw value is unchanged', async ()
 
 await check('replace returns conflict when another tab repaired it first', async () => {
   const db = await freshDb();
-  await db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').bind(SHIPPING_CONFIG_KEY, '{ broken').run();
+  await db.prepare('INSERT INTO settings (tenant_id, key, value) VALUES (:tenant, ?, ?)').bind(SHIPPING_CONFIG_KEY, '{ broken').run();
   // The merchant loaded the page against the broken value…
   const staleFingerprint = await fingerprintRawConfig('{ broken');
   // …and another tab repaired it before they pressed the button.
@@ -196,7 +141,7 @@ await check('replace returns conflict when another tab repaired it first', async
     revision: 1,
     ...document({ zones: [zone('Repaired', 800)] }),
   });
-  await db.prepare('UPDATE settings SET value = ? WHERE key = ?').bind(repaired, SHIPPING_CONFIG_KEY).run();
+  await db.prepare('UPDATE settings SET value = ? WHERE tenant_id = :tenant AND key = ?').bind(repaired, SHIPPING_CONFIG_KEY).run();
 
   const result = await replaceInvalidShippingConfig(db, staleFingerprint, document());
   assert.equal(result.ok, false);
@@ -218,12 +163,12 @@ await check('missing-weight count honours variant inheritance', async () => {
   const db = await freshDb();
   const addProduct = (id, weight, requires = 1, active = 1) =>
     db
-      .prepare('INSERT INTO products (id, name, active, weight_grams, requires_shipping) VALUES (?, ?, ?, ?, ?)')
+      .prepare('INSERT INTO products (tenant_id, id, name, price_cents, active, weight_grams, requires_shipping) VALUES (:tenant, ?, ?, 0, ?, ?, ?)')
       .bind(id, `P${id}`, active, weight, requires)
       .run();
   const addVariant = (productId, weight, active = 1) =>
     db
-      .prepare('INSERT INTO product_variants (product_id, label, active, weight_grams) VALUES (?, ?, ?, ?)')
+      .prepare('INSERT INTO product_variants (tenant_id, product_id, label, price_cents, active, weight_grams) VALUES (:tenant, ?, ?, 0, ?, ?)')
       .bind(productId, 'S', active, weight)
       .run();
 
@@ -252,8 +197,8 @@ console.log('\nshipping labels (D1)');
 const addOrder = async (db, id, over = {}) => {
   await db
     .prepare(
-      `INSERT INTO orders (id, public_id, status, fulfillment_status, delivery_method)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO orders (tenant_id, id, public_id, amount_total_cents, status, fulfillment_status, delivery_method)
+       VALUES (:tenant, ?, ?, 0, ?, ?, ?)`,
     )
     .bind(id, `ord_label_${id}`, over.status ?? 'paid', over.fulfillment ?? 'unfulfilled', 'delivery' in over ? over.delivery : 'shipping')
     .run();
@@ -313,7 +258,7 @@ await check('a submitted claim can never be discarded or replaced — at any age
   // reopening locally is how two real charges happen. Only provider
   // reconciliation (→ purchased or failed) settles it.
   await db
-    .prepare(`UPDATE shipping_labels SET updated_at = datetime('now', '-' || ? || ' seconds') WHERE order_id = 1`)
+    .prepare(`UPDATE shipping_labels SET updated_at = datetime('now', '-' || ? || ' seconds') WHERE tenant_id = :tenant AND order_id = 1`)
     .bind(PURCHASE_LEASE_SECONDS * 10)
     .run();
   assert.equal(await discardLabelAttempt(db, 1), false, 'stale claim still must not discard');
@@ -328,7 +273,7 @@ await check('manual fulfillment loses to an in-flight purchase, and vice versa',
   await claimPurchase(db, 1, 'rate_1');
   // The claim is live: the manual path must refuse rather than race the charge.
   assert.equal(await fulfillOrder(db, 1, 'usps', 'MANUAL-1'), false);
-  const order = await db.prepare('SELECT fulfillment_status FROM orders WHERE id = 1').first();
+  const order = await db.prepare('SELECT fulfillment_status FROM orders WHERE tenant_id = :tenant AND id = 1').first();
   assert.equal(order.fulfillment_status, 'unfulfilled');
   // And the mirror: once manually fulfilled (no label row), a claim cannot start.
   await addOrder(db, 2);
@@ -344,7 +289,7 @@ await check('a forced fulfillment mid-purchase surfaces as a reconciliation stat
   // Simulate the guard being bypassed (e.g. a pre-guard deploy still running):
   // force-fulfil directly, then let the provider success land.
   await db
-    .prepare(`UPDATE orders SET fulfillment_status = 'fulfilled', tracking_number = 'MANUAL-X' WHERE id = 1`)
+    .prepare(`UPDATE orders SET fulfillment_status = 'fulfilled', tracking_number = 'MANUAL-X' WHERE tenant_id = :tenant AND id = 1`)
     .run();
   const result = await recordPurchased(db, 1, raceClaim.claimToken, {
     transactionId: 'txn_race',
@@ -359,7 +304,7 @@ await check('a forced fulfillment mid-purchase surfaces as a reconciliation stat
   assert.equal(result.orderFulfilled, false, 'zero-row order update is reported, not swallowed');
   // The shipped email must NOT go out carrying the manual tracking number.
   const note = await db
-    .prepare(`SELECT 1 FROM order_notifications WHERE order_id = 1 AND kind = 'order-shipped'`)
+    .prepare(`SELECT 1 FROM order_notifications WHERE tenant_id = :tenant AND order_id = 1 AND kind = 'order-shipped'`)
     .first();
   assert.equal(note, null, 'no shipped email for a tracking number that did not land');
 });
@@ -373,7 +318,7 @@ await check('a late completion of a stale submitted claim records durably', asyn
   // provider call finally lands, the success is recorded like any other — the
   // paid label ends up durable in D1, not stranded in a redirect message.
   await db
-    .prepare(`UPDATE shipping_labels SET updated_at = datetime('now', '-' || ? || ' seconds') WHERE order_id = 1`)
+    .prepare(`UPDATE shipping_labels SET updated_at = datetime('now', '-' || ? || ' seconds') WHERE tenant_id = :tenant AND order_id = 1`)
     .bind(PURCHASE_LEASE_SECONDS * 10)
     .run();
   const late = await recordPurchased(db, 1, attemptA.claimToken, {
@@ -431,7 +376,7 @@ await check('a refund during the provider call blocks fulfillment and the email'
   await recordQuote(db, 1, 'shp_a');
   const claim = await claimPurchase(db, 1, 'rate_1');
   // The order is refunded while Shippo processes the purchase.
-  await db.prepare(`UPDATE orders SET status = 'refunded' WHERE id = 1`).run();
+  await db.prepare(`UPDATE orders SET status = 'refunded' WHERE tenant_id = :tenant AND id = 1`).run();
   const result = await recordPurchased(db, 1, claim.claimToken, {
     transactionId: 'txn_refund',
     provider: 'USPS',
@@ -445,11 +390,11 @@ await check('a refund during the provider call blocks fulfillment and the email'
   // marked shipped and the customer is not told their refund is on its way.
   assert.equal(result.recorded, true);
   assert.equal(result.orderFulfilled, false);
-  const order = await db.prepare('SELECT fulfillment_status, tracking_number FROM orders WHERE id = 1').first();
+  const order = await db.prepare('SELECT fulfillment_status, tracking_number FROM orders WHERE tenant_id = :tenant AND id = 1').first();
   assert.equal(order.fulfillment_status, 'unfulfilled');
   assert.equal(order.tracking_number, null);
   const note = await db
-    .prepare(`SELECT 1 FROM order_notifications WHERE order_id = 1 AND kind = 'order-shipped'`)
+    .prepare(`SELECT 1 FROM order_notifications WHERE tenant_id = :tenant AND order_id = 1 AND kind = 'order-shipped'`)
     .first();
   assert.equal(note, null, 'no shipped email for a refunded order');
   const row = await getLabelRecord(db, 1);
@@ -567,12 +512,12 @@ await check('recordPurchased lands label, fulfillment, and the shipped email in 
   const record = await getLabelRecord(db, 1);
   assert.equal(record.status, 'purchased');
   assert.equal(record.transaction_id, 'txn_1');
-  const order = await db.prepare('SELECT * FROM orders WHERE id = 1').first();
+  const order = await db.prepare('SELECT * FROM orders WHERE tenant_id = :tenant AND id = 1').first();
   assert.equal(order.fulfillment_status, 'fulfilled');
   assert.equal(order.tracking_number, '9400tracking');
   assert.equal(order.label_url, 'https://labels.example/1.pdf');
   const note = await db
-    .prepare(`SELECT state FROM order_notifications WHERE order_id = 1 AND kind = 'order-shipped'`)
+    .prepare(`SELECT state FROM order_notifications WHERE tenant_id = :tenant AND order_id = 1 AND kind = 'order-shipped'`)
     .first();
   assert.ok(note, 'shipped notification queued in the same batch');
   // A purchased row is untouchable: no discard, no requote.
@@ -580,7 +525,7 @@ await check('recordPurchased lands label, fulfillment, and the shipped email in 
   assert.equal(await recordQuote(db, 1, 'shp_new'), false);
 });
 
-await mf.dispose();
+await dispose();
 if (failures > 0) {
   console.error(`\n${failures} shipping D1 check(s) failed`);
   process.exit(1);

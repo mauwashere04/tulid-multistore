@@ -45,7 +45,7 @@ export const POST: APIRoute = async ({ request, locals, url, redirect }) => {
     const nonce = String(form.get('nonce') ?? '');
     if (actor.role !== 'platform') {
       const row = await tenantDb()
-        .prepare("SELECT role FROM auth_tokens WHERE nonce = ?1 AND kind = 'invite'")
+        .prepare("SELECT role FROM auth_tokens WHERE tenant_id = :tenant AND nonce = ?1 AND kind = 'invite'")
         .bind(nonce)
         .first<{ role: string | null }>();
       if (row?.role !== 'staff') return back('Owners can only revoke staff invitations.');

@@ -14,18 +14,23 @@
 	// Per-instance CLI deploys use scripts/provision-cf.sh, which renders an instance
 	// config from wrangler.template.jsonc (real ids) and restores this file after.
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "minshop",
+	// The Worker name is the public hostname label: https://storepier.<account>.workers.dev (63 characters at most).
+	"name": "storepier",
+	// Launch mode: one Worker on workers.dev, stores at /s/<slug>, no routes. Set explicitly because adding any
+	// `routes` later silently turns workers.dev off on the next deploy unless this says otherwise.
+	"workers_dev": true,
 	"main": "./src/worker.ts",
 	"compatibility_date": "2026-07-20",
 	"compatibility_flags": [
 		"nodejs_compat"
 	],
-	// Recurring jobs. Everything minshop defers was previously driven by incoming
-	// traffic (the notification sweep rides on live settlements; expired inventory
-	// holds are released by the next shopper's reservation), so a quiet store
-	// retried nothing and kept sold-out-looking stock locked. Five minutes is well
-	// inside the reservation TTL and costs one invocation. Handler: src/worker.ts.
-	"triggers": { "crons": ["*/5 * * * *"] },
+	// Recurring jobs. ONE cron trigger, every 2 minutes, drives ONE scheduled() handler (src/worker.ts), which hands
+	// the tick to the dispatcher (src/features/cron/dispatcher.ts). Each job in its registry has its own interval
+	// (a multiple of 2 minutes), so adding a job never adds a trigger. Today: "heartbeat" (a no-op) and
+	// "tenant-sweeps" (inventory holds and notification retries, every 4 minutes). Before the dispatcher this was
+	// one */5 trigger for the sweeps alone; everything minshop defers used to be driven by incoming traffic, so a
+	// quiet store retried nothing and kept sold-out-looking stock locked.
+	"triggers": { "crons": ["*/2 * * * *"] },
 	"observability": {
 		"enabled": true,
 		// Span-level attribution (D1 calls, subrequests, waitUntil work). Full
@@ -70,28 +75,40 @@
 		}
 	],
 	"d1_databases": [
-		// tulid: one D1 per store, picked by Host in src/middleware.ts via src/features/tenant/tenants.json.
-		// There is deliberately NO shared "DB" binding: a code path that forgets the tenant fails loudly instead of
-		// reading another store's data (tools/check-no-legacy-db.mjs enforces it). The database_id values below are
-		// LOCAL placeholders that keep the SQLite files apart; nothing is provisioned on Cloudflare or deployed.
+		// Storepier: ONE pooled D1 holds every store (tenant_id on every row) and the tenant registry. A request
+		// resolves hostname -> tenant_hostnames -> tenant (+ shard) and reaches data only through tenantDb() /
+		// platformDb() (src/features/tenant/context.ts); tools/check-no-legacy-db.mjs bans the raw binding in src/.
+		// Adding a store inserts registry rows: no new binding, no redeploy. The database_id is a LOCAL placeholder
+		// that names the SQLite file; replace it with the real id when the pool is created on Cloudflare (not done
+		// in this change: nothing is provisioned or deployed).
 		{
-			"binding": "DB_ALPHA",
-			"database_name": "tulid-alpha",
-			"database_id": "00000000-0000-4000-8000-0000000000a1",
-			"migrations_dir": "migrations"
-		},
-		{
-			"binding": "DB_BETA",
-			"database_name": "tulid-beta",
-			"database_id": "00000000-0000-4000-8000-0000000000b2",
-			"migrations_dir": "migrations"
-		},
-		{
-			"binding": "DB_GAMMA",
-			"database_name": "tulid-gamma",
-			"database_id": "00000000-0000-4000-8000-cee4f31fe449",
-			"migrations_dir": "migrations"
+			"binding": "DB_POOL",
+			"database_name": "storepier-pool",
+			"database_id": "00000000-0000-4000-8000-000000000001",
+			"migrations_dir": "migrations-pool"
 		}
+		// OLD per-store databases, kept commented until you confirm the move to DB_POOL. Nothing in src/ reads them
+		// any more. scripts/migrate-to-pool.mjs does not need them uncommented: it writes a temporary config under
+		// .wrangler/tmp that declares them (same database_id values, so the same local SQLite files) and reads them
+		// with --local only. Delete these three entries once the row counts have been accepted.
+		// {
+		// 	"binding": "DB_ALPHA",
+		// 	"database_name": "tulid-alpha",
+		// 	"database_id": "00000000-0000-4000-8000-0000000000a1",
+		// 	"migrations_dir": "migrations"
+		// },
+		// {
+		// 	"binding": "DB_BETA",
+		// 	"database_name": "tulid-beta",
+		// 	"database_id": "00000000-0000-4000-8000-0000000000b2",
+		// 	"migrations_dir": "migrations"
+		// },
+		// {
+		// 	"binding": "DB_GAMMA",
+		// 	"database_name": "tulid-gamma",
+		// 	"database_id": "00000000-0000-4000-8000-cee4f31fe449",
+		// 	"migrations_dir": "migrations"
+		// }
 	],
 	// tulid: platform dashboard state (provisioning jobs, operator sign-in nonces, mock-provisioner state). A KV namespace
 	// does not count toward the 10-database D1 limit. No "id" here: local development keeps it in .wrangler/state; a

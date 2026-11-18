@@ -1,8 +1,8 @@
 ---
-import { canonicalOrigin } from '../features/tenant/context';
+import { currentTenant } from '../features/tenant/context';
+import { storeBasePath, storeOrigin, storeUrl } from '../features/tenant/storeUrl';
 import { env } from 'cloudflare:workers';
 import { getConfig } from '../config';
-import { publicOrigin } from '../features/http/origin';
 import { normalizeSearchQuery } from '../features/search/query';
 import { EMPTY_MENUS, visibleItems } from '../features/navigation/db';
 import { getEmailProvider } from '../features/email';
@@ -74,9 +74,19 @@ const query =
     : '';
 
 const desc = (description ?? `Shop ${storeName}.`).slice(0, 160);
-const origin = publicOrigin(Astro.url.origin, canonicalOrigin());
-const canonical = canonicalOverride ?? new URL(Astro.url.pathname, origin).href;
-const ogImage = image ? new URL(image, origin).href : undefined;
+// Absolute URLs come from the store's own address (storeUrl), never the request: a path-mode store's pages live
+// under /s/<slug>, which Astro.url (the page-tree path) does not show.
+const tenant = currentTenant();
+const canonical = canonicalOverride ?? storeUrl(tenant, Astro.url.pathname, { absolute: true });
+const ogImage = image
+  ? /^https?:\/\//.test(image)
+    ? image
+    : image.startsWith('/_')
+      ? storeOrigin(tenant) + image
+      : storeUrl(tenant, image, { absolute: true })
+  : undefined;
+// '' on the store's own hostname, '/s/<slug>' in path mode. The cart drawer script reads it for its requests.
+const storeBase = storeBasePath(tenant);
 
 // The header and footer are store-owned, so they receive a model rather than
 // request context. Built from values middleware already loaded — no extra D1
@@ -96,7 +106,7 @@ const shell = buildShellModel({
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en" data-store-base={storeBase}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -202,7 +212,10 @@ const shell = buildShellModel({
         const backdrop = drawer.querySelector('[data-cart-backdrop]');
         const body = drawer.querySelector('[data-cart-body]');
         const label = document.querySelector('[data-cart-count-label]');
-        const cartCountKey = 'minshop_cart_count';
+        // '' on the store's own hostname, '/s/<slug>' on the shared platform host, where every store shares one
+        // origin: requests and the localStorage key below are kept to this store by it.
+        const storeBase = document.documentElement.dataset.storeBase || '';
+        const cartCountKey = `minshop_cart_count${storeBase}`;
 
         const renderBadge = (n) => {
           const count = Math.max(0, Number(n) || 0);
@@ -255,7 +268,7 @@ const shell = buildShellModel({
           setTimeout(() => drawer.classList.add('invisible', 'pointer-events-none'), 300);
         };
         const refresh = async () => {
-          const html = await fetch('/partials/cart', { headers: { 'X-Partial': '1' } }).then((r) =>
+          const html = await fetch(`${storeBase}/partials/cart`, { headers: { 'X-Partial': '1' } }).then((r) =>
             r.text(),
           );
           if (body) body.innerHTML = html;
@@ -282,16 +295,18 @@ const shell = buildShellModel({
         document.addEventListener('submit', async (e) => {
           const form = e.target;
           if (!(form instanceof HTMLFormElement)) return;
-          if ((form.getAttribute('action') || '') !== '/api/cart') return;
+          // The action is written as /api/cart and reaches the browser with the store's base path in front.
+          const action = form.getAttribute('action') || '';
+          if (action !== '/api/cart' && action !== `${storeBase}/api/cart`) return;
           // Opt-out: "Buy now" adds to cart then navigates to the full /cart page —
           // let it do the native post + redirect, no drawer. The flag can sit on the
           // form (separate buy-now form) or on the clicked button (shared options form).
           if (form.hasAttribute('data-fullpage')) return;
           if (e.submitter instanceof HTMLElement && e.submitter.hasAttribute('data-fullpage'))
             return;
-          if (location.pathname === '/cart') return;
+          if (location.pathname === `${storeBase}/cart`) return;
           e.preventDefault();
-          await fetch('/api/cart', {
+          await fetch(`${storeBase}/api/cart`, {
             method: 'POST',
             headers: { 'X-Partial': '1' },
             body: new URLSearchParams(new FormData(form)),

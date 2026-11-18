@@ -1,4 +1,4 @@
-import { defineMiddleware } from 'astro:middleware';
+import { defineMiddleware, sequence } from 'astro:middleware';
 import type { APIContext, MiddlewareNext } from 'astro';
 import { env } from 'cloudflare:workers';
 import { resolveAdmin, SESSION_COOKIE } from './features/auth/adminSession';
@@ -25,8 +25,10 @@ import {
 import { addCacheTags, responseCacheTags } from './features/cache/tags';
 import { normalizeSearchQuery } from './features/search/query';
 import { isForbiddenFormOrigin } from './features/auth/formOrigin';
-import { ensureDevInstrumentation, resolveHost } from './features/tenant/registry';
-import { runWithTenant, tenantDb } from './features/tenant/context';
+import { ensureDevInstrumentation } from './features/tenant/registry';
+import { resolveAddress } from './features/tenant/addressing';
+import { ADDRESSING, getBaseOrigin, toPublicPath, toPublicSrcset, type LinkContext } from './config/addressing';
+import { platformDb, runWithTenant, tenantDb } from './features/tenant/context';
 import { PLATFORM_COOKIE, resolveOperator } from './features/platform/platformAuth';
 import { PLATFORM_HOST_DEV_PATHS } from './dev-routes/paths';
 import { THEME_LIVE_SQL, toThemeInstall, type ThemeInstallRow } from './features/theme/installs';
@@ -315,7 +317,6 @@ async function platformRoute(context: APIContext, next: MiddlewareNext): Promise
   context.locals.platform = true;
   const path = context.url.pathname.replace(/\/+$/, '') || '/';
 
-  if (path === '/') return context.redirect('/platform', 303);
   // The dev-only routes (registered only by `astro dev`) carry their own BENCH_ENABLED + loopback guard, and the
   // import.meta.env.DEV test makes this branch disappear from production builds; _astro serves built assets.
   if ((import.meta.env.DEV && PLATFORM_HOST_DEV_PATHS.includes(path)) || path.startsWith('/_astro/')) return next();
@@ -361,29 +362,143 @@ function noStore(res: Response): Response {
   }
 }
 
-export const onRequest = defineMiddleware(async (context, next) => {
+// ── addressing ────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** 301 for a GET or HEAD; 308 for anything with a body, so a POST to a retired path is replayed, not turned into a GET. */
+function redirectTo(context: APIContext, to: string, temporary = false): Response {
+  const bodyless = context.request.method === 'GET' || context.request.method === 'HEAD';
+  const status = temporary ? (bodyless ? 302 : 307) : bodyless ? 301 : 308;
+  const search = context.url.search;
+  const location = to.includes('?') && search ? `${to}&${search.slice(1)}` : to + search;
+  return new Response(null, { status, headers: { location, 'cache-control': 'no-store' } });
+}
+
+/** /app on the shared platform host with no session and no store named: ask which store to sign in to. */
+function chooseStorePage(): Response {
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Sign in to your store</title></head><body style="font-family:system-ui,sans-serif;max-width:24rem;margin:15vh auto;padding:0 1rem"><h1 style="font-size:1.25rem">Sign in to your store</h1><form method="GET" action="${ADDRESSING.adminPrefix}/login"><label for="store">Store address</label><br><input id="store" name="store" required pattern="[a-z0-9-]{3,40}" autocomplete="off" style="width:100%;padding:.5rem;margin:.5rem 0;box-sizing:border-box"><button type="submit" style="padding:.5rem 1rem">Continue</button></form></body></html>`;
+  return new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
+interface RewriterElement {
+  getAttribute(name: string): string | null;
+  setAttribute(name: string, value: string): void;
+}
+interface Rewriter {
+  on(selector: string, handlers: { element(el: RewriterElement): void }): Rewriter;
+  transform(response: Response): Response;
+}
+
+const LINK_ATTRIBUTES = ['href', 'action', 'src', 'formaction', 'poster', 'data-href'];
+
+/**
+ * Write the response's links back as public paths. Pages are written against the page tree (`/products/x`,
+ * `/admin/orders`, `/platform/login`); a visitor must see `/s/<slug>/products/x`, `/app/orders`, `/op/login`.
+ *
+ * New code should build links with storeUrl() / adminUrl() (features/tenant/storeUrl.ts). This is the safety net for
+ * the markup that predates them: redirects (the Location header) are always mapped, and HTML is passed through
+ * HTMLRewriter only when a mapping could change something (path mode, the admin, the operator console, a preview).
+ * JSON bodies, emails and client-side script are NOT rewritten; they must use the helpers.
+ */
+function withPublicLinks(response: Response, links: LinkContext, requestOrigin: string, rewriteHtml: boolean): Response {
+  let out = response;
+  const location = out.headers.get('location');
+  if (location) {
+    let mapped = location;
+    if (location.startsWith('/')) mapped = toPublicPath(location, links);
+    else if (location.startsWith(requestOrigin + '/')) mapped = requestOrigin + toPublicPath(location.slice(requestOrigin.length), links);
+    if (mapped !== location) {
+      const headers = new Headers(out.headers);
+      headers.set('location', mapped);
+      out = new Response(out.body, { status: out.status, statusText: out.statusText, headers });
+    }
+  }
+  const HtmlRewriter = (globalThis as unknown as { HTMLRewriter?: new () => Rewriter }).HTMLRewriter;
+  if (!rewriteHtml || !HtmlRewriter || !out.body || !(out.headers.get('content-type') ?? '').includes('text/html')) return out;
+  let rewriter = new HtmlRewriter();
+  for (const attribute of LINK_ATTRIBUTES) {
+    rewriter = rewriter.on(`[${attribute}]`, {
+      element(el) {
+        const value = el.getAttribute(attribute);
+        if (!value) return;
+        const mapped = toPublicPath(value, links);
+        if (mapped !== value) el.setAttribute(attribute, mapped);
+      },
+    });
+  }
+  rewriter = rewriter.on('[srcset]', {
+    element(el) {
+      const value = el.getAttribute('srcset');
+      if (!value) return;
+      const mapped = toPublicSrcset(value, links);
+      if (mapped !== value) el.setAttribute('srcset', mapped);
+    },
+  });
+  return rewriter.transform(out);
+}
+
+/**
+ * First middleware: decide what the request is for (features/tenant/addressing.ts) and hand the page tree its own
+ * path. Host first, then path. An unknown host or path is answered here, before the origin check, settings, rate
+ * limiter, cache logic or any handler runs, and makes no store-data call. Lookups are cached per isolate for 60 s.
+ */
+const addressing = defineMiddleware(async (context, next) => {
   ensureDevInstrumentation(env as unknown as { BENCH_ENABLED?: string });
 
   // ACME challenges, security.txt and the like are not store pages. They carry no tenant and no database access.
   if (context.url.pathname.startsWith('/.well-known/')) return next();
 
-  // Pick the store by Host (case and port ignored). An unknown host is answered here, before the origin check,
-  // settings, rate limiter, cache logic or any handler runs, so it makes no database call at all.
-  const resolved = resolveHost(context.request.headers.get('host') ?? context.url.host);
-  if (!resolved) return withSecurityHeaders(notFound());
+  const address = await resolveAddress(
+    {
+      host: context.request.headers.get('host') ?? context.url.host,
+      pathname: context.url.pathname,
+      searchParams: context.url.searchParams,
+      adminCookie: context.cookies.get(SESSION_COOKIE)?.value,
+      baseOrigin: getBaseOrigin(),
+    },
+    platformDb(),
+  );
 
-  if (resolved.kind === 'platform') {
+  switch (address.kind) {
+    case 'notfound':
+      return withSecurityHeaders(notFound());
+    case 'redirect':
+      return withSecurityHeaders(redirectTo(context, address.to, address.temporary));
+    case 'landing':
+      // There is no public landing page yet: the platform host's front door is the operator console.
+      return withSecurityHeaders(redirectTo(context, ADDRESSING.operatorPrefix, true));
+    case 'choose-store':
+      return withSecurityHeaders(chooseStorePage());
+    case 'passthrough':
+      context.locals.address = address;
+      return next();
+  }
+
+  context.locals.address = address;
+  const origin = context.url.origin;
+  const inner = address.inner;
+  // The page tree is routed by its own paths. next(Request) re-routes without running this middleware again.
+  const response =
+    inner === context.url.pathname
+      ? await next()
+      : await next(new Request(new URL(inner + context.url.search, context.url), context.request));
+  const rewriteHtml =
+    address.kind === 'operator' || address.area === 'admin' || address.preview || address.links.storeBase !== '';
+  return withPublicLinks(response, address.links, origin, rewriteHtml);
+});
+
+/** Second middleware: serve the request the first one resolved. `context.url` is now the page-tree path. */
+const serve = defineMiddleware(async (context, next) => {
+  const address = context.locals.address;
+  // Only /.well-known reaches here unresolved.
+  if (!address) return next();
+
+  if (address.kind !== 'tenant') {
     const response = withSecurityHeaders(noStore(await platformRoute(context, next)));
     await drainUnreadBody(context.request);
     return response;
   }
 
-  // Store hosts never serve the platform dashboard, whatever the registry says.
-  const p = context.url.pathname;
-  if (p === '/platform' || p.startsWith('/platform/') || p === '/api/platform' || p.startsWith('/api/platform/')) {
-    return withSecurityHeaders(notFound());
-  }
-  const tenant = resolved.tenant;
+  const tenant = address.tenant;
   context.locals.tenant = tenant;
   // Everything below, including page rendering and waitUntil work, reads its database through tenantDb().
   return runWithTenant(tenant, async () => {
@@ -392,6 +507,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
     return response;
   });
 });
+
+export const onRequest = sequence(addressing, serve);
 
 /**
  * Local development only (BENCH_ENABLED=1). Under `wrangler dev`, answering a POST without reading its body (a

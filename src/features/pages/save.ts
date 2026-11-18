@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb.ts';
 import { findMediaByKeys, pageMediaClaimStatements } from '../media/db.ts';
 import { extractMediaKeys } from './markdown.ts';
 import { type Page } from './db.ts';
@@ -29,7 +29,7 @@ export interface SaveResult {
  * to a concurrent delete refuses the draft-to-live transition instead.
  */
 export async function savePageBody(
-  db: D1Database,
+  db: TenantDb,
   existing: Page,
   fields: {
     title: string;
@@ -65,10 +65,10 @@ export async function savePageBody(
                 body_markdown = ?4,
                 layout = ?5,
                 published = CASE
-                  WHEN (SELECT COUNT(*) FROM page_media WHERE page_id = ?1) = ?6
+                  WHEN (SELECT COUNT(*) FROM page_media WHERE tenant_id = :tenant AND page_id = ?1) = ?6
                   THEN ?7 ELSE ?8 END,
                 updated_at = datetime('now')
-          WHERE id = ?1`,
+          WHERE tenant_id = :tenant AND id = ?1`,
       )
       .bind(
         existing.id,
@@ -84,7 +84,7 @@ export async function savePageBody(
 
   // Read back what the transaction actually stored rather than assuming.
   const saved = await db
-    .prepare('SELECT published FROM pages WHERE id = ?')
+    .prepare('SELECT published FROM pages WHERE tenant_id = :tenant AND id = ?')
     .bind(existing.id)
     .first<{ published: number }>();
   const published = saved?.published ?? blockedValue;

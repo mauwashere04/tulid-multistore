@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb.ts';
 import { withPublicId } from '../ids/publicId.ts';
 
 export interface Media {
@@ -18,34 +18,44 @@ export interface Media {
 /** Grid/picker page size. Bounds both the admin page and the JSON API. */
 export const MEDIA_PAGE_SIZE = 48;
 
-export async function getMedia(db: D1Database, id: number): Promise<Media | null> {
-  return db.prepare('SELECT * FROM media WHERE id = ?').bind(id).first<Media>();
+export async function getMedia(db: TenantDb, id: number): Promise<Media | null> {
+  return db.prepare('SELECT * FROM media WHERE tenant_id = :tenant AND id = ?').bind(id).first<Media>();
 }
 
-export async function getMediaByKey(db: D1Database, key: string): Promise<Media | null> {
-  return db.prepare('SELECT * FROM media WHERE image_key = ?').bind(key).first<Media>();
+export async function getMediaByKey(db: TenantDb, key: string): Promise<Media | null> {
+  return db
+    .prepare('SELECT * FROM media WHERE tenant_id = :tenant AND image_key = ?')
+    .bind(key)
+    .first<Media>();
 }
 
 /** Media by its prefixed public ID (boundary resolution; null if missing). */
-export async function getMediaByPublicId(db: D1Database, publicId: string): Promise<Media | null> {
-  return db.prepare('SELECT * FROM media WHERE public_id = ?').bind(publicId).first<Media>();
+export async function getMediaByPublicId(db: TenantDb, publicId: string): Promise<Media | null> {
+  return db
+    .prepare('SELECT * FROM media WHERE tenant_id = :tenant AND public_id = ?')
+    .bind(publicId)
+    .first<Media>();
 }
 
 /** Newest first, matching the media_created index so pagination is stable. */
 export async function listMedia(
-  db: D1Database,
+  db: TenantDb,
   limit: number,
   offset: number,
 ): Promise<Media[]> {
   const { results } = await db
-    .prepare('SELECT * FROM media ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?')
+    .prepare(
+      'SELECT * FROM media WHERE tenant_id = :tenant ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?',
+    )
     .bind(limit, offset)
     .all<Media>();
   return results ?? [];
 }
 
-export async function countMedia(db: D1Database): Promise<number> {
-  const row = await db.prepare('SELECT COUNT(*) AS c FROM media').first<{ c: number }>();
+export async function countMedia(db: TenantDb): Promise<number> {
+  const row = await db
+    .prepare('SELECT COUNT(*) AS c FROM media WHERE tenant_id = :tenant')
+    .first<{ c: number }>();
   return row?.c ?? 0;
 }
 
@@ -57,14 +67,14 @@ export async function countMedia(db: D1Database): Promise<number> {
 const MAX_BOUND_PARAMS = 90; // headroom under D1's hard limit of 100
 
 /** Resolve media rows for a set of keys (used when parsing Markdown bodies). */
-export async function findMediaByKeys(db: D1Database, keys: string[]): Promise<Media[]> {
+export async function findMediaByKeys(db: TenantDb, keys: string[]): Promise<Media[]> {
   if (keys.length === 0) return [];
   const found: Media[] = [];
   for (let i = 0; i < keys.length; i += MAX_BOUND_PARAMS) {
     const chunk = keys.slice(i, i + MAX_BOUND_PARAMS);
     const placeholders = chunk.map(() => '?').join(', ');
     const { results } = await db
-      .prepare(`SELECT * FROM media WHERE image_key IN (${placeholders})`)
+      .prepare(`SELECT * FROM media WHERE tenant_id = :tenant AND image_key IN (${placeholders})`)
       .bind(...chunk)
       .all<Media>();
     if (results) found.push(...results);
@@ -73,7 +83,7 @@ export async function findMediaByKeys(db: D1Database, keys: string[]): Promise<M
 }
 
 export async function createMediaRecord(
-  db: D1Database,
+  db: TenantDb,
   fields: {
     image_key: string;
     original_name: string;
@@ -86,8 +96,8 @@ export async function createMediaRecord(
   return withPublicId('media', async (publicId) => {
     const row = await db
       .prepare(
-        `INSERT INTO media (image_key, original_name, mime_type, size_bytes, width, height, public_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO media (tenant_id, image_key, original_name, mime_type, size_bytes, width, height, public_id)
+         VALUES (:tenant, ?, ?, ?, ?, ?, ?, ?)
          RETURNING *`,
       )
       .bind(
@@ -118,25 +128,29 @@ export async function createMediaRecord(
  * the caller resolves which for the error message.
  */
 export async function deleteMediaRecord(
-  db: D1Database,
+  db: TenantDb,
   id: number,
 ): Promise<string | null> {
   const row = await db
     .prepare(
       `DELETE FROM media
-        WHERE id = ?1
+        WHERE media.tenant_id = :tenant AND id = ?1
           AND NOT EXISTS (
-            SELECT 1 FROM product_images WHERE product_images.image_key = media.image_key
+            SELECT 1 FROM product_images
+             WHERE product_images.tenant_id = :tenant AND product_images.image_key = media.image_key
           )
           AND NOT EXISTS (
-            SELECT 1 FROM products WHERE products.image_key = media.image_key
+            SELECT 1 FROM products
+             WHERE products.tenant_id = :tenant AND products.image_key = media.image_key
           )
           AND NOT EXISTS (
-            SELECT 1 FROM page_media WHERE page_media.media_id = media.id
+            SELECT 1 FROM page_media
+             WHERE page_media.tenant_id = :tenant AND page_media.media_id = media.id
           )
           AND NOT EXISTS (
             SELECT 1 FROM settings
-             WHERE settings.key = 'logo_image_key' AND settings.value = media.image_key
+             WHERE settings.tenant_id = :tenant
+               AND settings.key = 'logo_image_key' AND settings.value = media.image_key
           )
         RETURNING image_key`,
     )
@@ -160,24 +174,25 @@ export type AttachResult =
  * deletable, until this lands.
  */
 export async function attachMediaToProduct(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   mediaId: number,
 ): Promise<AttachResult> {
   const row = await withPublicId('productImage', (publicId) =>
     db
       .prepare(
-        `INSERT INTO product_images (product_id, image_key, position, public_id)
-         SELECT ?1,
+        `INSERT INTO product_images (tenant_id, product_id, image_key, position, public_id)
+         SELECT :tenant,
+                ?1,
                 m.image_key,
                 (SELECT COALESCE(MAX(position), -1) + 1
-                   FROM product_images WHERE product_id = ?1),
+                   FROM product_images WHERE tenant_id = :tenant AND product_id = ?1),
                 ?3
            FROM media m
-          WHERE m.id = ?2
+          WHERE m.tenant_id = :tenant AND m.id = ?2
             AND NOT EXISTS (
               SELECT 1 FROM product_images pi
-               WHERE pi.product_id = ?1 AND pi.image_key = m.image_key
+               WHERE pi.tenant_id = :tenant AND pi.product_id = ?1 AND pi.image_key = m.image_key
             )
          RETURNING image_key`,
       )
@@ -209,14 +224,14 @@ export async function attachMediaToProduct(
  * cheaper than re-walking the Markdown. Bounded by the page's own claims.
  */
 export async function pageImageDimensions(
-  db: D1Database,
+  db: TenantDb,
   pageId: number,
 ): Promise<Map<string, { width: number; height: number }>> {
   const { results } = await db
     .prepare(
       `SELECT m.image_key, m.width, m.height
-         FROM page_media pm JOIN media m ON m.id = pm.media_id
-        WHERE pm.page_id = ? AND m.width IS NOT NULL AND m.height IS NOT NULL`,
+         FROM page_media pm JOIN media m ON m.id = pm.media_id AND m.tenant_id = :tenant
+        WHERE pm.tenant_id = :tenant AND pm.page_id = ? AND m.width IS NOT NULL AND m.height IS NOT NULL`,
     )
     .bind(pageId)
     .all<{ image_key: string; width: number; height: number }>();
@@ -224,11 +239,13 @@ export async function pageImageDimensions(
 }
 
 export function pageMediaClaimStatements(
-  db: D1Database,
+  db: TenantDb,
   pageId: number,
   mediaIds: number[],
 ): D1PreparedStatement[] {
-  const statements = [db.prepare('DELETE FROM page_media WHERE page_id = ?').bind(pageId)];
+  const statements = [
+    db.prepare('DELETE FROM page_media WHERE tenant_id = :tenant AND page_id = ?').bind(pageId),
+  ];
 
   // One statement per CHUNK, not per image. D1 allows only 50 queries per
   // Worker invocation on the Free plan, and a save already spends several on
@@ -243,8 +260,8 @@ export function pageMediaClaimStatements(
       // rather than written as a dangling association.
       db
         .prepare(
-          `INSERT OR IGNORE INTO page_media (page_id, media_id)
-           SELECT ?1, m.id FROM media m WHERE m.id IN (${placeholders})`,
+          `INSERT OR IGNORE INTO page_media (tenant_id, page_id, media_id)
+           SELECT :tenant, ?1, m.id FROM media m WHERE m.tenant_id = :tenant AND m.id IN (${placeholders})`,
         )
         .bind(pageId, ...chunk),
     );
@@ -255,7 +272,7 @@ export function pageMediaClaimStatements(
 
 /** Replace a page's media associations with exactly `mediaIds`. */
 export async function syncPageMedia(
-  db: D1Database,
+  db: TenantDb,
   pageId: number,
   mediaIds: number[],
 ): Promise<void> {
@@ -268,7 +285,7 @@ export async function syncPageMedia(
  * row is gone), so the caller can refuse rather than write a dangling key.
  */
 export async function replaceProductImageFromMedia(
-  db: D1Database,
+  db: TenantDb,
   productId: number,
   oldKey: string,
   mediaId: number,
@@ -276,10 +293,11 @@ export async function replaceProductImageFromMedia(
   const result = await db
     .prepare(
       `UPDATE product_images
-          SET image_key = (SELECT image_key FROM media WHERE id = ?3)
-        WHERE product_id = ?1
+          SET image_key = (SELECT image_key FROM media WHERE tenant_id = :tenant AND id = ?3)
+        WHERE tenant_id = :tenant
+          AND product_id = ?1
           AND image_key = ?2
-          AND EXISTS (SELECT 1 FROM media WHERE id = ?3)`,
+          AND EXISTS (SELECT 1 FROM media WHERE tenant_id = :tenant AND id = ?3)`,
     )
     .bind(productId, oldKey, mediaId)
     .run();
@@ -292,12 +310,12 @@ export async function replaceProductImageFromMedia(
  * two, persisting a key that renders a broken logo site-wide. Returns false if
  * the media row is gone.
  */
-export async function setLogoFromMedia(db: D1Database, imageKey: string): Promise<boolean> {
+export async function setLogoFromMedia(db: TenantDb, imageKey: string): Promise<boolean> {
   const result = await db
     .prepare(
-      `INSERT INTO settings (key, value)
-       SELECT 'logo_image_key', m.image_key FROM media m WHERE m.image_key = ?1
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`,
+      `INSERT INTO settings (tenant_id, key, value)
+       SELECT :tenant, 'logo_image_key', m.image_key FROM media m WHERE m.tenant_id = :tenant AND m.image_key = ?1
+       ON CONFLICT(tenant_id, key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`,
     )
     .bind(imageKey)
     .run();

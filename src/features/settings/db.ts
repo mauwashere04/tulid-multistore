@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types';
+import type { TenantDb } from '../tenant/tenantDb';
 import { normalizeTimeZone } from './timeZone';
 import {
   parseRuntimeShippingConfig,
@@ -132,9 +132,9 @@ export interface StoreSettings {
 }
 
 /** One setting value, or null if unset. */
-export async function getSetting(db: D1Database, key: SettingKey): Promise<string | null> {
+export async function getSetting(db: TenantDb, key: SettingKey): Promise<string | null> {
   const row = await db
-    .prepare('SELECT value FROM settings WHERE key = ?')
+    .prepare('SELECT value FROM settings WHERE tenant_id = :tenant AND key = ?')
     .bind(key)
     .first<{ value: string }>();
   return row?.value ?? null;
@@ -142,18 +142,18 @@ export async function getSetting(db: D1Database, key: SettingKey): Promise<strin
 
 /** Upsert a setting (empty/undefined value deletes it → falls back to the default). */
 export async function setSetting(
-  db: D1Database,
+  db: TenantDb,
   key: SettingKey,
   value: string | null | undefined,
 ): Promise<void> {
   if (value == null || value === '') {
-    await db.prepare('DELETE FROM settings WHERE key = ?').bind(key).run();
+    await db.prepare('DELETE FROM settings WHERE tenant_id = :tenant AND key = ?').bind(key).run();
     return;
   }
   await db
     .prepare(
-      `INSERT INTO settings (key, value) VALUES (?, ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`,
+      `INSERT INTO settings (tenant_id, key, value) VALUES (:tenant, ?, ?)
+       ON CONFLICT(tenant_id, key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`,
     )
     .bind(key, value)
     .run();
@@ -161,10 +161,10 @@ export async function setSetting(
 
 /** The single settings read. Exported so middleware can put it in a batch
  *  alongside the footer's page links without duplicating the SQL. */
-export const STORE_SETTINGS_SQL = 'SELECT key, value FROM settings';
+export const STORE_SETTINGS_SQL = 'SELECT key, value FROM settings WHERE tenant_id = :tenant';
 
 /** All overlay settings in one read (used by middleware to populate locals). */
-export async function getStoreSettings(db: D1Database): Promise<StoreSettings> {
+export async function getStoreSettings(db: TenantDb): Promise<StoreSettings> {
   const { results } = await db.prepare(STORE_SETTINGS_SQL).all<{
     key: string;
     value: string;
@@ -234,7 +234,7 @@ export function parseStoreSettings(
  * the row so the default (absent = on) takes over and the table stays tidy.
  */
 export async function setFeatureEnabled(
-  db: D1Database,
+  db: TenantDb,
   key: FeatureKey,
   enabled: boolean,
 ): Promise<void> {
@@ -246,7 +246,7 @@ export async function setFeatureEnabled(
  * methods (so the default — empty — means "offer everything that's configured").
  */
 export async function setPaymentMethodDisabled(
-  db: D1Database,
+  db: TenantDb,
   method: string,
   disabled: boolean,
 ): Promise<void> {
