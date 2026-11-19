@@ -77,7 +77,14 @@ const shopHref = catalogPath(
 );
 ---
 
-<Layout title={category.name}>
+<Layout
+  title={category.name}
+  seo={{
+    metaTitle: category.meta_title ?? '',
+    metaDescription: category.meta_description ?? '',
+    shareImageKey: category.share_image_key ?? '',
+  }}
+>
   <nav class="mb-4 flex flex-wrap gap-x-2 text-xs uppercase tracking-widest text-faint">
     <a href={shopHref} class="hover:text-brand">Shop</a>
     {

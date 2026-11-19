@@ -1,8 +1,12 @@
 ---
 import type { Category, CategoryOption } from './db';
 import { adminPath } from '../../config/addressing';
+import SeoFields from '../seo/SeoFields.astro';
+import type { SeoFieldsProps } from '../seo/editor';
 
 interface Props {
+  /** The "Search & sharing" block (edit only). */
+  seoFields?: SeoFieldsProps | null;
   action: string;
   submitLabel: string;
   category?: Category | null;
@@ -11,7 +15,7 @@ interface Props {
   error?: string | null;
 }
 
-const { action, submitLabel, category = null, parentOptions, error = null } = Astro.props;
+const { seoFields = null, action, submitLabel, category = null, parentOptions, error = null } = Astro.props;
 const inputClass =
   'mt-1 w-full rounded-md border border-line px-3 py-2 focus:border-brand focus:outline-none';
 ---
@@ -51,6 +55,8 @@ const inputClass =
       }
     </select>
   </div>
+
+  {seoFields && <SeoFields {...seoFields} />}
 
   <div class="flex gap-3 pt-2">
     <button type="submit" class="rounded-md bg-brand px-5 py-2 font-medium text-on-brand hover:bg-brand-hover">

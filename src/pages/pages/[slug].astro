@@ -5,7 +5,8 @@ import { themeFor } from '../../themes/resolve';
 import { getConfig } from '../../config';
 import { getPublishedPageBySlug } from '../../features/pages/db';
 import { pageImageDimensions } from '../../features/media/db';
-import { renderMarkdown, markdownExcerpt } from '../../features/pages/markdown';
+import { renderMarkdown, markdownExcerpt, extractMediaKeys } from '../../features/pages/markdown';
+import { mediaUrl } from '../../features/media/url';
 import { normalizePageLayout, pageLayoutStyle } from '../../features/pages/layouts';
 
 const ContentPage = themeFor(Astro.locals).components.ContentPage;
@@ -33,9 +34,21 @@ const html = renderMarkdown(page.body_markdown, {
 });
 const description = markdownExcerpt(page.body_markdown);
 const layout = normalizePageLayout(page.layout);
+// A page has no main image of its own; the first picture in its body stands in for one.
+const firstImageKey = extractMediaKeys(page.body_markdown, { baseUrl: getConfig().images.baseUrl })[0];
+const mainImage = firstImageKey ? mediaUrl(firstImageKey, getConfig().images.baseUrl) : undefined;
 ---
 
-<Layout title={page.title} description={description}>
+<Layout
+  title={page.title}
+  description={description}
+  image={mainImage}
+  seo={{
+    metaTitle: page.meta_title ?? '',
+    metaDescription: page.meta_description ?? '',
+    shareImageKey: page.share_image_key ?? '',
+  }}
+>
   <ContentPage
     model={{ title: page.title, html, layout, layoutStyle: pageLayoutStyle(layout) }}
   />

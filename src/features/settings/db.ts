@@ -1,6 +1,7 @@
 import type { TenantDb } from '../tenant/tenantDb';
 import { normalizeTimeZone } from './timeZone';
 import { parseAnnouncementSettings, type AnnouncementConfig } from '../announcement/announcement';
+import { parseSeoSettings, type SeoSettings } from '../seo/seo';
 import {
   parseRuntimeShippingConfig,
   type ParsedRuntimeShippingConfig,
@@ -42,6 +43,13 @@ export type SettingKey =
   | 'logo_image_key' // media image_key shown instead of the text store name; absent = text
   | 'home_page' // what / renders: 'page:<id>' | 'product:<id>'; absent = the catalog list
   // Announcement bar (see features/announcement). Only 'announcement' and 'announcement_href' predate it.
+  // Search and sharing (see features/seo). Absent = the default; a cleared field deletes its row.
+  | 'seo_home_title' // home page <title>, used as typed; absent = the store name
+  | 'seo_home_description' // home page meta description; absent = "Shop <store>."
+  | 'seo_title_format' // e.g. '{page} | {store}'; absent = that default
+  | 'seo_share_image' // media image_key of the default og:image
+  | 'seo_favicon' // media image_key of the store's favicon; absent = the platform icon
+  | 'seo_indexing' // '0' = noindex everywhere, empty sitemap, robots disallow all; absent = on
   | 'announcement' // message text; kept while the bar is switched off
   | 'announcement_href' // optional link (path or http(s) URL)
   | 'announcement_enabled' // '0' = bar off; absent = on (so stores that only had text stay on)
@@ -103,6 +111,8 @@ export interface StoreSettings {
   /** The announcement bar as configured (text, link, colours, schedule, switches). Whether it is showing
    *  RIGHT NOW is decided at render time (buildAnnouncementView), not here. */
   announcementBar: AnnouncementConfig;
+  /** Search and sharing: home title and description, title format, default share image, favicon, indexing on/off. */
+  seo: SeoSettings;
   emailFrom: string | null;
   emailFromName: string | null;
   emailNotifyTo: string | null;
@@ -205,6 +215,7 @@ export function parseStoreSettings(
     logoImageKey: map.get('logo_image_key') ?? null,
     homePage: map.get('home_page') ?? null,
     announcementBar: parseAnnouncementSettings(map),
+    seo: parseSeoSettings(map),
     emailFrom: map.get('email_from') ?? null,
     emailFromName: map.get('email_from_name') ?? null,
     emailNotifyTo: map.get('email_notify_to') ?? null,

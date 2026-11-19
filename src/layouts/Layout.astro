@@ -16,20 +16,29 @@ import { listEnabledPopups } from '../features/popups/db';
 import { isExcludedPath } from '../features/popups/paths';
 import { buildStorefrontPopups } from '../features/popups/view';
 import { mediaUrl } from '../features/media/url';
+import { buildHead } from '../features/seo/head';
+import { DEFAULT_SEO, type ItemSeo } from '../features/seo/seo';
+import SeoHead from '../features/seo/SeoHead.astro';
 import StorePopup from '../features/storefront/controls/StorePopup.astro';
 import type { StorefrontPopup } from '../features/storefront/models';
 
 interface Props {
+  /** The page's own name (a product, category or page title); the store's title format is applied to it. */
   title?: string;
+  /** Plain-text description of the page, used when the item has no meta description of its own. */
   description?: string;
-  /** Root-relative or absolute image for social cards (made absolute below). */
+  /** The item's main image, root-relative or absolute (made absolute in the head). */
   image?: string;
   /** Override the canonical URL. Used where two routes render the same content
    *  — the catalog is at both / and /products — so only one is indexable. */
   canonical?: string;
+  /** The owner's per-item SEO overrides (meta title, meta description, share image key). */
+  seo?: ItemSeo | null;
+  /** 'product' on product pages. */
+  ogType?: 'website' | 'product';
 }
 
-const { title, description, image, canonical: canonicalOverride } = Astro.props;
+const { title, description, image, canonical: canonicalOverride, seo: itemSeo = null, ogType = 'website' } = Astro.props;
 // The store's theme is a compiled package chosen per request (all of them are in this Worker). Its header and footer
 // are store-owned components; its head partial links the theme's static stylesheet.
 const theme = themeFor(Astro.locals);
@@ -100,24 +109,29 @@ if (Astro.locals.settings && !Astro.locals.themePreview && !isExcludedPath(Astro
     console.warn(JSON.stringify({ event: 'popups_unavailable', message: error instanceof Error ? error.message : String(error) }));
   }
 }
-const pageTitle = title ? `${title} — ${storeName}` : storeName;
 const query =
   Astro.url.pathname === '/search'
     ? normalizeSearchQuery(Astro.url.searchParams.get('q') ?? '')
     : '';
 
-const desc = (description ?? `Shop ${storeName}.`).slice(0, 160);
-// Absolute URLs come from the store's own address (storeUrl), never the request: a path-mode store's pages live
-// under /s/<slug>, which Astro.url (the page-tree path) does not show.
+// Search and sharing tags (features/seo): the title, description, canonical, og/twitter, icons and the noindex switch
+// are decided together in buildHead (its header documents the fallback order) and written by SeoHead, so every theme
+// gets the same head. Absolute URLs come from the store's own address (storeUrl), never the request: a path-mode
+// store's pages live under /s/<slug>, which Astro.url (the page-tree path) does not show. The canonical is built from
+// the PATH alone, so a query string (?sort=, ?page=, tracking parameters) is never part of it.
 const tenant = currentTenant();
-const canonical = canonicalOverride ?? storeUrl(tenant, Astro.url.pathname, { absolute: true });
-const ogImage = image
-  ? /^https?:\/\//.test(image)
-    ? image
-    : image.startsWith('/_')
-      ? storeOrigin(tenant) + image
-      : storeUrl(tenant, image, { absolute: true })
-  : undefined;
+const isHttp = (url: string) => /^https?:\/\//i.test(url);
+const head = buildHead(
+  { title, description, image, item: itemSeo, ogType, canonical: canonicalOverride },
+  {
+    storeName,
+    seo: Astro.locals.settings?.seo ?? DEFAULT_SEO,
+    pathname: Astro.url.pathname,
+    absoluteUrl: (path) => (path.startsWith('/_') ? storeOrigin(tenant) + path : storeUrl(tenant, path, { absolute: true })),
+    mediaUrl: (imageKey) => mediaUrl(imageKey, config.images.baseUrl),
+    assetHref: (pathOrUrl) => (isHttp(pathOrUrl) ? pathOrUrl : storeUrl(tenant, pathOrUrl)),
+  },
+);
 // '' on the store's own hostname, '/s/<slug>' in path mode. The cart drawer script reads it for its requests.
 const storeBase = storeBasePath(tenant);
 
@@ -142,29 +156,7 @@ const shell = buildShellModel({
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    {/* Declared so Safari stops probing the site root for it. Those probes are
-        not free here: /apple-touch-icon*.png is not excluded by the middleware's
-        document check, so each 404 ran the settings+menus D1 batch and rendered
-        the branded 404 page. The files are also present as static assets, which
-        answers the agents that probe regardless without invoking the Worker. */}
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-    <title>{pageTitle}</title>
-    <meta name="description" content={desc} />
-    <link rel="canonical" href={canonical} />
-
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content={storeName} />
-    <meta property="og:title" content={pageTitle} />
-    <meta property="og:description" content={desc} />
-    <meta property="og:url" content={canonical} />
-    {ogImage && <meta property="og:image" content={ogImage} />}
-
-    <meta name="twitter:card" content={ogImage ? 'summary_large_image' : 'summary'} />
-    <meta name="twitter:title" content={pageTitle} />
-    <meta name="twitter:description" content={desc} />
-    {ogImage && <meta name="twitter:image" content={ogImage} />}
+    <SeoHead head={head} />
 
     <ThemeHead cssHref={theme.cssHref} varsCss={themeVarsCss} />
 

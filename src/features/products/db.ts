@@ -12,6 +12,10 @@ export interface Product {
   image_key: string | null;
   stock: number;
   active: number;
+  /** Per-item SEO (migration 0006). Optional in the type so fixtures that predate it still build. */
+  meta_title?: string;
+  meta_description?: string;
+  share_image_key?: string | null;
   variant_label: string | null; // variant group display name (e.g. "Size"); null = no variants
   /** Packed item weight in grams; NULL = unknown (never "zero" — see 0030). */
   weight_grams: number | null;

@@ -12,6 +12,10 @@ export interface Page {
   public_id: string | null;
   created_at: string;
   updated_at: string;
+  /** Per-item SEO (migration 0006). Optional in the type so fixtures that predate it still build. */
+  meta_title?: string;
+  meta_description?: string;
+  share_image_key?: string | null;
 }
 
 export interface PageLink {

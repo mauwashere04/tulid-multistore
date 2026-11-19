@@ -1,0 +1,370 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import MediaPicker from '../../features/media/MediaPicker.astro';
+import { tenantDb, currentTenant } from '../../features/tenant/context';
+import { audit } from '../../features/auth/audit';
+import { getConfig } from '../../config';
+import { adminPath } from '../../config/addressing';
+import { getStoreSettings } from '../../features/settings/db';
+import { purgeCacheTags } from '../../features/cache/purge';
+import { CACHE_TAG } from '../../features/cache/tags';
+import { mediaUrl } from '../../features/media/url';
+import { storeUrl } from '../../features/tenant/storeUrl';
+import { checkSeoImages, saveSeoSettings } from '../../features/seo/store';
+import {
+  DEFAULT_TITLE_FORMAT,
+  DESCRIPTION_MAX,
+  FAVICON_MIN,
+  SHARE_IMAGE_MIN,
+  SHARE_IMAGE_RECOMMENDED,
+  TITLE_FORMAT_MAX,
+  TITLE_MAX,
+  formatTitle,
+  validateSeoForm,
+  type SeoErrors,
+  type SeoField,
+  type SeoSettings,
+} from '../../features/seo/seo';
+
+/**
+ * Admin → SEO: what search engines and social sites see of the whole store. Its own page rather than a card in Settings
+ * (which already carries a dozen sections): it has two image choices, a live preview and an indexing switch.
+ *
+ * No-JS baseline: a plain form POST, validated on the server, re-rendered with what was typed plus inline errors, and
+ * Post/Redirect/Get on success. The script at the bottom only adds the counters, the previews and the image choosers.
+ */
+const tenant = tenantDb();
+const settings = await getStoreSettings(tenant);
+const config = getConfig();
+const storeName = settings.storeName ?? config.storeName;
+
+type Values = Record<string, string>;
+let values: Values | null = null;
+let errors: SeoErrors = {};
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const posted: Values = {};
+  for (const [key, value] of form.entries()) if (typeof value === 'string') posted[key] = value;
+
+  const result = validateSeoForm(posted);
+  if (result.ok) {
+    // The images must be real items of THIS store's media library (the lookup is scoped by tenantDb), and a favicon a
+    // PNG or ICO. Too-small images only warn, below, and never block a save.
+    const checked = await checkSeoImages(tenant, result.value);
+    if (Object.keys(checked.errors).length === 0) {
+      const gone = await saveSeoSettings(tenant, result.value);
+      if (gone.length === 0) {
+        // Never the content: the audit trail records that SEO changed, not what it said.
+        await audit(Astro.locals.admin, 'settings_changed', 'seo', undefined, Astro.request);
+        // Storefront pages, robots.txt and the sitemap are cached; purge them so the change shows without waiting.
+        await purgeCacheTags([CACHE_TAG.shell, CACHE_TAG.catalog]);
+        Astro.cookies.set('flash', 'SEO settings saved', { path: adminPath('/seo'), maxAge: 15, httpOnly: true, sameSite: 'lax' });
+        return Astro.redirect(adminPath('/seo'), 303);
+      }
+      for (const field of gone) errors[field] = 'That image was removed from your media library. Choose another.';
+    } else {
+      errors = checked.errors;
+    }
+  } else {
+    errors = result.errors;
+  }
+  // Keep exactly what was typed. Fields the browser omits (an unchecked box) stay omitted.
+  values = posted;
+  Astro.response.status = 400;
+}
+
+const flash = Astro.cookies.get('flash')?.value ?? null;
+if (flash) Astro.cookies.delete('flash', { path: adminPath('/seo') });
+
+const saved: SeoSettings = settings.seo;
+const form: Values = values ?? {
+  indexing: saved.indexing ? '1' : '',
+  home_title: saved.homeTitle,
+  home_description: saved.homeDescription,
+  title_format: saved.titleFormat === DEFAULT_TITLE_FORMAT ? '' : saved.titleFormat,
+  share_image: saved.shareImageKey,
+  favicon: saved.faviconKey,
+};
+const hasErrors = Object.keys(errors).length > 0;
+
+// Size warnings for whatever image the form currently holds (saved, or as typed in a refused save).
+const shown = await checkSeoImages(tenant, { shareImageKey: form.share_image ?? '', faviconKey: form.favicon ?? '' });
+// A key that is no longer in the library is not shown as a picture.
+const shareUrl = shown.media.shareImage ? mediaUrl(shown.media.shareImage.image_key, config.images.baseUrl) : null;
+const faviconUrl = shown.media.favicon ? mediaUrl(shown.media.favicon.image_key, config.images.baseUrl) : null;
+const formatHelp = 'Use {page} for the page name and {store} for your store name. Empty uses the default.';
+
+const homeUrl = storeUrl(currentTenant(), '/', { absolute: true });
+const shownHomeUrl = (() => {
+  try {
+    return new URL(homeUrl).host;
+  } catch {
+    return homeUrl;
+  }
+})();
+const typedFormat = (form.title_format ?? '').trim() || DEFAULT_TITLE_FORMAT;
+const checked = (key: string) => form[key] === '1';
+
+const input = 'w-full rounded-md border px-3 py-2 text-sm text-gray-900 focus:border-brand focus:outline-none';
+const border = (field: SeoField) => (errors[field] ? 'border-red-400' : 'border-gray-300');
+const labelClass = 'flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400';
+const plain = 'normal-case tracking-normal';
+const legend = 'mb-1 text-xs uppercase tracking-widest text-gray-400';
+---
+
+<AdminLayout title="SEO" active="seo">
+  <h1 class="mb-1 font-serif text-3xl tracking-tight">SEO and sharing</h1>
+  <p class="mb-6 text-sm text-gray-500">
+    How your store appears in search results and when a link to it is shared, and the icon in the browser tab. Products,
+    categories and pages can override these in their own editors. Changes can take up to 10 minutes to reach cached pages.
+  </p>
+
+  {
+    flash && (
+      <p data-flash role="status" class="mb-6 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700">
+        {flash}
+      </p>
+    )
+  }
+  {
+    hasErrors && (
+      <p role="alert" class="mb-6 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        Nothing was saved. Fix the highlighted fields and save again.
+      </p>
+    )
+  }
+
+  <form
+    method="POST"
+    novalidate
+    data-seo-form
+    data-store-name={storeName}
+    data-default-format={DEFAULT_TITLE_FORMAT}
+    data-min-width={SHARE_IMAGE_MIN.width}
+    data-min-height={SHARE_IMAGE_MIN.height}
+    data-favicon-min={FAVICON_MIN.width}
+    data-title-max={TITLE_MAX}
+    data-description-max={DESCRIPTION_MAX}
+    class="space-y-6 rounded-lg border border-gray-200 bg-white p-4 sm:p-6"
+  >
+    <label class="flex items-start gap-3">
+      <input type="checkbox" name="indexing" value="1" checked={checked('indexing')} class="mt-1 size-4" data-indexing />
+      <span>
+        <span class="block font-medium">Let search engines index this store</span>
+        <span class="block text-xs text-gray-500">
+          On by default. Turn it off while you build: every page then asks search engines not to list it (noindex), your
+          sitemap is empty, and robots.txt asks crawlers to stay away. Links you share still work.
+        </span>
+      </span>
+    </label>
+    <p
+      data-indexing-warning
+      role="status"
+      class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+      hidden={checked('indexing')}
+    >
+      Search engines will not list this store while this is off.
+    </p>
+
+    <fieldset class="space-y-4">
+      <legend class={legend}>Home page</legend>
+
+      <div class="rounded-md border border-gray-200 p-3" role="group" aria-label="How the home page may look in search results">
+        <p class="truncate text-xs text-gray-600">{shownHomeUrl}</p>
+        <p class="mt-0.5 text-lg leading-snug text-[#1a0dab]" data-home-preview-title></p>
+        <p class="mt-0.5 text-sm text-gray-600" data-home-preview-description></p>
+      </div>
+
+      <label class={labelClass}>
+        Meta title
+        <input
+          type="text"
+          name="home_title"
+          value={form.home_title ?? ''}
+          maxlength={TITLE_MAX}
+          placeholder={storeName}
+          data-home-title
+          aria-invalid={errors.homeTitle ? 'true' : undefined}
+          class={`${input} ${border('homeTitle')} ${plain}`}
+        />
+        <span class={`flex justify-between ${plain}`}>
+          <span class={errors.homeTitle ? 'text-red-700' : 'text-gray-400'}>
+            {errors.homeTitle ?? `Up to ${TITLE_MAX} characters. Empty uses your store name.`}
+          </span>
+          <span class="text-gray-400" data-count="home_title">{(form.home_title ?? '').length}/{TITLE_MAX}</span>
+        </span>
+      </label>
+
+      <label class={labelClass}>
+        Meta description
+        <textarea
+          name="home_description"
+          rows="2"
+          maxlength={DESCRIPTION_MAX}
+          data-home-description
+          aria-invalid={errors.homeDescription ? 'true' : undefined}
+          class={`${input} ${border('homeDescription')} ${plain}`}>{form.home_description ?? ''}</textarea>
+        <span class={`flex justify-between ${plain}`}>
+          <span class={errors.homeDescription ? 'text-red-700' : 'text-gray-400'}>
+            {errors.homeDescription ?? `Up to ${DESCRIPTION_MAX} characters. Also the fallback for pages with no description of their own.`}
+          </span>
+          <span class="text-gray-400" data-count="home_description">{(form.home_description ?? '').length}/{DESCRIPTION_MAX}</span>
+        </span>
+      </label>
+    </fieldset>
+
+    <fieldset class="space-y-3">
+      <legend class={legend}>Titles of other pages</legend>
+      <label class={labelClass}>
+        Title format
+        <input
+          type="text"
+          name="title_format"
+          value={form.title_format ?? ''}
+          maxlength={TITLE_FORMAT_MAX}
+          placeholder={DEFAULT_TITLE_FORMAT}
+          spellcheck="false"
+          data-title-format
+          aria-invalid={errors.titleFormat ? 'true' : undefined}
+          class={`${input} ${border('titleFormat')} font-mono`}
+        />
+        <span class={errors.titleFormat ? `${plain} text-red-700` : `${plain} text-gray-400`}>
+          {errors.titleFormat ?? formatHelp}
+        </span>
+      </label>
+      <p class="text-xs text-gray-500">
+        Preview: <strong class="font-medium text-gray-700" data-format-preview>{formatTitle(typedFormat, 'Blue Mug', storeName)}</strong>
+        <span class="text-gray-400"> (a product titled "Blue Mug"). A meta title typed on a product, category or page is used exactly as typed.</span>
+      </p>
+    </fieldset>
+
+    <fieldset class="space-y-2">
+      <legend class={legend}>Default share image</legend>
+      <input type="hidden" name="share_image" value={form.share_image ?? ''} data-image-key="share" />
+      <div class="flex flex-wrap items-center gap-3">
+        <img data-image-thumb="share" src={shareUrl ?? undefined} alt="" class="h-16 w-28 rounded border border-gray-200 object-cover" hidden={!shareUrl} />
+        <MediaPicker id="seo-share" label="Choose from Media" />
+        <button type="button" data-image-remove="share" class="rounded-md border border-gray-300 px-3 py-2 text-xs uppercase tracking-wider text-gray-600 hover:border-brand hover:text-brand" hidden={!shareUrl}>
+          Remove
+        </button>
+      </div>
+      <p class={errors.shareImage ? 'text-xs text-red-700' : 'text-xs text-gray-500'}>
+        {errors.shareImage ?? `Shown when a page of your store is shared and has no image of its own. Best at ${SHARE_IMAGE_RECOMMENDED.width}×${SHARE_IMAGE_RECOMMENDED.height}; below ${SHARE_IMAGE_MIN.width}×${SHARE_IMAGE_MIN.height} social sites may crop it or skip it.`}
+      </p>
+      <ul class="space-y-1 text-xs text-amber-800" role="status" data-image-warnings="share">
+        {shown.warnings.shareImage.map((w) => <li>{w}</li>)}
+      </ul>
+    </fieldset>
+
+    <fieldset class="space-y-2">
+      <legend class={legend}>Favicon</legend>
+      <input type="hidden" name="favicon" value={form.favicon ?? ''} data-image-key="favicon" />
+      <div class="flex flex-wrap items-center gap-3">
+        <img data-image-thumb="favicon" src={faviconUrl ?? undefined} alt="" class="size-12 rounded border border-gray-200 object-contain" hidden={!faviconUrl} />
+        <MediaPicker id="seo-favicon" label="Choose from Media" />
+        <button type="button" data-image-remove="favicon" class="rounded-md border border-gray-300 px-3 py-2 text-xs uppercase tracking-wider text-gray-600 hover:border-brand hover:text-brand" hidden={!faviconUrl}>
+          Remove
+        </button>
+      </div>
+      <p class={errors.favicon ? 'text-xs text-red-700' : 'text-xs text-gray-500'}>
+        {errors.favicon ?? `The icon in the browser tab, from your media library. A square PNG or ICO, at least ${FAVICON_MIN.width}×${FAVICON_MIN.height}. Empty uses the default icon.`}
+      </p>
+      <ul class="space-y-1 text-xs text-amber-800" role="status" data-image-warnings="favicon">
+        {shown.warnings.favicon.map((w) => <li>{w}</li>)}
+      </ul>
+    </fieldset>
+
+    <button
+      type="submit"
+      class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover"
+    >
+      Save
+    </button>
+  </form>
+</AdminLayout>
+
+<script>
+  // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
+  // Progressive enhancement only: the form posts and validates without it.
+  const form = document.querySelector('[data-seo-form]');
+  if (form) {
+    const field = (selector) => form.querySelector(selector);
+    const store = form.dataset.storeName;
+    const clamp = (text, max) => {
+      const flat = text.replace(/\s+/g, ' ').trim();
+      if (flat.length <= max) return flat;
+      const cut = flat.slice(0, max - 1);
+      const space = cut.lastIndexOf(' ');
+      return (space > max / 2 ? cut.slice(0, space) : cut).trimEnd() + '…';
+    };
+
+    const render = () => {
+      const title = field('[data-home-title]').value.trim();
+      const description = field('[data-home-description]').value.trim();
+      field('[data-home-preview-title]').textContent = title || store;
+      field('[data-home-preview-description]').textContent = clamp(description || `Shop ${store}.`, Number(form.dataset.descriptionMax));
+      field('[data-count="home_title"]').textContent = `${field('[data-home-title]').value.length}/${form.dataset.titleMax}`;
+      field('[data-count="home_description"]').textContent = `${field('[data-home-description]').value.length}/${form.dataset.descriptionMax}`;
+
+      const format = field('[data-title-format]').value.trim() || form.dataset.defaultFormat;
+      field('[data-format-preview]').textContent = format
+        .replace(/\{(page|store)\}/g, (_m, key) => (key === 'page' ? 'Blue Mug' : store))
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      field('[data-indexing-warning]').hidden = field('[data-indexing]').checked;
+    };
+    form.addEventListener('input', render);
+    form.addEventListener('change', render);
+    render();
+
+    // Each picker announces its choice with a bubbling `media:selected` event, caught at the picker so the other picker
+    // is not told. The real file is measured in the browser for the same warning the server gives a saved image.
+    const choosers = {
+      share: (probe, list) => {
+        if (probe.naturalWidth < Number(form.dataset.minWidth) || probe.naturalHeight < Number(form.dataset.minHeight)) {
+          const li = document.createElement('li');
+          li.textContent = `This image is ${probe.naturalWidth}×${probe.naturalHeight}, smaller than ${form.dataset.minWidth}×${form.dataset.minHeight}. Social sites may crop it or not show it.`;
+          list.append(li);
+        }
+      },
+      favicon: (probe, list) => {
+        const add = (text) => {
+          const li = document.createElement('li');
+          li.textContent = text;
+          list.append(li);
+        };
+        if (probe.naturalWidth !== probe.naturalHeight) add(`This image is ${probe.naturalWidth}×${probe.naturalHeight}, not square. Browsers will squash it.`);
+        if (probe.naturalWidth < Number(form.dataset.faviconMin) || probe.naturalHeight < Number(form.dataset.faviconMin)) {
+          add(`This image is ${probe.naturalWidth}×${probe.naturalHeight}, smaller than ${form.dataset.faviconMin}×${form.dataset.faviconMin}. It will look blurry.`);
+        }
+      },
+    };
+    for (const which of ['share', 'favicon']) {
+      const key = field(`[data-image-key="${which}"]`);
+      const thumb = field(`[data-image-thumb="${which}"]`);
+      const remove = field(`[data-image-remove="${which}"]`);
+      const list = field(`[data-image-warnings="${which}"]`);
+      const show = (url) => {
+        thumb.hidden = !url;
+        remove.hidden = !url;
+        if (url) thumb.src = url;
+        else thumb.removeAttribute('src');
+        list.textContent = '';
+      };
+      document.querySelector(`[data-media-picker="seo-${which}"]`)?.addEventListener('media:selected', (event) => {
+        event.stopPropagation();
+        key.value = event.detail.imageKey;
+        show(event.detail.url);
+        const probe = new Image();
+        probe.onload = () => choosers[which](probe, list);
+        probe.src = event.detail.url;
+      });
+      remove.addEventListener('click', () => {
+        key.value = '';
+        show('');
+      });
+    }
+  }
+</script>

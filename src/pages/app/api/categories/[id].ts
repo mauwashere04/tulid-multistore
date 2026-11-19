@@ -12,12 +12,15 @@ import { parsePublicId } from '../../../../features/ids/publicId';
 import { CACHE_TAG } from '../../../../features/cache/tags';
 import { purgeCacheTags } from '../../../../features/cache/purge';
 import { adminPath } from '../../../../config/addressing';
+import { hasItemSeoFields, readItemSeoForm } from '../../../../features/seo/itemForm';
+import { stashSeoDraft } from '../../../../features/seo/draft';
+import { saveItemSeo } from '../../../../features/seo/store';
 
 export const prerender = false;
 
 // POST /app/api/categories/:id — update, or delete when `_action=delete`.
 // :id is the cat_ public ID; numeric row ids are not accepted.
-export const POST: APIRoute = async ({ request, params, redirect }) => {
+export const POST: APIRoute = async ({ request, params, redirect, cookies }) => {
   const publicId = parsePublicId(params.id, 'category');
   const category = publicId ? await getCategoryByPublicId(tenantDb(), publicId) : null;
   if (!category) return new Response('Not found', { status: 404 });
@@ -36,6 +39,13 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
 
   const parsed = parseCategoryForm(form);
   if ('error' in parsed) return fail(parsed.error);
+
+  // "Search & sharing" fields, checked before ANY write (see the product route).
+  const seo = hasItemSeoFields(form) ? await readItemSeoForm(tenantDb(), form) : null;
+  if (seo && !seo.ok) {
+    stashSeoDraft(cookies, seo.draft);
+    return fail('Nothing was saved. Fix the highlighted Search & sharing fields.');
+  }
 
   // The parent selector submits a cat_ public ID; resolve it once, here.
   let parentId: number | null = null;
@@ -59,6 +69,9 @@ export const POST: APIRoute = async ({ request, params, redirect }) => {
     slug,
     parent_id: parentId,
   });
+  if (seo?.ok && (await saveItemSeo(tenantDb(), 'category', id, seo.value)) === 'image') {
+    return fail('The share image is no longer in your media library. The rest was saved.');
+  }
   await purgeCacheTags([CACHE_TAG.catalog]);
   return redirect(adminPath('/categories'), 303);
 };

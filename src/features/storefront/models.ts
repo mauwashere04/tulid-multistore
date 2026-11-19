@@ -244,6 +244,8 @@ export interface ProductSeoModel {
   description: string | null;
   /** Root-relative image path for the social card. */
   imagePath: string;
+  /** The owner's per-product overrides (meta title, meta description, share image key); '' = not set. */
+  item?: { metaTitle: string; metaDescription: string; shareImageKey: string };
   /** Serialized JSON-LD, already escaped for embedding in a script tag. */
   jsonLd: string;
 }

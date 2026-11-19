@@ -9,11 +9,31 @@ import {
 } from '../../../../features/pages/layouts';
 import { parsePublicId } from '../../../../features/ids/publicId';
 import { adminApiPath, adminPath } from '../../../../config/addressing';
+import { currentTenant } from '../../../../features/tenant/context';
+import { getConfig } from '../../../../config';
+import { seoEditorProps } from '../../../../features/seo/editor';
+import SeoFields from '../../../../features/seo/SeoFields.astro';
 
 // The route param is the page_ public ID; numeric row ids are not accepted.
 const publicId = parsePublicId(Astro.params.id, 'page');
 const page = publicId ? await getPageByPublicId(tenantDb(), publicId) : null;
 if (!page) return new Response('Not found', { status: 404 });
+
+// "Search & sharing": the saved fields, or what was typed in a save that was refused for them.
+const seoFields = await seoEditorProps({
+  db: tenantDb(),
+  cookies: Astro.cookies,
+  item: page,
+  name: page.title,
+  path: `/pages/${page.slug}`,
+  text: page.body_markdown,
+  nameSelector: 'input[name="title"]',
+  idPrefix: 'seo',
+  settings: Astro.locals.settings,
+  tenant: currentTenant(),
+  defaultStoreName: getConfig().storeName,
+  imageBaseUrl: getConfig().images.baseUrl,
+});
 
 const error = Astro.url.searchParams.get('error');
 const warning = Astro.url.searchParams.get('warning');
@@ -228,6 +248,10 @@ const tools = [
           <div data-preview class="overflow-x-auto px-4 py-3"></div>
         </div>
       </div>
+    </div>
+
+    <div class="mt-6 max-w-2xl">
+      <SeoFields {...seoFields} />
     </div>
 
     {/* Options are generated from features/pages/layouts.ts — adding a preset

@@ -39,6 +39,9 @@ import { parsePublicId } from '../../../../features/ids/publicId';
 import { CACHE_TAG } from '../../../../features/cache/tags';
 import { purgeCacheTags } from '../../../../features/cache/purge';
 import { adminPath } from '../../../../config/addressing';
+import { hasItemSeoFields, readItemSeoForm } from '../../../../features/seo/itemForm';
+import { stashSeoDraft } from '../../../../features/seo/draft';
+import { saveItemSeo } from '../../../../features/seo/store';
 
 export const prerender = false;
 
@@ -102,7 +105,7 @@ async function resolveVariantFormIds(
 
 // POST /app/api/products/:id — update (with optional image replace), or delete
 // when `_action=delete`. :id is the prod_ public ID; numeric ids are not accepted.
-export const POST: APIRoute = async ({ request, params, redirect, locals }) => {
+export const POST: APIRoute = async ({ request, params, redirect, locals, cookies }) => {
   const publicId = parsePublicId(params.id, 'product');
   const existing = publicId ? await getProductByPublicId(tenantDb(), publicId) : null;
   if (!publicId || !existing) return new Response('Not found', { status: 404 });
@@ -138,6 +141,14 @@ export const POST: APIRoute = async ({ request, params, redirect, locals }) => {
     requireWeight: zonesRequireWeight(shippingFor(locals.settings).config),
   });
   if ('error' in parsed) return fail(parsed.error);
+
+  // "Search & sharing" fields, checked before ANY write. A refusal keeps what was typed (a short-lived cookie the edit
+  // page reads) and shows the errors inline. A post without the block (another client) leaves the saved values alone.
+  const seo = hasItemSeoFields(form) ? await readItemSeoForm(tenantDb(), form) : null;
+  if (seo && !seo.ok) {
+    stashSeoDraft(cookies, seo.draft);
+    return fail('Nothing was saved. Fix the highlighted Search & sharing fields.');
+  }
 
   // Weights are checked before ANY write. applyVariantForm runs last, after the
   // image, product, and category mutations — reporting the error from there left
@@ -192,6 +203,10 @@ export const POST: APIRoute = async ({ request, params, redirect, locals }) => {
   }
 
   await updateProduct(tenantDb(), id, { ...parsed.data, image_key, slug });
+  // The guarded write re-checks the share image against the library in the same statement.
+  if (seo?.ok && (await saveItemSeo(tenantDb(), 'product', id, seo.value)) === 'image') {
+    return fail('The share image is no longer in your media library. The rest was saved.');
+  }
   // Price and stock edits are audited with before and after; other edits are logged without the numbers.
   const priceChanged = existing.price_cents !== parsed.data.price_cents;
   const stockChanged = existing.stock !== parsed.data.stock;

@@ -5,8 +5,12 @@ import { getConfig, toMajorUnits, currencyDecimals } from '../../config';
 import { formatWeightValue, type WeightUnit } from '../shipping/weight';
 import { attachmentActive } from '../digitalDelivery/rollout.ts';
 import { adminPath } from '../../config/addressing';
+import SeoFields from '../seo/SeoFields.astro';
+import type { SeoFieldsProps } from '../seo/editor';
 
 interface Props {
+  /** The "Search & sharing" block (edit only: a new product has no address to preview yet). */
+  seoFields?: SeoFieldsProps | null;
   action: string;
   submitLabel: string;
   product?: Product | null;
@@ -28,6 +32,7 @@ interface Props {
 }
 
 const {
+  seoFields = null,
   action,
   submitLabel,
   product = null,
@@ -199,6 +204,8 @@ const inputClass =
       </fieldset>
     )
   }
+
+  {seoFields && <SeoFields {...seoFields} />}
 
   <label class="flex items-center gap-2 text-sm">
     <input name="active" type="checkbox" checked={product ? product.active === 1 : true} class="h-4 w-4" />

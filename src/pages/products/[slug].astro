@@ -35,7 +35,7 @@ if (loaded.backfillRelated) {
 }
 ---
 
-<Layout title={seo.title} description={seo.description ?? undefined} image={seo.imagePath}>
+<Layout title={seo.title} description={seo.description ?? undefined} image={seo.imagePath} seo={seo.item} ogType="product">
   <ProductDetail model={model} purchase={purchase} />
 
   <script is:inline type="application/ld+json" set:html={seo.jsonLd} />

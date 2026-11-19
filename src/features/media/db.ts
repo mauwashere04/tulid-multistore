@@ -156,6 +156,23 @@ export async function deleteMediaRecord(
             SELECT 1 FROM popups
              WHERE popups.tenant_id = :tenant AND popups.image_key = media.image_key
           )
+          AND NOT EXISTS (
+            SELECT 1 FROM settings
+             WHERE settings.tenant_id = :tenant
+               AND settings.key IN ('seo_share_image', 'seo_favicon') AND settings.value = media.image_key
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM products
+             WHERE products.tenant_id = :tenant AND products.share_image_key = media.image_key
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM categories
+             WHERE categories.tenant_id = :tenant AND categories.share_image_key = media.image_key
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM pages
+             WHERE pages.tenant_id = :tenant AND pages.share_image_key = media.image_key
+          )
         RETURNING image_key`,
     )
     .bind(id)

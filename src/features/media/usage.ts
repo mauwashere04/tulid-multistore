@@ -7,15 +7,32 @@ export interface MediaUsage {
   pages: Array<{ id: number; public_id: string | null; title: string }>;
   /** Popups (Admin → Popups) that show this image. Their headings are the labels. */
   popups: Array<{ id: number; public_id: string; heading: string }>;
+  /** Search and sharing (Admin → SEO, and the "Search & sharing" block of a product, category or page): the store's
+   *  default share image, its favicon, and items that use this file as their share image. */
+  seo: SeoUsage[];
   logo: boolean;
 }
 
+export interface SeoUsage {
+  kind: 'store-share-image' | 'favicon' | 'product' | 'category' | 'page';
+  /** What to call it in a sentence: "Default share image", "Favicon", or the item's name. */
+  label: string;
+  /** The item's public ID; null for the two store-level settings. */
+  public_id: string | null;
+}
+
 export function emptyUsage(): MediaUsage {
-  return { products: [], pages: [], popups: [], logo: false };
+  return { products: [], pages: [], popups: [], seo: [], logo: false };
 }
 
 export function isUnused(usage: MediaUsage): boolean {
-  return usage.products.length === 0 && usage.pages.length === 0 && usage.popups.length === 0 && !usage.logo;
+  return (
+    usage.products.length === 0 &&
+    usage.pages.length === 0 &&
+    usage.popups.length === 0 &&
+    usage.seo.length === 0 &&
+    !usage.logo
+  );
 }
 
 /**
@@ -54,6 +71,34 @@ const POPUP_USAGE_SQL = `
    WHERE m.tenant_id = :tenant AND m.id IN (%IDS%)
    ORDER BY pp.position, pp.id`;
 
+// One statement per source, so each binds the page's ids once (D1 allows 100 bound values per statement).
+const SEO_STORE_USAGE_SQL = `
+  SELECT m.id AS media_id, s.key AS setting_key
+    FROM media m
+    JOIN settings s ON s.tenant_id = :tenant AND s.value = m.image_key AND s.key IN ('seo_share_image', 'seo_favicon')
+   WHERE m.tenant_id = :tenant AND m.id IN (%IDS%)`;
+
+const SEO_PRODUCT_USAGE_SQL = `
+  SELECT m.id AS media_id, p.public_id AS public_id, p.name AS label
+    FROM media m
+    JOIN products p ON p.share_image_key = m.image_key AND p.tenant_id = :tenant
+   WHERE m.tenant_id = :tenant AND m.id IN (%IDS%)
+   ORDER BY p.name`;
+
+const SEO_CATEGORY_USAGE_SQL = `
+  SELECT m.id AS media_id, c.public_id AS public_id, c.name AS label
+    FROM media m
+    JOIN categories c ON c.share_image_key = m.image_key AND c.tenant_id = :tenant
+   WHERE m.tenant_id = :tenant AND m.id IN (%IDS%)
+   ORDER BY c.name`;
+
+const SEO_PAGE_USAGE_SQL = `
+  SELECT m.id AS media_id, pg.public_id AS public_id, pg.title AS label
+    FROM media m
+    JOIN pages pg ON pg.share_image_key = m.image_key AND pg.tenant_id = :tenant
+   WHERE m.tenant_id = :tenant AND m.id IN (%IDS%)
+   ORDER BY pg.title`;
+
 /**
  * Usage for a whole grid page in a bounded number of statements — never one
  * query per row. Ids are bound once per statement (48 parameters for a full
@@ -68,10 +113,16 @@ export async function mediaUsageForIds(
   if (ids.length === 0) return usage;
 
   const placeholders = ids.map(() => '?').join(', ');
-  const [products, pages, popups, logo] = await db.batch<Record<string, unknown>>([
+  const [products, pages, popups, seoStore, seoProducts, seoCategories, seoPages, logo] = await db.batch<
+    Record<string, unknown>
+  >([
     db.prepare(PRODUCT_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
     db.prepare(PAGE_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
     db.prepare(POPUP_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
+    db.prepare(SEO_STORE_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
+    db.prepare(SEO_PRODUCT_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
+    db.prepare(SEO_CATEGORY_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
+    db.prepare(SEO_PAGE_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
     db.prepare("SELECT value FROM settings WHERE tenant_id = :tenant AND key = 'logo_image_key'"),
   ]);
 
@@ -107,6 +158,24 @@ export async function mediaUsageForIds(
       ?.popups.push({ id: row.popup_id, public_id: row.popup_public_id, heading: row.popup_heading });
   }
 
+  for (const row of (seoStore.results ?? []) as Array<{ media_id: number; setting_key: string }>) {
+    usage.get(row.media_id)?.seo.push(
+      row.setting_key === 'seo_favicon'
+        ? { kind: 'favicon', label: 'Favicon', public_id: null }
+        : { kind: 'store-share-image', label: 'Default share image', public_id: null },
+    );
+  }
+  const seoItems: Array<[typeof seoProducts, SeoUsage['kind']]> = [
+    [seoProducts, 'product'],
+    [seoCategories, 'category'],
+    [seoPages, 'page'],
+  ];
+  for (const [statement, kind] of seoItems) {
+    for (const row of (statement.results ?? []) as Array<{ media_id: number; public_id: string | null; label: string }>) {
+      usage.get(row.media_id)?.seo.push({ kind, label: row.label, public_id: row.public_id });
+    }
+  }
+
   const logoKey = ((logo.results ?? []) as Array<{ value: string }>)[0]?.value;
   if (logoKey) {
     // One extra lookup for the single logo key, not one per row.
@@ -130,7 +199,7 @@ export async function mediaUsage(db: TenantDb, id: number): Promise<MediaUsage> 
 export interface UsageLink {
   href: string;
   label: string;
-  kind: 'product' | 'page' | 'popup' | 'logo';
+  kind: 'product' | 'page' | 'popup' | 'seo' | 'logo';
   /** Tooltip. Per-kind rather than templated: "the logo that uses this image"
    *  reads wrong, because the logo IS the use rather than a thing having one. */
   title: string;
@@ -161,6 +230,12 @@ export function usageLinks(usage: MediaUsage): UsageLink[] {
       kind: 'popup' as const,
       title: `Edit the ${p.heading} popup`,
     })),
+    ...usage.seo.map((s) => ({
+      href: seoUsageHref(s),
+      label: s.kind === 'product' || s.kind === 'category' || s.kind === 'page' ? `${s.label} (share image)` : s.label,
+      kind: 'seo' as const,
+      title: s.public_id ? `Edit ${s.label}` : 'Change this in SEO settings',
+    })),
     // The logo is a setting, not a row, so it links to where it is chosen.
     ...(usage.logo
       ? [
@@ -173,6 +248,14 @@ export function usageLinks(usage: MediaUsage): UsageLink[] {
         ]
       : []),
   ];
+}
+
+/** Where an SEO use is edited: the store-level two on the SEO page, an item's share image on the item's own editor. */
+function seoUsageHref(s: SeoUsage): string {
+  if (!s.public_id) return adminPath('/seo');
+  if (s.kind === 'product') return adminPath(`/products/${s.public_id}/edit`);
+  if (s.kind === 'category') return adminPath(`/categories/${s.public_id}/edit`);
+  return adminPath(`/pages/${s.public_id}/edit`);
 }
 
 /** Human-readable "why can't I delete this" message. */
@@ -198,6 +281,9 @@ export function describeUsage(usage: MediaUsage): string {
         .map((p) => p.heading)
         .join(', ')})`,
     );
+  }
+  if (usage.seo.length > 0) {
+    parts.push(`search and sharing settings (${usage.seo.map((s) => s.label).join(', ')})`);
   }
   if (usage.logo) parts.push('the store logo');
   return parts.join(' and ');

@@ -18,6 +18,8 @@ import { zonesRequireWeight } from '../../../../features/shipping/calculator';
 import { formatWeightValue } from '../../../../features/shipping/weight';
 import { shippingFor } from '../../../../features/shipping/effective';
 import { adminApiPath, adminPath } from '../../../../config/addressing';
+import { currentTenant } from '../../../../features/tenant/context';
+import { seoEditorProps } from '../../../../features/seo/editor';
 
 // The route param is the prod_ public ID; numeric row ids are not accepted.
 const publicId = parsePublicId(Astro.params.id, 'product');
@@ -26,6 +28,22 @@ const product = publicId ? await getProductByPublicId(tenantDb(), publicId) : nu
 if (!product) {
   return new Response('Not found', { status: 404 });
 }
+
+// "Search & sharing": the saved fields, or what was typed in a save that was refused for them.
+const seoFields = await seoEditorProps({
+  db: tenantDb(),
+  cookies: Astro.cookies,
+  item: product,
+  name: product.name,
+  path: `/products/${product.slug}`,
+  text: product.description,
+  nameSelector: '#name',
+  idPrefix: 'seo',
+  settings: Astro.locals.settings,
+  tenant: currentTenant(),
+  defaultStoreName: getConfig().storeName,
+  imageBaseUrl: getConfig().images.baseUrl,
+});
 
 const categoryOptions = flattenTree(buildTree(await listCategories(tenantDb())));
 const selectedCategoryIds = (await categoriesForProduct(tenantDb(), product.id)).map((c) => c.id);
@@ -77,6 +95,7 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
     action={adminApiPath(`/products/${product.public_id}`)}
     submitLabel="Save changes"
     product={product}
+    seoFields={seoFields}
     categoryOptions={categoryOptions}
     selectedCategoryIds={selectedCategoryIds}
     error={error}

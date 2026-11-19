@@ -196,6 +196,11 @@ export async function loadProductDetail(
       // Meta/og description: plain text, truncated on a word boundary.
       description: product.description ? markdownExcerpt(product.description, 160) : null,
       imagePath,
+      item: {
+        metaTitle: product.meta_title ?? '',
+        metaDescription: product.meta_description ?? '',
+        shareImageKey: product.share_image_key ?? '',
+      },
       // Escape "<" so a product name can't break out of the <script> tag.
       jsonLd: JSON.stringify(jsonLd).replace(/</g, '\\u003c'),
     },

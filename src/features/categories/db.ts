@@ -9,6 +9,10 @@ export interface Category {
   parent_id: number | null;
   public_id: string | null;
   created_at: string;
+  /** Per-item SEO (migration 0006). Optional in the type so fixtures that predate it still build. */
+  meta_title?: string;
+  meta_description?: string;
+  share_image_key?: string | null;
 }
 
 export interface CategoryNode extends Category {

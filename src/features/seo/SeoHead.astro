@@ -1,0 +1,40 @@
+---
+import type { HeadModel } from './head';
+
+/**
+ * The search and sharing tags of every storefront page, in ONE place. Layout.astro renders it for all five themes, and a
+ * test asserts that no theme writes any of these tags itself, so an owner's SEO settings (and their noindex switch) can
+ * never be bypassed by a theme.
+ *
+ * `head` is already decided (features/seo/head.ts: the fallback order, the canonical URL, absolute image URLs). This file
+ * only writes it out, and writes a tag only when it has something to say: nothing here is ever content="".
+ */
+interface Props {
+  head: HeadModel;
+}
+
+const { head } = Astro.props;
+---
+
+{/* Declared so Safari stops probing the site root for the touch icon. Those probes are
+    not free here: /apple-touch-icon*.png is not excluded by the middleware's
+    document check, so each 404 ran the settings+menus D1 batch and rendered
+    the branded 404 page. The files are also present as static assets, which
+    answers the agents that probe regardless without invoking the Worker. */}
+{head.icons.map((icon) => <link rel={icon.rel} type={icon.type} sizes={icon.sizes} href={icon.href} />)}
+<title>{head.title}</title>
+{head.description && <meta name="description" content={head.description} />}
+{head.canonical && <link rel="canonical" href={head.canonical} />}
+{head.robots && <meta name="robots" content={head.robots} />}
+
+<meta property="og:type" content={head.ogType} />
+{head.siteName && <meta property="og:site_name" content={head.siteName} />}
+<meta property="og:title" content={head.title} />
+{head.description && <meta property="og:description" content={head.description} />}
+{head.canonical && <meta property="og:url" content={head.canonical} />}
+{head.image && <meta property="og:image" content={head.image} />}
+
+<meta name="twitter:card" content={head.image ? 'summary_large_image' : 'summary'} />
+<meta name="twitter:title" content={head.title} />
+{head.description && <meta name="twitter:description" content={head.description} />}
+{head.image && <meta name="twitter:image" content={head.image} />}
