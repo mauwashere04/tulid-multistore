@@ -14,6 +14,8 @@ import { adminApiPath, adminPath } from '../../../../config/addressing';
 import { currentTenant } from '../../../../features/tenant/context';
 import { getConfig } from '../../../../config';
 import { seoEditorProps } from '../../../../features/seo/editor';
+import { categoryContentProps } from '../../../../features/categories/contentEditor';
+import { descriptionPlainText } from '../../../../features/categories/content';
 
 // The route param is the cat_ public ID; numeric row ids are not accepted.
 const publicId = parsePublicId(Astro.params.id, 'category');
@@ -23,8 +25,16 @@ if (!category) {
   return new Response('Not found', { status: 404 });
 }
 
-// "Search & sharing": the saved fields, or what was typed in a save that was refused for them. A category has no text
-// of its own, so its description falls back to the store's.
+// "Image & description": the saved fields, or what was typed in a save that was refused for them.
+const contentFields = await categoryContentProps({
+  db: tenantDb(),
+  cookies: Astro.cookies,
+  category,
+  imageBaseUrl: getConfig().images.baseUrl,
+});
+
+// "Search & sharing": the saved fields, or what was typed in a save that was refused for them. A category's own text is
+// its description (plain text); with none, the preview falls back to the store's.
 const seoFields = await seoEditorProps({
   db: tenantDb(),
   cookies: Astro.cookies,
@@ -32,6 +42,7 @@ const seoFields = await seoEditorProps({
   name: category.name,
   path: `/categories/${category.slug}`,
   text: null,
+  plainText: descriptionPlainText(category.description ?? ''),
   nameSelector: '#name',
   idPrefix: 'seo',
   settings: Astro.locals.settings,
@@ -55,6 +66,7 @@ const error = Astro.url.searchParams.get('error');
     action={adminApiPath(`/categories/${category.public_id}`)}
     submitLabel="Save changes"
     category={category}
+    contentFields={contentFields}
     seoFields={seoFields}
     parentOptions={parentOptions}
     error={error}

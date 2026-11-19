@@ -15,6 +15,10 @@ import { adminPath } from '../../../../config/addressing';
 import { hasItemSeoFields, readItemSeoForm } from '../../../../features/seo/itemForm';
 import { stashSeoDraft } from '../../../../features/seo/draft';
 import { saveItemSeo } from '../../../../features/seo/store';
+import { ITEM_SEO_FIELDS } from '../../../../features/seo/seo';
+import { hasCategoryContentFields, readCategoryContentForm } from '../../../../features/categories/contentForm';
+import { stashCategoryDraft } from '../../../../features/categories/contentDraft';
+import { saveCategoryContent } from '../../../../features/categories/contentStore';
 
 export const prerender = false;
 
@@ -40,11 +44,32 @@ export const POST: APIRoute = async ({ request, params, redirect, cookies }) => 
   const parsed = parseCategoryForm(form);
   if ('error' in parsed) return fail(parsed.error);
 
-  // "Search & sharing" fields, checked before ANY write (see the product route).
+  // "Image & description" and "Search & sharing" fields, both checked before ANY write (see the product route). When
+  // either is refused, nothing is saved and BOTH blocks come back as typed, the refused one with its errors.
+  const content = hasCategoryContentFields(form) ? await readCategoryContentForm(tenantDb(), form) : null;
   const seo = hasItemSeoFields(form) ? await readItemSeoForm(tenantDb(), form) : null;
-  if (seo && !seo.ok) {
-    stashSeoDraft(cookies, seo.draft);
-    return fail('Nothing was saved. Fix the highlighted Search & sharing fields.');
+  if ((content && !content.ok) || (seo && !seo.ok)) {
+    if (content) stashCategoryDraft(cookies, content.draft);
+    if (seo) {
+      stashSeoDraft(
+        cookies,
+        seo.ok
+          ? {
+              values: {
+                [ITEM_SEO_FIELDS.title]: seo.value.metaTitle,
+                [ITEM_SEO_FIELDS.description]: seo.value.metaDescription,
+                [ITEM_SEO_FIELDS.image]: seo.value.shareImageKey,
+              },
+              errors: {},
+            }
+          : seo.draft,
+      );
+    }
+    const refused = [
+      content && !content.ok ? 'Image & description' : null,
+      seo && !seo.ok ? 'Search & sharing' : null,
+    ].filter(Boolean);
+    return fail(`Nothing was saved. Fix the highlighted ${refused.join(' and ')} fields.`);
   }
 
   // The parent selector submits a cat_ public ID; resolve it once, here.
@@ -69,9 +94,13 @@ export const POST: APIRoute = async ({ request, params, redirect, cookies }) => 
     slug,
     parent_id: parentId,
   });
-  if (seo?.ok && (await saveItemSeo(tenantDb(), 'category', id, seo.value)) === 'image') {
-    return fail('The share image is no longer in your media library. The rest was saved.');
-  }
+  // Each guarded write re-checks its image against the library in the same statement as the update.
+  const gone: string[] = [];
+  if (content?.ok && (await saveCategoryContent(tenantDb(), id, content.value)) === 'image') gone.push('category image');
+  if (seo?.ok && (await saveItemSeo(tenantDb(), 'category', id, seo.value)) === 'image') gone.push('share image');
   await purgeCacheTags([CACHE_TAG.catalog]);
+  if (gone.length > 0) {
+    return fail(`The ${gone.join(' and ')} ${gone.length > 1 ? 'are' : 'is'} no longer in your media library. The rest was saved.`);
+  }
   return redirect(adminPath('/categories'), 303);
 };

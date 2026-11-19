@@ -3,8 +3,12 @@ import type { Category, CategoryOption } from './db';
 import { adminPath } from '../../config/addressing';
 import SeoFields from '../seo/SeoFields.astro';
 import type { SeoFieldsProps } from '../seo/editor';
+import CategoryContentFields from './CategoryContentFields.astro';
+import type { CategoryContentFieldsProps } from './contentEditor';
 
 interface Props {
+  /** The "Image & description" block (edit only). */
+  contentFields?: CategoryContentFieldsProps | null;
   /** The "Search & sharing" block (edit only). */
   seoFields?: SeoFieldsProps | null;
   action: string;
@@ -15,7 +19,7 @@ interface Props {
   error?: string | null;
 }
 
-const { seoFields = null, action, submitLabel, category = null, parentOptions, error = null } = Astro.props;
+const { contentFields = null, seoFields = null, action, submitLabel, category = null, parentOptions, error = null } = Astro.props;
 const inputClass =
   'mt-1 w-full rounded-md border border-line px-3 py-2 focus:border-brand focus:outline-none';
 ---
@@ -55,6 +59,8 @@ const inputClass =
       }
     </select>
   </div>
+
+  {contentFields && <CategoryContentFields {...contentFields} />}
 
   {seoFields && <SeoFields {...seoFields} />}
 

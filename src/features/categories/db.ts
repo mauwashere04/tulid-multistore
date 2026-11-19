@@ -13,6 +13,13 @@ export interface Category {
   meta_title?: string;
   meta_description?: string;
   share_image_key?: string | null;
+  /** The category's image and description (migration 0007). Optional for the same reason. */
+  image_key?: string | null;
+  image_alt?: string;
+  /** Cleaned HTML (features/categories/content.ts). */
+  description?: string;
+  /** 1 = show the image as a banner on the category page. */
+  show_banner?: number;
 }
 
 export interface CategoryNode extends Category {

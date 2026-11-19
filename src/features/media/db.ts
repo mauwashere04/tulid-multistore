@@ -170,6 +170,10 @@ export async function deleteMediaRecord(
              WHERE categories.tenant_id = :tenant AND categories.share_image_key = media.image_key
           )
           AND NOT EXISTS (
+            SELECT 1 FROM categories
+             WHERE categories.tenant_id = :tenant AND categories.image_key = media.image_key
+          )
+          AND NOT EXISTS (
             SELECT 1 FROM pages
              WHERE pages.tenant_id = :tenant AND pages.share_image_key = media.image_key
           )

@@ -36,6 +36,8 @@ export interface SeoEditorInput {
   path: string;
   /** The item's own text (Markdown), or null when it has none (a category). */
   text: string | null;
+  /** The item's own text already as plain text (a category's description), used before `text`. */
+  plainText?: string | null;
   nameSelector: string;
   idPrefix: string;
   settings: StoreSettings | undefined;
@@ -72,7 +74,11 @@ export async function seoEditorProps(input: SeoEditorInput): Promise<SeoFieldsPr
     idPrefix: input.idPrefix,
     nameSelector: input.nameSelector,
     fallbackName: input.name,
-    fallbackDescription: input.text ? clampText(markdownExcerpt(input.text, DESCRIPTION_MAX), DESCRIPTION_MAX) || storeDescription : storeDescription,
+    fallbackDescription: input.plainText
+      ? clampText(input.plainText, DESCRIPTION_MAX)
+      : input.text
+        ? clampText(markdownExcerpt(input.text, DESCRIPTION_MAX), DESCRIPTION_MAX) || storeDescription
+        : storeDescription,
     storeName,
     titleFormat: input.settings?.seo.titleFormat,
     url: storeUrl(input.tenant, input.path, { absolute: true }),

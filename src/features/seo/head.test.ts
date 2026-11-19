@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildHead, DEFAULT_ICONS, stripQueryAndHash, type HeadContext, type PageSeoInput } from './head';
 import { DEFAULT_SEO, EMPTY_ITEM_SEO, type ItemSeo, type SeoSettings } from './seo';
+import { categorySeoFallbacks } from '../storefront/categoryIntro';
 
 const ORIGIN = 'https://shop.example';
 
@@ -122,5 +123,55 @@ describe('favicon', () => {
   it('takes the address through the store, so path mode is right', () => {
     const h = head({}, { faviconKey: 'media/fav.ico' }, { assetHref: (u) => `/s/acme${u}` });
     expect(h.icons[0]).toEqual({ rel: 'icon', href: '/s/acme/images/media/fav.ico', type: 'image/x-icon' });
+  });
+});
+
+describe('a category page: its image and description sit right after its own search fields', () => {
+  const DESCRIPTION = '<p>Hand <strong>made</strong> mugs, glazed in our studio.</p>';
+  // What the category page hands the head (categorySeoFallbacks), then the category's own meta fields.
+  const category = (o: { description?: string; imageKey?: string | null; own?: Partial<ItemSeo> } = {}, seo: Partial<SeoSettings> = {}) =>
+    head({ title: 'Mugs', ...categorySeoFallbacks({ description: o.description ?? '', imageKey: o.imageKey ?? null }), item: item(o.own) }, seo, {
+      pathname: '/categories/mugs',
+    });
+
+  describe('description', () => {
+    it("1. the category's own meta description", () => {
+      expect(category({ description: DESCRIPTION, own: { metaDescription: 'Typed by the owner.' } }, { homeDescription: 'Store.' }).description).toBe(
+        'Typed by the owner.',
+      );
+    });
+    it('2. the category description, as plain text of at most 160 characters', () => {
+      expect(category({ description: DESCRIPTION }, { homeDescription: 'Store.' }).description).toBe('Hand made mugs, glazed in our studio.');
+      const long = category({ description: `<p>${'word '.repeat(80)}</p>` }, { homeDescription: 'Store.' }).description;
+      expect(long.length).toBeLessThanOrEqual(160);
+      expect(long).not.toContain('<');
+    });
+    it("3. the store's home description", () => {
+      expect(category({}, { homeDescription: 'Hand-made mugs.' }).description).toBe('Hand-made mugs.');
+      expect(category({ description: '<script>x()</script>' }, { homeDescription: 'Hand-made mugs.' }).description).toBe('Hand-made mugs.');
+    });
+    it('4. "Shop <store>."', () => {
+      expect(category().description).toBe('Shop Acme.');
+    });
+  });
+
+  describe('share image', () => {
+    const own = { shareImageKey: 'media/share.png' };
+    it("1. the category's own share image", () => {
+      expect(category({ imageKey: 'media/cat.png', own }, { shareImageKey: 'media/store.png' }).image).toBe(`${ORIGIN}/images/media/share.png`);
+    });
+    it('2. the category image', () => {
+      expect(category({ imageKey: 'media/cat.png' }, { shareImageKey: 'media/store.png' }).image).toBe(`${ORIGIN}/images/media/cat.png`);
+    });
+    it("3. the store's default share image", () => {
+      expect(category({}, { shareImageKey: 'media/store.png' }).image).toBe(`${ORIGIN}/images/media/store.png`);
+    });
+    it('4. none', () => {
+      expect(category().image).toBeNull();
+    });
+    it('keeps a category image on another origin as it is', () => {
+      const page = { title: 'Mugs', ...categorySeoFallbacks({ description: '', imageKey: 'media/cat.png', baseUrl: 'https://cdn.example' }), item: item() };
+      expect(head(page).image).toBe('https://cdn.example/media/cat.png');
+    });
   });
 });

@@ -131,6 +131,28 @@ export interface StorefrontFooterInfo {
 }
 
 /**
+ * A category's banner image and description under its title, already decided: the image resolved to final URLs with its
+ * size (so the page does not shift as it loads), the description cleaned. A page renders it with
+ * <CategoryIntro intro={...} />, which owns the markup, so every theme shows it the same way. Null when the category has
+ * neither, so nothing is rendered for empty fields.
+ */
+export interface StorefrontCategoryIntro {
+  /** The banner, or null when there is no image or the owner turned the banner off. */
+  banner: {
+    image: StorefrontImage;
+    /** The file's pixel size, so the browser can reserve the space. */
+    width: number;
+    height: number;
+    /** True when the size is not known and the box is fixed to the recommended banner shape instead. */
+    fixedRatio: boolean;
+  } | null;
+  /** Cleaned HTML (features/categories/content.ts): paragraphs, bold, italic, links and bullet lists. '' = none. */
+  descriptionHtml: string;
+  /** A long description is collapsed to about three lines behind a "Read more" button. */
+  collapsible: boolean;
+}
+
+/**
  * Everything the header and footer need, for every route that renders them.
  *
  * The shell is not browse-only: it wraps cart, checkout, payment, account, and

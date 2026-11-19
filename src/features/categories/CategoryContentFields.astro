@@ -1,0 +1,294 @@
+---
+import MediaPicker from '../media/MediaPicker.astro';
+import type { CategoryContentFieldsProps } from './contentEditor';
+import {
+  BANNER_RECOMMENDED,
+  CONTENT_FIELDS,
+  DESCRIPTION_CLASS,
+  DESCRIPTION_LIMIT,
+  IMAGE_ALT_MAX,
+  IMAGE_MIN_WIDTH,
+  TILE_RECOMMENDED,
+} from './content';
+
+/**
+ * The "Image & description" block of the category editor: a category image from the media library with alt text and a
+ * banner switch, and a short rich-text description with a live preview. It posts cat_image, cat_image_alt,
+ * cat_show_banner and cat_description with the host form; the host's API route validates and saves them
+ * (features/categories/content.ts parseCategoryContent, contentStore.ts saveCategoryContent).
+ *
+ * It sits INSIDE the host form, so it contains no <form>. Its media picker's `media:selected` event is stopped here, as
+ * the Search & sharing block does, so no other picker's listener on the page acts on a category image.
+ *
+ * Without JavaScript the description is a plain box that takes HTML (cleaned on save) and the preview shows what is
+ * saved. With it, the box becomes a small editor (bold, italic, link, bullet list) and the preview follows what is typed,
+ * built by the same `sanitizeDescription` the server and the storefront use. The limits are checked in the browser before
+ * posting and again on the server, which is the authority.
+ */
+type Props = CategoryContentFieldsProps;
+
+const {
+  imageKey,
+  imageUrl,
+  imageAlt,
+  description,
+  showBanner,
+  errors = {},
+  imageWarnings = [],
+  categoryName,
+  nameSelector,
+  idPrefix = 'cat',
+} = Astro.props;
+
+const inputClass = 'mt-1 w-full rounded-md border px-3 py-2 focus:border-brand focus:outline-none';
+const border = (error: string | undefined) => (error ? 'border-red-400' : 'border-line');
+const buttonClass =
+  'rounded-md border border-line px-3 py-1.5 text-xs uppercase tracking-wider text-muted hover:border-brand hover:text-brand';
+const recommendation = `Best at ${BANNER_RECOMMENDED.width}×${BANNER_RECOMMENDED.height} for a banner, or ${TILE_RECOMMENDED.width}×${TILE_RECOMMENDED.height} for a tile. Under ${IMAGE_MIN_WIDTH} pixels wide it may look blurry.`;
+const altHelp = `Describes the image for people who cannot see it. Up to ${IMAGE_ALT_MAX} characters. Empty uses the category's name.`;
+const descriptionHelp = `Paragraphs, bold, italic, links and bullet lists. Up to ${DESCRIPTION_LIMIT} characters, counting formatting.`;
+---
+
+<fieldset
+  class="rounded-md border border-line p-4"
+  data-category-content
+  data-name-selector={nameSelector}
+  data-category-name={categoryName}
+  data-alt-max={IMAGE_ALT_MAX}
+  data-description-max={DESCRIPTION_LIMIT}
+  data-min-width={IMAGE_MIN_WIDTH}
+>
+  <legend class="px-1 text-sm font-medium">Image &amp; description</legend>
+  <p class="mb-3 text-xs text-muted">
+    Optional. Shown under the category's title on its page. Nothing is shown for a field you leave empty.
+  </p>
+
+  <div data-cc-image>
+    <p class="block text-sm font-medium">Category image</p>
+    <input type="hidden" name={CONTENT_FIELDS.image} value={imageKey} data-cc-image-key />
+    <div class="mt-1 flex flex-wrap items-center gap-3">
+      <img
+        data-cc-thumb
+        src={imageUrl ?? undefined}
+        alt=""
+        class="h-16 w-24 rounded border border-line object-cover"
+        hidden={!imageUrl}
+      />
+      <MediaPicker id={`${idPrefix}-image`} label="Choose from Media" />
+      <button type="button" data-cc-remove class={buttonClass} hidden={!imageUrl}>Remove</button>
+    </div>
+    <p class={errors.image ? 'mt-1 text-xs text-red-700' : 'mt-1 text-xs text-faint'} role={errors.image ? 'alert' : undefined}>
+      {errors.image ?? recommendation}
+    </p>
+    <ul class="mt-1 space-y-1 text-xs text-amber-800" role="status" data-cc-image-warnings>
+      {imageWarnings.map((w) => <li>{w}</li>)}
+    </ul>
+  </div>
+
+  <div class="mt-4">
+    <label class="block text-sm font-medium" for={`${idPrefix}-alt`}>Image alt text</label>
+    <input
+      id={`${idPrefix}-alt`}
+      name={CONTENT_FIELDS.alt}
+      type="text"
+      value={imageAlt}
+      placeholder={categoryName}
+      data-cc-alt
+      aria-invalid={errors.imageAlt ? 'true' : undefined}
+      aria-describedby={`${idPrefix}-alt-help`}
+      class={`${inputClass} ${border(errors.imageAlt)}`}
+    />
+    <p class="mt-1 flex justify-between text-xs">
+      <span id={`${idPrefix}-alt-help`} data-cc-alt-help class={errors.imageAlt ? 'text-red-700' : 'text-faint'} role={errors.imageAlt ? 'alert' : undefined}>
+        {errors.imageAlt ?? altHelp}
+      </span>
+      <span class="text-faint" data-cc-alt-count>{imageAlt.length}/{IMAGE_ALT_MAX}</span>
+    </p>
+  </div>
+
+  <div class="mt-4">
+    <label class="flex items-center gap-2 text-sm font-medium" for={`${idPrefix}-banner`}>
+      <input id={`${idPrefix}-banner`} type="checkbox" name={CONTENT_FIELDS.banner} value="on" checked={showBanner} data-cc-banner />
+      Show image as banner on the category page
+    </label>
+    <p class="mt-1 text-xs text-faint">On by default once there is an image. Off keeps the image for tiles and sharing only.</p>
+  </div>
+
+  <div class="mt-4">
+    <p class="block text-sm font-medium" id={`${idPrefix}-description-label`}>Description</p>
+    <div data-cc-toolbar hidden>
+      <div class="mt-1 flex flex-wrap gap-1" role="toolbar" aria-label="Formatting">
+        <button type="button" data-cc-cmd="bold" class={buttonClass} aria-label="Bold"><strong>B</strong></button>
+        <button type="button" data-cc-cmd="italic" class={buttonClass} aria-label="Italic"><em>I</em></button>
+        <button type="button" data-cc-cmd="link" class={buttonClass}>Link</button>
+        <button type="button" data-cc-cmd="list" class={buttonClass}>Bullet list</button>
+      </div>
+    </div>
+    <div
+      data-cc-editor
+      contenteditable="true"
+      role="textbox"
+      aria-multiline="true"
+      aria-labelledby={`${idPrefix}-description-label`}
+      hidden
+      class={`${inputClass} min-h-32 ${border(errors.description)} ${DESCRIPTION_CLASS}`}
+    >
+    </div>
+    <textarea
+      id={`${idPrefix}-description`}
+      name={CONTENT_FIELDS.description}
+      rows="6"
+      data-cc-source
+      aria-labelledby={`${idPrefix}-description-label`}
+      aria-invalid={errors.description ? 'true' : undefined}
+      class={`${inputClass} font-mono text-xs ${border(errors.description)}`}>{description}</textarea>
+    <p class="mt-1 flex justify-between text-xs">
+      <span class="text-faint">{descriptionHelp}</span>
+      <span class="text-faint" data-cc-description-count>{description.length}/{DESCRIPTION_LIMIT}</span>
+    </p>
+    <p class="mt-1 text-xs text-red-700" data-cc-description-error role="alert">{errors.description ?? ''}</p>
+
+    <p class="mt-3 text-xs font-medium uppercase tracking-wider text-faint">Preview</p>
+    <div class={`mt-1 min-h-8 rounded-md border border-line bg-white px-3 py-2 ${DESCRIPTION_CLASS}`} data-cc-preview set:html={description} />
+  </div>
+</fieldset>
+
+<script>
+  // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
+  // Progressive enhancement only: the fields post and validate without it. It turns the description box into a small
+  // editor, keeps the preview and the counters in step with what is typed, and refuses to post a value the server would
+  // refuse. The cleaning is the very function the server and the storefront run.
+  import { sanitizeDescription, safeLinkHref } from './content';
+
+  for (const root of document.querySelectorAll('[data-category-content]')) {
+    const form = root.closest('form');
+    const nameInput = form?.querySelector(root.dataset.nameSelector);
+    const altMax = Number(root.dataset.altMax);
+    const descriptionMax = Number(root.dataset.descriptionMax);
+    const minWidth = Number(root.dataset.minWidth);
+
+    const imageKey = root.querySelector('[data-cc-image-key]');
+    const thumb = root.querySelector('[data-cc-thumb]');
+    const remove = root.querySelector('[data-cc-remove]');
+    const warnings = root.querySelector('[data-cc-image-warnings]');
+    const banner = root.querySelector('[data-cc-banner]');
+    const alt = root.querySelector('[data-cc-alt]');
+    const altHelp = root.querySelector('[data-cc-alt-help]');
+    const altCount = root.querySelector('[data-cc-alt-count]');
+    const toolbar = root.querySelector('[data-cc-toolbar]');
+    const editor = root.querySelector('[data-cc-editor]');
+    const source = root.querySelector('[data-cc-source]');
+    const count = root.querySelector('[data-cc-description-count]');
+    const descriptionError = root.querySelector('[data-cc-description-error]');
+    const preview = root.querySelector('[data-cc-preview]');
+    const altHelpText = altHelp.textContent;
+
+    // ── image ──
+    const showImage = (url) => {
+      thumb.hidden = !url;
+      remove.hidden = !url;
+      if (url) thumb.src = url;
+      else thumb.removeAttribute('src');
+      warnings.textContent = '';
+    };
+    // The picker announces its choice with a bubbling `media:selected` event. Stop it here: other pickers' listeners on
+    // the page must not act on a category image.
+    root.querySelector('[data-media-picker]')?.addEventListener('media:selected', (event) => {
+      event.stopPropagation();
+      // A first image is shown as a banner unless the owner turns that off.
+      if (imageKey.value === '') banner.checked = true;
+      imageKey.value = event.detail.imageKey;
+      showImage(event.detail.url);
+      // Measure the real file in the browser: the same rule the server applies to a saved image.
+      const probe = new Image();
+      probe.onload = () => {
+        if (probe.naturalWidth < minWidth) {
+          const li = document.createElement('li');
+          li.textContent = `This image is ${probe.naturalWidth} pixels wide, narrower than ${minWidth}. It may look blurry on the category page.`;
+          warnings.append(li);
+        }
+      };
+      probe.src = event.detail.url;
+    });
+    remove.addEventListener('click', () => {
+      imageKey.value = '';
+      showImage('');
+    });
+
+    // ── alt text ──
+    const syncAlt = () => {
+      const length = alt.value.trim().replace(/\s+/g, ' ').length;
+      altCount.textContent = `${length}/${altMax}`;
+      const tooLong = length > altMax;
+      altHelp.textContent = tooLong ? `Alt text can be up to ${altMax} characters. This is ${length}.` : altHelpText;
+      altHelp.className = tooLong ? 'text-red-700' : 'text-faint';
+      alt.setAttribute('aria-invalid', tooLong ? 'true' : 'false');
+      return !tooLong;
+    };
+    alt.addEventListener('input', syncAlt);
+    nameInput?.addEventListener('input', () => {
+      alt.placeholder = nameInput.value.trim() || root.dataset.categoryName;
+    });
+
+    // ── description ──
+    editor.innerHTML = sanitizeDescription(source.value).html;
+    editor.hidden = false;
+    toolbar.hidden = false;
+    source.hidden = true;
+
+    const syncDescription = () => {
+      const clean = sanitizeDescription(editor.innerHTML);
+      source.value = clean.html;
+      // The preview takes the cleaned markup only, never the editor's own.
+      preview.innerHTML = clean.html;
+      count.textContent = `${clean.html.length}/${descriptionMax}`;
+      const tooLong = clean.html.length > descriptionMax;
+      descriptionError.textContent = tooLong
+        ? `The description can be up to ${descriptionMax} characters, counting formatting. This is ${clean.html.length}.`
+        : '';
+      editor.setAttribute('aria-invalid', tooLong ? 'true' : 'false');
+      return !tooLong;
+    };
+    editor.addEventListener('input', syncDescription);
+    editor.addEventListener('paste', (event) => {
+      // Plain text only: pasted markup from elsewhere would bring styles the storefront will not show.
+      event.preventDefault();
+      const text = (event.clipboardData || window.clipboardData).getData('text/plain');
+      document.execCommand('insertText', false, text);
+    });
+    // Keep the editor's selection when a toolbar button is pressed.
+    toolbar.addEventListener('mousedown', (event) => event.preventDefault());
+    toolbar.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-cc-cmd]');
+      if (!button) return;
+      editor.focus();
+      const command = button.dataset.ccCmd;
+      if (command === 'bold') document.execCommand('bold');
+      else if (command === 'italic') document.execCommand('italic');
+      else if (command === 'list') document.execCommand('insertUnorderedList');
+      else if (command === 'link') {
+        const answer = window.prompt('Link address: a full http(s) URL, or a path like /sale');
+        if (answer === null) return;
+        const href = safeLinkHref(answer);
+        if (!href) {
+          descriptionError.textContent = 'Use a path like /sale or a full http(s) URL.';
+          return;
+        }
+        document.execCommand('createLink', false, href);
+      }
+      syncDescription();
+    });
+    syncDescription();
+    syncAlt();
+
+    // Refuse a post the server would refuse, keeping everything typed.
+    form?.addEventListener('submit', (event) => {
+      const descriptionOk = syncDescription();
+      const altOk = syncAlt();
+      if (!descriptionOk || !altOk) {
+        event.preventDefault();
+        (altOk ? editor : alt).focus();
+      }
+    });
+  }
+</script>

@@ -23,6 +23,9 @@ import CatalogSort from '../../features/storefront/controls/CatalogSort.astro';
 import { buildSortModel } from '../../features/storefront/catalog';
 import { catalogPath } from '../../features/settings/home';
 import { addCacheTags, productCacheTags } from '../../features/cache/tags';
+import { getMediaByKey } from '../../features/media/db';
+import { buildCategoryIntro, categorySeoFallbacks } from '../../features/storefront/categoryIntro';
+import CategoryIntro from '../../features/storefront/controls/CategoryIntro.astro';
 
 const ProductCard = themeFor(Astro.locals).components.ProductCard;
 const { slug } = Astro.params;
@@ -39,11 +42,33 @@ const { sort, dir } = parseStoreSortQuery(
 const order = orderByClause(sort, dir);
 
 const PAGE_SIZE = 24;
-const [trail, categories, total] = await Promise.all([
+const [trail, categories, total, imageMedia] = await Promise.all([
   ancestors(tenantDb(), category.id),
   listCategories(tenantDb()),
   countProductsInCategory(tenantDb(), category.id),
+  // The category's image: its media row (the file's size), in THIS store's library. Only read when there is one.
+  category.image_key ? getMediaByKey(tenantDb(), category.image_key) : Promise.resolve(null),
 ]);
+// An image whose file is gone is treated as no image, for the banner and for sharing alike.
+const imageKey = imageMedia ? imageMedia.image_key : null;
+const intro = buildCategoryIntro(
+  {
+    name: category.name,
+    imageKey,
+    imageAlt: category.image_alt,
+    description: category.description,
+    showBanner: (category.show_banner ?? 1) !== 0,
+    width: imageMedia?.width,
+    height: imageMedia?.height,
+  },
+  { baseUrl: getConfig().images.baseUrl, delivery: Astro.locals.settings?.imageDelivery },
+);
+// Search and sharing: the category's own meta fields win; then its description (plain text) and its image.
+const seoFallbacks = categorySeoFallbacks({
+  description: category.description,
+  imageKey,
+  baseUrl: getConfig().images.baseUrl,
+});
 const subcats = childrenOf(categories, category.id);
 const { page, offset, totalPages } = paginate(
   Astro.url.searchParams,
@@ -61,7 +86,8 @@ const cards = products.map((product, i) =>
     currency: getConfig().currency,
     delivery: Astro.locals.settings?.imageDelivery,
     sizes: '(min-width: 1024px) 352px, calc(50vw - 36px)',
-    priority: i === 0,
+    // The banner, when there is one, is the page's likely largest image, so the first card is no longer.
+    priority: i === 0 && !intro?.banner,
   }),
 );
 const base = `/categories/${category.slug}`;
@@ -79,6 +105,8 @@ const shopHref = catalogPath(
 
 <Layout
   title={category.name}
+  description={seoFallbacks.description}
+  image={seoFallbacks.image}
   seo={{
     metaTitle: category.meta_title ?? '',
     metaDescription: category.meta_description ?? '',
@@ -100,6 +128,8 @@ const shopHref = catalogPath(
   </nav>
 
   <h1 class="mb-8 font-serif text-4xl tracking-tight sm:text-5xl">{category.name}</h1>
+
+  <CategoryIntro intro={intro} />
 
   {
     subcats.length > 0 && (

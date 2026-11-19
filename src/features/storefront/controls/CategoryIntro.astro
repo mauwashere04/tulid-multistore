@@ -1,0 +1,76 @@
+---
+import type { StorefrontCategoryIntro } from '../models';
+import { DESCRIPTION_CLASS } from '../../categories/content';
+import { READ_MORE_SCRIPT } from './categoryIntroScript';
+
+/**
+ * A category's banner image and description, shown under its title. Shared by every theme: the category page renders it
+ * for all of them, so the owner's settings (Admin -> a category) look and behave the same whichever theme a store runs.
+ * A theme supplies only its look through `class` (spacing).
+ *
+ * Promises:
+ *   - nothing renders for an empty field, and nothing at all with no model (a category with neither image nor text);
+ *   - the banner has width and height, so the page does not shift as it loads, and a responsive srcset when the store
+ *     delivers resized images. It is fetched first when it is in the first screen (the model says), lazy only below it;
+ *   - the description is already cleaned (paragraphs, bold, italic, links, bullet lists), written once;
+ *   - a long description collapses to about three lines behind a "Read more" button with aria-expanded, only when a script
+ *     can run. Without one the whole text shows and the button never does.
+ */
+interface Props {
+  intro: StorefrontCategoryIntro | null;
+  /** Theme spacing, added to the block. */
+  class?: string;
+}
+
+const { intro, class: className } = Astro.props;
+const banner = intro?.banner ?? null;
+---
+
+{
+  intro && (
+    <section data-category-intro class:list={['mb-10', className]}>
+      {
+        banner && (
+          <img
+            src={banner.image.src}
+            srcset={banner.image.srcset}
+            sizes={banner.image.sizes}
+            alt={banner.image.alt}
+            width={banner.width}
+            height={banner.height}
+            loading={banner.image.priority ? 'eager' : 'lazy'}
+            fetchpriority={banner.image.priority ? 'high' : 'auto'}
+            decoding="async"
+            data-category-banner
+            class:list={['h-auto max-h-[28rem] w-full rounded-md object-cover', banner.fixedRatio && 'aspect-[8/3]']}
+          />
+        )
+      }
+      {
+        intro.descriptionHtml !== '' && (
+          <div class:list={['max-w-2xl text-muted', banner && 'mt-6']}>
+            <div
+              id="category-description"
+              data-category-description
+              class={DESCRIPTION_CLASS}
+              set:html={intro.descriptionHtml}
+            />
+            {intro.collapsible && (
+              <button
+                type="button"
+                data-read-more
+                hidden
+                aria-expanded="false"
+                aria-controls="category-description"
+                class="mt-3 text-xs uppercase tracking-widest text-brand underline-offset-4 hover:underline"
+              >
+                Read more
+              </button>
+            )}
+          </div>
+        )
+      }
+      {intro.collapsible && <script is:inline set:html={READ_MORE_SCRIPT} />}
+    </section>
+  )
+}

@@ -7,6 +7,8 @@ export interface MediaUsage {
   pages: Array<{ id: number; public_id: string | null; title: string }>;
   /** Popups (Admin → Popups) that show this image. Their headings are the labels. */
   popups: Array<{ id: number; public_id: string; heading: string }>;
+  /** Categories (Admin → a category → Image & description) that use this file as their image. */
+  categories: Array<{ id: number; public_id: string | null; name: string }>;
   /** Search and sharing (Admin → SEO, and the "Search & sharing" block of a product, category or page): the store's
    *  default share image, its favicon, and items that use this file as their share image. */
   seo: SeoUsage[];
@@ -22,7 +24,7 @@ export interface SeoUsage {
 }
 
 export function emptyUsage(): MediaUsage {
-  return { products: [], pages: [], popups: [], seo: [], logo: false };
+  return { products: [], pages: [], popups: [], categories: [], seo: [], logo: false };
 }
 
 export function isUnused(usage: MediaUsage): boolean {
@@ -30,6 +32,7 @@ export function isUnused(usage: MediaUsage): boolean {
     usage.products.length === 0 &&
     usage.pages.length === 0 &&
     usage.popups.length === 0 &&
+    usage.categories.length === 0 &&
     usage.seo.length === 0 &&
     !usage.logo
   );
@@ -70,6 +73,13 @@ const POPUP_USAGE_SQL = `
     JOIN popups pp ON pp.image_key = m.image_key AND pp.tenant_id = :tenant
    WHERE m.tenant_id = :tenant AND m.id IN (%IDS%)
    ORDER BY pp.position, pp.id`;
+
+const CATEGORY_USAGE_SQL = `
+  SELECT m.id AS media_id, c.id AS category_id, c.public_id AS category_public_id, c.name AS category_name
+    FROM media m
+    JOIN categories c ON c.image_key = m.image_key AND c.tenant_id = :tenant
+   WHERE m.tenant_id = :tenant AND m.id IN (%IDS%)
+   ORDER BY c.name`;
 
 // One statement per source, so each binds the page's ids once (D1 allows 100 bound values per statement).
 const SEO_STORE_USAGE_SQL = `
@@ -113,12 +123,13 @@ export async function mediaUsageForIds(
   if (ids.length === 0) return usage;
 
   const placeholders = ids.map(() => '?').join(', ');
-  const [products, pages, popups, seoStore, seoProducts, seoCategories, seoPages, logo] = await db.batch<
+  const [products, pages, popups, categories, seoStore, seoProducts, seoCategories, seoPages, logo] = await db.batch<
     Record<string, unknown>
   >([
     db.prepare(PRODUCT_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
     db.prepare(PAGE_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
     db.prepare(POPUP_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
+    db.prepare(CATEGORY_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
     db.prepare(SEO_STORE_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
     db.prepare(SEO_PRODUCT_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
     db.prepare(SEO_CATEGORY_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
@@ -156,6 +167,17 @@ export async function mediaUsageForIds(
     usage
       .get(row.media_id)
       ?.popups.push({ id: row.popup_id, public_id: row.popup_public_id, heading: row.popup_heading });
+  }
+
+  for (const row of (categories.results ?? []) as Array<{
+    media_id: number;
+    category_id: number;
+    category_public_id: string | null;
+    category_name: string;
+  }>) {
+    usage
+      .get(row.media_id)
+      ?.categories.push({ id: row.category_id, public_id: row.category_public_id, name: row.category_name });
   }
 
   for (const row of (seoStore.results ?? []) as Array<{ media_id: number; setting_key: string }>) {
@@ -199,7 +221,7 @@ export async function mediaUsage(db: TenantDb, id: number): Promise<MediaUsage> 
 export interface UsageLink {
   href: string;
   label: string;
-  kind: 'product' | 'page' | 'popup' | 'seo' | 'logo';
+  kind: 'product' | 'page' | 'popup' | 'category' | 'seo' | 'logo';
   /** Tooltip. Per-kind rather than templated: "the logo that uses this image"
    *  reads wrong, because the logo IS the use rather than a thing having one. */
   title: string;
@@ -229,6 +251,12 @@ export function usageLinks(usage: MediaUsage): UsageLink[] {
       label: p.heading,
       kind: 'popup' as const,
       title: `Edit the ${p.heading} popup`,
+    })),
+    ...usage.categories.map((c) => ({
+      href: adminPath(`/categories/${c.public_id}/edit`),
+      label: c.name,
+      kind: 'category' as const,
+      title: `Edit the ${c.name} category`,
     })),
     ...usage.seo.map((s) => ({
       href: seoUsageHref(s),
@@ -279,6 +307,13 @@ export function describeUsage(usage: MediaUsage): string {
     parts.push(
       `${usage.popups.length} popup${usage.popups.length === 1 ? '' : 's'} (${usage.popups
         .map((p) => p.heading)
+        .join(', ')})`,
+    );
+  }
+  if (usage.categories.length > 0) {
+    parts.push(
+      `${usage.categories.length} categor${usage.categories.length === 1 ? 'y' : 'ies'} (${usage.categories
+        .map((c) => c.name)
         .join(', ')})`,
     );
   }
