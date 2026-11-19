@@ -1,0 +1,88 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import PopupForm from '../../../features/popups/PopupForm.astro';
+import { tenantDb } from '../../../features/tenant/context';
+import { audit } from '../../../features/auth/audit';
+import { getConfig } from '../../../config';
+import { adminPath } from '../../../config/addressing';
+import { getStoreSettings } from '../../../features/settings/db';
+import { purgeCacheTags } from '../../../features/cache/purge';
+import { CACHE_TAG } from '../../../features/cache/tags';
+import { mediaUrl } from '../../../features/media/url';
+import { countPopups, createPopup } from '../../../features/popups/db';
+import { previewPopup, readPostedValues, setFlash } from '../../../features/popups/adminForm';
+import {
+  DEFAULT_POPUP,
+  MAX_POPUPS,
+  popupToFormValues,
+  validatePopupForm,
+  type PopupErrors,
+  type PopupFormValues,
+} from '../../../features/popups/popup';
+
+/** Admin → Popups → New popup. Plain form POST, validated on the server and re-rendered with what was typed. */
+const db = tenantDb();
+const settings = await getStoreSettings(db);
+const storeZone = settings.timeZone;
+const timeZone = storeZone ?? getConfig().timeZone;
+const imageBase = getConfig().images.baseUrl;
+
+let values: PopupFormValues = popupToFormValues(DEFAULT_POPUP, timeZone);
+let errors: PopupErrors = {};
+const atLimit = (await countPopups(db)) >= MAX_POPUPS;
+
+if (Astro.request.method === 'POST' && !atLimit) {
+  const posted = readPostedValues(await Astro.request.formData());
+  const result = validatePopupForm(posted, timeZone);
+  if (result.ok) {
+    const created = await createPopup(db, result.value);
+    if (created.ok) {
+      await audit(Astro.locals.admin, 'settings_changed', 'popup:created', undefined, Astro.request);
+      await purgeCacheTags([CACHE_TAG.shell, CACHE_TAG.catalog]);
+      setFlash(Astro.cookies, 'Popup created.');
+      return Astro.redirect(adminPath(`/popups/${created.publicId}`), 303);
+    }
+    if (created.error === 'limit') {
+      // Another tab took the last slot between the page load and this save.
+      setFlash(Astro.cookies, `A store can have at most ${MAX_POPUPS} popups. Delete one to add another.`, 'error');
+      return Astro.redirect(adminPath('/popups'), 303);
+    }
+    errors = { imageKey: 'That image is no longer in your media library. Choose another.' };
+  } else {
+    errors = result.errors;
+  }
+  // Keep exactly what was typed. Fields the browser omits (unchecked boxes) stay omitted.
+  values = posted;
+  Astro.response.status = 400;
+}
+
+const imageKey = values.image_key ?? '';
+const imageUrl = imageKey ? mediaUrl(imageKey, imageBase) : null;
+const preview = previewPopup(values, imageUrl ? { src: imageUrl, width: null, height: null } : null);
+---
+
+<AdminLayout title="New popup" active="popups">
+  <p class="mb-1 text-xs uppercase tracking-widest text-gray-400">
+    <a href={adminPath('/popups')} class="hover:text-brand">&larr; Popups</a>
+  </p>
+  <h1 class="mb-6 font-serif text-3xl tracking-tight">New popup</h1>
+
+  {
+    atLimit ? (
+      <p class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        A store can have at most {MAX_POPUPS} popups. Delete one from the <a href={adminPath('/popups')} class="underline">list</a> to add another.
+      </p>
+    ) : (
+      <PopupForm
+        values={values}
+        errors={errors}
+        timeZone={timeZone}
+        storeZone={storeZone}
+        imageUrl={imageUrl}
+        preview={preview}
+        submitLabel="Create popup"
+        cancelHref={adminPath('/popups')}
+      />
+    )
+  }
+</AdminLayout>

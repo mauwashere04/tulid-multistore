@@ -83,6 +83,37 @@ export interface StorefrontAnnouncement {
 }
 
 /**
+ * One popup the shopper's browser may show on this page, already resolved: links go through the store's address,
+ * colours are validated, the image is a URL. The server sends every popup that fits the page and the schedule, best
+ * priority first; the browser shows the first whose frequency rule allows it (controls/popupScript.ts).
+ */
+export interface StorefrontPopup {
+  /** `pop_` public ID. With `hash` it keys the shopper's "already seen" memory. */
+  id: string;
+  /** Short hash of the words, picture and link: rewriting a popup brings it back for shoppers who saw the old one. */
+  hash: string;
+  type: 'newsletter' | 'promo' | 'announcement';
+  layout: 'modal' | 'slide_in';
+  heading: string;
+  body: string;
+  /** Lazy-loaded. Width and height reserve the picture's space inside the dialog; null when the file's size is unknown. */
+  image: { src: string; width: number | null; height: number | null } | null;
+  /** Promo only. External links open in a new tab with rel=noopener. */
+  button: { label: string; href: string; external: boolean } | null;
+  /** Newsletter only. `signupUrl` is the store-addressed endpoint the form posts to. */
+  newsletter: { submitLabel: string; successMessage: string; signupUrl: string } | null;
+  /** #rrggbb. */
+  bgColor: string;
+  textColor: string;
+  /** 'time': seconds. 'scroll': percent. 'exit': seconds a touch device waits instead (exit intent needs a mouse). */
+  trigger: { type: 'time' | 'scroll' | 'exit'; value: number };
+  frequency: { type: 'every_visit' | 'session' | 'days' | 'once'; days: number };
+  /** UTC ISO bounds, or null. The browser re-checks them, because the page may be a cached copy. */
+  startsAt: string | null;
+  endsAt: string | null;
+}
+
+/**
  * Everything the header and footer need, for every route that renders them.
  *
  * The shell is not browse-only: it wraps cart, checkout, payment, account, and

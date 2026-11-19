@@ -37,6 +37,9 @@ wrangler.jsonc.bak
 coverage/
 .overmind.sock
 
+# Commit message for `npm run milestone` (scripts/milestone.mjs); its run log is .milestone.log (covered by *.log)
+.milestone-msg
+
 # Logs
 *.log
 npm-debug.log*

@@ -1,0 +1,45 @@
+---
+import type { StorefrontPopup } from '../models';
+import PopupCard from './PopupCard.astro';
+import { POPUP_CSS } from './popupStyles';
+import { POPUP_SCRIPT } from './popupScript';
+
+/**
+ * The store's popups, shared by every theme: Layout.astro renders it once, outside the theme's header and footer, so
+ * the owner's popups behave the same whichever theme a store runs and a theme cannot drop them.
+ *
+ * `popups` is already decided upstream (features/popups/view.ts): the popups that fit THIS page and the clock, best
+ * priority first, or null. With none there is nothing here at all: no markup, no stylesheet, no script.
+ *
+ * With some, each is a <template> (inert: its image is not fetched, nothing is announced) and one inline script. The
+ * script shows at most one, the first whose frequency rule allows it (popupScript.ts), when its trigger fires.
+ */
+interface Props {
+  popups: StorefrontPopup[] | null;
+}
+
+const { popups } = Astro.props;
+---
+
+{
+  popups && popups.length > 0 && (
+    <>
+      <Fragment set:html={`<style data-popup-styles>${POPUP_CSS}</style>`} />
+      {popups.map((p) => (
+        <template
+          data-popup={p.id}
+          data-hash={p.hash}
+          data-frequency={p.frequency.type}
+          data-days={p.frequency.days}
+          data-trigger={p.trigger.type}
+          data-trigger-value={p.trigger.value}
+          data-starts={p.startsAt ?? undefined}
+          data-ends={p.endsAt ?? undefined}
+        >
+          <PopupCard popup={p} />
+        </template>
+      ))}
+      <script is:inline set:html={POPUP_SCRIPT} />
+    </>
+  )
+}

@@ -152,6 +152,10 @@ export async function deleteMediaRecord(
              WHERE settings.tenant_id = :tenant
                AND settings.key = 'logo_image_key' AND settings.value = media.image_key
           )
+          AND NOT EXISTS (
+            SELECT 1 FROM popups
+             WHERE popups.tenant_id = :tenant AND popups.image_key = media.image_key
+          )
         RETURNING image_key`,
     )
     .bind(id)

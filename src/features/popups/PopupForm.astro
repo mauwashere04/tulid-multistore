@@ -1,0 +1,483 @@
+---
+import MediaPicker from '../media/MediaPicker.astro';
+import PopupCard from '../storefront/controls/PopupCard.astro';
+import { POPUP_CSS } from '../storefront/controls/popupStyles';
+import type { StorefrontPopup } from '../storefront/models';
+import { adminPath } from '../../config/addressing';
+import { contrastWarning } from '../announcement/contrast';
+import {
+  BODY_MAX,
+  BUTTON_LABEL_MAX,
+  DAYS_RANGE,
+  DEFAULT_POPUP,
+  HEADING_MAX,
+  SCROLL_RANGE,
+  SUCCESS_MAX,
+  TIME_RANGE,
+  type PopupErrors,
+  type PopupField,
+  type PopupFormValues,
+} from './popup';
+
+/**
+ * The popup editor, shared by "New popup" and "Edit popup". It renders the form, the live preview (the storefront's
+ * own PopupCard, so what the owner sees is what shoppers get) and the small script that keeps them in step.
+ *
+ * No-JS baseline: a plain POST to the page it is on, validated on the server and re-rendered with what was typed plus
+ * inline errors. The script only adds the preview, the field switching by type, the colour pickers, the counters and
+ * the image chooser.
+ */
+interface Props {
+  values: PopupFormValues;
+  errors: PopupErrors;
+  /** The store's IANA time zone (schedule inputs are wall-clock time there). */
+  timeZone: string;
+  /** Whether that zone was chosen in Settings, or is the build-time default. */
+  storeZone: string | null;
+  /** The chosen image's URL, or null. */
+  imageUrl: string | null;
+  /** The form's current values as a popup the preview draws. */
+  preview: StorefrontPopup;
+  submitLabel: string;
+  cancelHref: string;
+}
+
+const { values, errors, timeZone, storeZone, imageUrl, preview, submitLabel, cancelHref } = Astro.props;
+const HEX6 = /^#[0-9a-f]{6}$/i;
+const hasErrors = Object.keys(errors).length > 0;
+const checked = (key: string) => values[key] === '1';
+const bg = HEX6.test(values.bg_color ?? '') ? values.bg_color : DEFAULT_POPUP.bgColor;
+const fg = HEX6.test(values.text_color ?? '') ? values.text_color : DEFAULT_POPUP.textColor;
+const contrast = contrastWarning(bg, fg);
+const type = values.type || 'newsletter';
+
+const input = 'w-full rounded-md border px-3 py-2 text-sm text-gray-900 focus:border-brand focus:outline-none';
+const border = (field: PopupField) => (errors[field] ? 'border-red-400' : 'border-gray-300');
+const labelClass = 'flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400';
+const plain = 'normal-case tracking-normal';
+const legend = 'mb-1 text-xs uppercase tracking-widest text-gray-400';
+const hint = 'text-xs text-gray-500';
+
+const types = [
+  { value: 'newsletter', label: 'Newsletter', help: 'Asks for an email address.' },
+  { value: 'promo', label: 'Promo', help: 'A message and a button to a page.' },
+  { value: 'announcement', label: 'Announcement', help: 'A message only.' },
+];
+const layouts = [
+  { value: 'modal', label: 'Centered modal', help: 'Over the page, with a dimmed backdrop.' },
+  { value: 'slide_in', label: 'Bottom-corner slide-in', help: 'A small card in the bottom-right corner.' },
+];
+---
+
+<Fragment set:html={`<style>${POPUP_CSS}</style>`} />
+
+<form
+  method="POST"
+  novalidate
+  data-admin-popup-form
+  data-default-bg={DEFAULT_POPUP.bgColor}
+  data-default-fg={DEFAULT_POPUP.textColor}
+  data-heading-max={HEADING_MAX}
+  data-body-max={BODY_MAX}
+  class="space-y-6 rounded-lg border border-gray-200 bg-white p-4 sm:p-6"
+>
+  {
+    hasErrors && (
+      <p role="alert" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        Nothing was saved. Fix the highlighted fields and save again.
+      </p>
+    )
+  }
+
+  {/* Live preview: the storefront's own markup, inert, drawn at desktop or phone width. */}
+  <section aria-labelledby="popup-preview-title">
+    <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+      <h2 id="popup-preview-title" class="text-xs uppercase tracking-widest text-gray-400">Preview</h2>
+      <div role="group" aria-label="Preview size" class="inline-flex overflow-hidden rounded-md border border-gray-300 text-xs uppercase tracking-wider">
+        <button type="button" data-device="desktop" aria-pressed="true" class="px-3 py-2 aria-pressed:bg-brand aria-pressed:text-white">Desktop</button>
+        <button type="button" data-device="mobile" aria-pressed="false" class="border-l border-gray-300 px-3 py-2 aria-pressed:bg-brand aria-pressed:text-white">Mobile</button>
+      </div>
+    </div>
+    <div class="sp-preview rounded-md bg-gray-100 p-3">
+      <div
+        data-frame
+        aria-hidden="true"
+        class="relative mx-auto overflow-hidden rounded border border-gray-300 bg-white"
+        style="width:100%;height:380px"
+      >
+        <div class="space-y-3 p-4">
+          <div class="h-3 w-1/3 rounded bg-gray-200"></div>
+          <div class="h-3 w-2/3 rounded bg-gray-100"></div>
+          <div class="h-24 rounded bg-gray-100"></div>
+          <div class="h-3 w-1/2 rounded bg-gray-100"></div>
+        </div>
+        <PopupCard popup={preview} preview />
+      </div>
+    </div>
+    <p data-contrast-warning role="status" class="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" hidden={!contrast}>
+      {contrast}
+    </p>
+  </section>
+
+  <label class="flex items-start gap-3">
+    <input type="checkbox" name="enabled" value="1" checked={checked('enabled')} class="mt-1 size-4" />
+    <span>
+      <span class="block font-medium">Show this popup</span>
+      <span class="block text-xs text-gray-500">Turn this off to keep the popup and its sign-ups without showing it.</span>
+    </span>
+  </label>
+
+  <fieldset class="space-y-2">
+    <legend class={legend}>Type</legend>
+    <div class="grid gap-3 sm:grid-cols-3">
+      {
+        types.map((t) => (
+          <label class="flex cursor-pointer items-start gap-2 rounded-md border border-gray-300 p-3 has-[:checked]:border-brand">
+            <input type="radio" name="type" value={t.value} checked={type === t.value} class="mt-1" />
+            <span>
+              <span class="block font-medium">{t.label}</span>
+              <span class="block text-xs text-gray-500">{t.help}</span>
+            </span>
+          </label>
+        ))
+      }
+    </div>
+    {errors.type && <p class="text-xs text-red-700">{errors.type}</p>}
+  </fieldset>
+
+  <fieldset class="space-y-4">
+    <legend class={legend}>Content</legend>
+
+    <label class={labelClass}>
+      Heading
+      <input type="text" name="heading" value={values.heading ?? ''} placeholder="Get 10% off your first order"
+        aria-invalid={errors.heading ? 'true' : undefined} class={`${input} ${border('heading')} ${plain}`} />
+      <span class={`flex justify-between ${plain}`}>
+        <span class={errors.heading ? 'text-red-700' : 'text-gray-400'}>{errors.heading ?? `Up to ${HEADING_MAX} characters. Screen readers announce it as the popup's name.`}</span>
+        <span class="text-gray-400" data-count="heading">{(values.heading ?? '').length}/{HEADING_MAX}</span>
+      </span>
+    </label>
+
+    <label class={labelClass}>
+      Text
+      <textarea name="body" rows="3" placeholder="Join our list for new arrivals and offers."
+        aria-invalid={errors.body ? 'true' : undefined} class={`${input} ${border('body')} ${plain}`}>{values.body ?? ''}</textarea>
+      <span class={`flex justify-between ${plain}`}>
+        <span class={errors.body ? 'text-red-700' : 'text-gray-400'}>{errors.body ?? `Up to ${BODY_MAX} characters. Required for an announcement.`}</span>
+        <span class="text-gray-400" data-count="body">{(values.body ?? '').length}/{BODY_MAX}</span>
+      </span>
+    </label>
+
+    <div class="space-y-2">
+      <p class={labelClass}>Image (optional)</p>
+      <input type="hidden" name="image_key" value={values.image_key ?? ''} data-url={imageUrl ?? ''} />
+      <div class="flex flex-wrap items-center gap-3">
+        <img data-image-thumb src={imageUrl ?? undefined} alt="" class="h-16 w-16 rounded border border-gray-200 object-cover" hidden={!imageUrl} />
+        <MediaPicker id="popup-image" label="Choose from Media" />
+        <button type="button" data-image-remove class="rounded-md border border-gray-300 px-3 py-2 text-xs uppercase tracking-wider text-gray-600 hover:border-brand hover:text-brand" hidden={!imageUrl}>
+          Remove image
+        </button>
+      </div>
+      <p class={errors.imageKey ? 'text-xs text-red-700' : hint}>
+        {errors.imageKey ?? 'From your media library (JPEG, PNG, WebP or GIF, up to 5 MB). Loaded only when the popup opens.'}
+      </p>
+    </div>
+
+    <div class="grid gap-4 sm:grid-cols-2">
+      <label class={labelClass} data-types="promo newsletter">
+        <span data-button-label-for="promo">Button text</span>
+        <span data-button-label-for="newsletter" hidden>Subscribe button text (optional)</span>
+        <input type="text" name="button_label" value={values.button_label ?? ''} placeholder="Shop the sale"
+          aria-invalid={errors.buttonLabel ? 'true' : undefined} class={`${input} ${border('buttonLabel')} ${plain}`} />
+        <span class={errors.buttonLabel ? `${plain} text-red-700` : `${plain} text-gray-400`}>
+          {errors.buttonLabel ?? `Up to ${BUTTON_LABEL_MAX} characters.`}
+        </span>
+      </label>
+      <label class={labelClass} data-types="promo">
+        Button link
+        <input type="text" name="button_href" value={values.button_href ?? ''} placeholder="/categories/sale or https://example.com"
+          aria-invalid={errors.buttonHref ? 'true' : undefined} class={`${input} ${border('buttonHref')} ${plain}`} />
+        <span class={errors.buttonHref ? `${plain} text-red-700` : `${plain} text-gray-400`}>
+          {errors.buttonHref ?? 'A path on your store, or a full http(s) URL.'}
+        </span>
+      </label>
+    </div>
+
+    <label class={labelClass} data-types="newsletter">
+      Success message (optional)
+      <input type="text" name="success_message" value={values.success_message ?? ''} placeholder="Thanks for subscribing!"
+        aria-invalid={errors.successMessage ? 'true' : undefined} class={`${input} ${border('successMessage')} ${plain}`} />
+      <span class={errors.successMessage ? `${plain} text-red-700` : `${plain} text-gray-400`}>
+        {errors.successMessage ?? `Shown after someone signs up. Up to ${SUCCESS_MAX} characters.`}
+      </span>
+    </label>
+  </fieldset>
+
+  <fieldset class="space-y-4">
+    <legend class={legend}>When it appears</legend>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <label class={labelClass}>
+        Trigger
+        <select name="trigger_type" class={`${input} ${border('triggerType')} ${plain}`}>
+          <option value="time" selected={values.trigger_type === 'time' || !values.trigger_type}>After some seconds</option>
+          <option value="scroll" selected={values.trigger_type === 'scroll'}>After scrolling part of the page</option>
+          <option value="exit" selected={values.trigger_type === 'exit'}>When the visitor is about to leave (desktop)</option>
+        </select>
+        {errors.triggerType && <span class={`${plain} text-red-700`}>{errors.triggerType}</span>}
+      </label>
+      <label class={labelClass}>
+        <span data-trigger-label="time">Seconds after the page loads ({TIME_RANGE.min}–{TIME_RANGE.max})</span>
+        <span data-trigger-label="scroll" hidden>Percent of the page scrolled ({SCROLL_RANGE.min}–{SCROLL_RANGE.max})</span>
+        <span data-trigger-label="exit" hidden>Seconds to wait on phones and tablets ({TIME_RANGE.min}–{TIME_RANGE.max})</span>
+        <input type="text" inputmode="numeric" name="trigger_value" value={values.trigger_value ?? '5'}
+          aria-invalid={errors.triggerValue ? 'true' : undefined} class={`${input} ${border('triggerValue')} ${plain}`} />
+        {errors.triggerValue && <span class={`${plain} text-red-700`}>{errors.triggerValue}</span>}
+      </label>
+    </div>
+    <p class={hint} data-trigger-note="exit" hidden>
+      Exit intent needs a mouse, so phones and tablets show the popup after the seconds above instead.
+    </p>
+
+    <div class="grid gap-4 sm:grid-cols-2">
+      <label class={labelClass}>
+        How often
+        <select name="frequency_type" class={`${input} ${border('frequencyType')} ${plain}`}>
+          <option value="every_visit" selected={values.frequency_type === 'every_visit'}>Every visit</option>
+          <option value="session" selected={values.frequency_type === 'session' || !values.frequency_type}>Once per session</option>
+          <option value="days" selected={values.frequency_type === 'days'}>Once every N days</option>
+          <option value="once" selected={values.frequency_type === 'once'}>Once ever</option>
+        </select>
+        {errors.frequencyType && <span class={`${plain} text-red-700`}>{errors.frequencyType}</span>}
+      </label>
+      <label class={labelClass} data-show-frequency="days">
+        Days between showings ({DAYS_RANGE.min}–{DAYS_RANGE.max})
+        <input type="text" inputmode="numeric" name="frequency_days" value={values.frequency_days ?? '7'}
+          aria-invalid={errors.frequencyDays ? 'true' : undefined} class={`${input} ${border('frequencyDays')} ${plain}`} />
+        {errors.frequencyDays && <span class={`${plain} text-red-700`}>{errors.frequencyDays}</span>}
+      </label>
+    </div>
+    <p class={hint}>
+      Remembered in the visitor's browser. Editing the heading, text, image or link shows it again to people who already
+      saw the old one; changing colours, timing or pages does not. Someone who signs up never sees that popup again.
+    </p>
+  </fieldset>
+
+  <fieldset class="space-y-4">
+    <legend class={legend}>Where it appears</legend>
+    <label class={labelClass}>
+      Pages
+      <select name="pages_mode" class={`${input} ${border('pagesMode')} ${plain}`}>
+        <option value="all" selected={values.pages_mode === 'all' || !values.pages_mode}>All pages</option>
+        <option value="home" selected={values.pages_mode === 'home'}>Home page only</option>
+        <option value="paths" selected={values.pages_mode === 'paths'}>Chosen pages</option>
+      </select>
+      {errors.pagesMode && <span class={`${plain} text-red-700`}>{errors.pagesMode}</span>}
+    </label>
+    <label class={labelClass} data-show-pages="paths">
+      Page paths (one per line)
+      <textarea name="paths" rows="4" placeholder={'/products/blue-mug\n/pages/about'} spellcheck="false"
+        aria-invalid={errors.paths ? 'true' : undefined} class={`${input} ${border('paths')} font-mono ${plain}`}>{values.paths ?? ''}</textarea>
+      <span class={errors.paths ? `${plain} text-red-700` : `${plain} text-gray-400`}>
+        {errors.paths ?? 'Paths on your store, like /products/blue-mug. Up to 20.'}
+      </span>
+    </label>
+    <p class={hint}>Popups never appear on the cart, checkout, account or admin pages.</p>
+  </fieldset>
+
+  <fieldset class="space-y-3">
+    <legend class={legend}>Schedule (optional)</legend>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <label class={labelClass}>
+        Show from
+        <input type="datetime-local" name="starts_at" value={values.starts_at ?? ''}
+          aria-invalid={errors.startsAt ? 'true' : undefined} class={`${input} ${border('startsAt')}`} />
+        {errors.startsAt && <span class={`${plain} text-red-700`}>{errors.startsAt}</span>}
+      </label>
+      <label class={labelClass}>
+        Hide after
+        <input type="datetime-local" name="ends_at" value={values.ends_at ?? ''}
+          aria-invalid={errors.endsAt ? 'true' : undefined} class={`${input} ${border('endsAt')}`} />
+        {errors.endsAt && <span class={`${plain} text-red-700`}>{errors.endsAt}</span>}
+      </label>
+    </div>
+    <p class="text-xs text-gray-500">
+      Times are in <strong class="font-medium text-gray-700">{timeZone}</strong>
+      {
+        storeZone ? (
+          <>
+            , your store time zone (<a href={adminPath('/settings')} class="underline hover:text-brand">Settings</a>).
+          </>
+        ) : (
+          <>
+            . No store time zone is set, so this default is used; set one in{' '}
+            <a href={adminPath('/settings')} class="underline hover:text-brand">Settings</a>.
+          </>
+        )
+      }
+      Outside this window the popup is hidden. A scheduled start can take up to 10 minutes to appear on cached pages.
+    </p>
+  </fieldset>
+
+  <fieldset class="space-y-4">
+    <legend class={legend}>Style</legend>
+    <div class="grid gap-3 sm:grid-cols-2">
+      {
+        layouts.map((l) => (
+          <label class="flex cursor-pointer items-start gap-2 rounded-md border border-gray-300 p-3 has-[:checked]:border-brand">
+            <input type="radio" name="layout" value={l.value} checked={(values.layout || 'modal') === l.value} class="mt-1" />
+            <span>
+              <span class="block font-medium">{l.label}</span>
+              <span class="block text-xs text-gray-500">{l.help}</span>
+            </span>
+          </label>
+        ))
+      }
+    </div>
+    {errors.layout && <p class="text-xs text-red-700">{errors.layout}</p>}
+    <div class="grid gap-4 sm:grid-cols-2">
+      {
+        [
+          { name: 'bg_color', field: 'bgColor' as const, label: 'Background', fallback: DEFAULT_POPUP.bgColor },
+          { name: 'text_color', field: 'textColor' as const, label: 'Text', fallback: DEFAULT_POPUP.textColor },
+        ].map((c) => (
+          <div class="flex flex-col gap-1">
+            <label for={`popup-${c.name}`} class="text-xs uppercase tracking-widest text-gray-400">{c.label}</label>
+            <div class="flex items-center gap-2">
+              <input type="color" value={HEX6.test(values[c.name] ?? '') ? values[c.name] : c.fallback}
+                aria-label={`${c.label} colour picker`} data-picker={c.name}
+                class="h-10 w-12 shrink-0 cursor-pointer rounded-md border border-gray-300 bg-white p-1" />
+              <input id={`popup-${c.name}`} type="text" name={c.name} value={values[c.name] ?? c.fallback} spellcheck="false" autocomplete="off"
+                aria-invalid={errors[c.field] ? 'true' : undefined} class={`${input} ${border(c.field)} font-mono`} />
+            </div>
+            {errors[c.field] && <span class="text-xs text-red-700">{errors[c.field]}</span>}
+          </div>
+        ))
+      }
+    </div>
+    <p class={hint}>Six-digit hex colours. A low-contrast pair is allowed, but you will see a warning.</p>
+  </fieldset>
+
+  <div class="flex flex-wrap items-center gap-3">
+    <button type="submit" class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">
+      {submitLabel}
+    </button>
+    <a href={cancelHref} class="text-xs uppercase tracking-widest text-gray-500 hover:text-brand">Cancel</a>
+  </div>
+</form>
+
+<script>
+  // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
+  // Progressive enhancement only: the form posts and validates without it.
+  import { contrastWarning } from '../announcement/contrast';
+
+  const form = document.querySelector('[data-admin-popup-form]');
+  if (form) {
+    const HEX = /^#[0-9a-f]{6}$/i;
+    const field = (name) => form.querySelector(`[name="${name}"]`);
+    const checkedValue = (name) => form.querySelector(`input[name="${name}"]:checked`)?.value;
+    const card = form.querySelector('[data-popup-root]');
+    const part = (name) => card.querySelector(`[data-pv="${name}"]`);
+    const text = (name) => card.querySelector(`[data-pv-text="${name}"]`);
+    const frame = form.querySelector('[data-frame]');
+    const warning = form.querySelector('[data-contrast-warning]');
+    const imageInput = field('image_key');
+    const thumb = form.querySelector('[data-image-thumb]');
+    const removeImage = form.querySelector('[data-image-remove]');
+
+    const render = () => {
+      const type = checkedValue('type') || 'newsletter';
+      const layout = checkedValue('layout') || 'modal';
+      const trigger = field('trigger_type').value;
+
+      // Fields that only apply to some choices.
+      for (const el of form.querySelectorAll('[data-types]')) el.hidden = !el.dataset.types.split(' ').includes(type);
+      for (const el of form.querySelectorAll('[data-button-label-for]')) el.hidden = el.dataset.buttonLabelFor !== type;
+      for (const el of form.querySelectorAll('[data-trigger-label]')) el.hidden = el.dataset.triggerLabel !== trigger;
+      for (const el of form.querySelectorAll('[data-trigger-note]')) el.hidden = el.dataset.triggerNote !== trigger;
+      for (const el of form.querySelectorAll('[data-show-frequency]')) el.hidden = field('frequency_type').value !== el.dataset.showFrequency;
+      for (const el of form.querySelectorAll('[data-show-pages]')) el.hidden = field('pages_mode').value !== el.dataset.showPages;
+
+      // The preview card.
+      text('heading').textContent = field('heading').value.trim() || 'Your heading';
+      const body = field('body').value.trim();
+      text('body').textContent = body;
+      text('body').hidden = !body;
+      const label = field('button_label').value.trim();
+      text('button').textContent = label;
+      part('button').hidden = !(type === 'promo' && label);
+      part('form').hidden = type !== 'newsletter';
+      text('submit').textContent = label || 'Subscribe';
+
+      const key = imageInput.value;
+      const url = imageInput.dataset.url;
+      const image = part('image');
+      if (key && url) {
+        image.src = url;
+        image.removeAttribute('width');
+        image.removeAttribute('height');
+        image.style.aspectRatio = '';
+      } else {
+        image.removeAttribute('src');
+      }
+      image.hidden = !(key && url);
+      thumb.hidden = !(key && url);
+      removeImage.hidden = !(key && url);
+      if (key && url) thumb.src = url;
+
+      const bg = HEX.test(field('bg_color').value.trim()) ? field('bg_color').value.trim() : form.dataset.defaultBg;
+      const fg = HEX.test(field('text_color').value.trim()) ? field('text_color').value.trim() : form.dataset.defaultFg;
+      const dialog = part('dialog');
+      dialog.style.setProperty('--sp-bg', bg);
+      dialog.style.setProperty('--sp-fg', fg);
+      card.classList.toggle('sp-modal', layout === 'modal');
+      card.classList.toggle('sp-slide', layout !== 'modal');
+      card.querySelector('[data-popup-backdrop]').hidden = layout !== 'modal';
+
+      const message = contrastWarning(bg, fg);
+      warning.textContent = message ?? '';
+      warning.hidden = !message;
+
+      form.querySelector('[data-count="heading"]').textContent = `${field('heading').value.length}/${form.dataset.headingMax}`;
+      form.querySelector('[data-count="body"]').textContent = `${field('body').value.length}/${form.dataset.bodyMax}`;
+    };
+
+    for (const name of ['bg_color', 'text_color']) {
+      const picker = form.querySelector(`[data-picker="${name}"]`);
+      picker.addEventListener('input', () => {
+        field(name).value = picker.value;
+        render();
+      });
+      field(name).addEventListener('input', () => {
+        if (HEX.test(field(name).value.trim())) picker.value = field(name).value.trim();
+      });
+    }
+
+    // The media dialog announces a choice with a bubbling `media:selected` event.
+    form.addEventListener('media:selected', (event) => {
+      imageInput.value = event.detail.imageKey;
+      imageInput.dataset.url = event.detail.url;
+      render();
+    });
+    removeImage.addEventListener('click', () => {
+      imageInput.value = '';
+      imageInput.dataset.url = '';
+      render();
+    });
+
+    for (const button of form.querySelectorAll('[data-device]')) {
+      button.addEventListener('click', () => {
+        const mobile = button.dataset.device === 'mobile';
+        frame.style.width = mobile ? '375px' : '100%';
+        frame.style.maxWidth = '100%';
+        frame.style.height = mobile ? '520px' : '380px';
+        for (const other of form.querySelectorAll('[data-device]')) {
+          other.setAttribute('aria-pressed', String(other === button));
+        }
+      });
+    }
+
+    form.addEventListener('input', render);
+    form.addEventListener('change', render);
+    render();
+  }
+</script>

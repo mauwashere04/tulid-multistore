@@ -30,6 +30,12 @@ describe('capabilityFor', () => {
     ['/app/settings', 'settings'],
     ['/app/shipping', 'settings'],
     ['/app/announcement', 'settings'],
+    ['/app/popups', 'settings'],
+    ['/app/popups/new', 'settings'],
+    ['/app/popups/pop_k7m2qx8vn6', 'settings'],
+    ['/app/popups/pop_k7m2qx8vn6/signups.csv', 'settings'],
+    ['/app/api/popups', 'settings'],
+    ['/app/api/popups/pop_k7m2qx8vn6', 'settings'],
     ['/app/api/email/test', 'settings'],
     ['/app/setup', 'setup'],
     ['/app/theme', 'theme'],
@@ -41,7 +47,7 @@ describe('capabilityFor', () => {
   });
 
   it('keeps staff out of the owner-only areas', () => {
-    for (const path of ['/app/settings', '/app/announcement', '/app/theme', '/app/users', '/app/api/users', '/app/api/theme', '/app/setup']) {
+    for (const path of ['/app/settings', '/app/announcement', '/app/popups', '/app/popups/pop_k7m2qx8vn6/signups.csv', '/app/api/popups', '/app/theme', '/app/users', '/app/api/users', '/app/api/theme', '/app/setup']) {
       expect(can('staff', capabilityFor(path)), path).toBe(false);
     }
     // ...and lets them into the day-to-day ones.

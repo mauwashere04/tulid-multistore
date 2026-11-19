@@ -36,6 +36,10 @@ export const TENANT_TABLES: ReadonlySet<string> = new Set([
   'theme_installs',
   'outbox',
   'secrets',
+  // Popup builder (migration 0005). popups before popup_signups: reset.sh deletes in reverse creation order.
+  'popups',
+  'popup_signups',
+  'popup_signup_limits',
 ]);
 
 /**

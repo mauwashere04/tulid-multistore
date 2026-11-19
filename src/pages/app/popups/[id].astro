@@ -1,0 +1,142 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import PopupForm from '../../../features/popups/PopupForm.astro';
+import { tenantDb } from '../../../features/tenant/context';
+import { audit } from '../../../features/auth/audit';
+import { getConfig } from '../../../config';
+import { adminPath } from '../../../config/addressing';
+import { getStoreSettings } from '../../../features/settings/db';
+import { parsePublicId } from '../../../features/ids/publicId';
+import { purgeCacheTags } from '../../../features/cache/purge';
+import { CACHE_TAG } from '../../../features/cache/tags';
+import { mediaUrl } from '../../../features/media/url';
+import { getPopupByPublicId, updatePopup } from '../../../features/popups/db';
+import { countSignups, listSignups, PAGE_ROWS } from '../../../features/popups/signups';
+import { previewPopup, readPostedValues, setFlash, takeFlash } from '../../../features/popups/adminForm';
+import { popupToFormValues, validatePopupForm, type PopupErrors, type PopupFormValues } from '../../../features/popups/popup';
+
+/**
+ * Admin → Popups → one popup: the editor, and for a newsletter popup the people who signed up through it, with a CSV
+ * export. :id is the `pop_` public ID, looked up in THIS store only, so another store's id is a 404.
+ */
+const db = tenantDb();
+const publicId = parsePublicId(Astro.params.id, 'popup');
+const popup = publicId ? await getPopupByPublicId(db, publicId) : null;
+if (!publicId || !popup) return new Response('Not found', { status: 404 });
+
+const settings = await getStoreSettings(db);
+const storeZone = settings.timeZone;
+const timeZone = storeZone ?? getConfig().timeZone;
+const imageBase = getConfig().images.baseUrl;
+
+let values: PopupFormValues = popupToFormValues(popup, timeZone);
+let errors: PopupErrors = {};
+
+if (Astro.request.method === 'POST') {
+  const posted = readPostedValues(await Astro.request.formData());
+  const result = validatePopupForm(posted, timeZone);
+  if (result.ok) {
+    const saved = await updatePopup(db, publicId, result.value);
+    if (saved === 'missing') return new Response('Not found', { status: 404 });
+    if (saved === 'ok') {
+      // Never the content: the audit trail records that a popup changed, not what it said.
+      await audit(Astro.locals.admin, 'settings_changed', 'popup:updated', undefined, Astro.request);
+      await purgeCacheTags([CACHE_TAG.shell, CACHE_TAG.catalog]);
+      setFlash(Astro.cookies, 'Popup saved.');
+      return Astro.redirect(adminPath(`/popups/${publicId}`), 303);
+    }
+    errors = { imageKey: 'That image is no longer in your media library. Choose another.' };
+  } else {
+    errors = result.errors;
+  }
+  // Keep exactly what was typed. Fields the browser omits (unchecked boxes) stay omitted.
+  values = posted;
+  Astro.response.status = 400;
+}
+
+const flash = takeFlash(Astro.cookies);
+const imageKey = values.image_key ?? '';
+const imageUrl = imageKey ? mediaUrl(imageKey, imageBase) : null;
+const preview = previewPopup(
+  values,
+  imageUrl ? { src: imageUrl, width: imageKey === popup.imageKey ? popup.imageWidth : null, height: imageKey === popup.imageKey ? popup.imageHeight : null } : null,
+);
+
+const total = await countSignups(db, popup.id);
+const signups = total > 0 ? await listSignups(db, popup.id, PAGE_ROWS) : [];
+const showSignups = popup.type === 'newsletter' || total > 0;
+const dateFmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone });
+const formatDate = (utc: string) => dateFmt.format(new Date(`${utc.replace(' ', 'T')}Z`));
+---
+
+<AdminLayout title={popup.heading} active="popups">
+  <p class="mb-1 text-xs uppercase tracking-widest text-gray-400">
+    <a href={adminPath('/popups')} class="hover:text-brand">&larr; Popups</a>
+  </p>
+  <h1 class="mb-6 font-serif text-3xl tracking-tight">{popup.heading}</h1>
+
+  {
+    flash && (
+      <p data-flash role="status" class={`mb-6 rounded-md border px-3 py-2 text-sm ${flash.kind === 'error' ? 'border-red-200 bg-red-50 text-red-700' : 'border-green-200 bg-green-50 text-green-700'}`}>
+        {flash.message}
+      </p>
+    )
+  }
+
+  <PopupForm
+    values={values}
+    errors={errors}
+    timeZone={timeZone}
+    storeZone={storeZone}
+    imageUrl={imageUrl}
+    preview={preview}
+    submitLabel="Save"
+    cancelHref={adminPath('/popups')}
+  />
+
+  {
+    showSignups && (
+      <section class="mt-10" aria-labelledby="signups-title" data-signups>
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <h2 id="signups-title" class="font-serif text-2xl tracking-tight">
+            Sign-ups <span class="text-base text-gray-500">({total})</span>
+          </h2>
+          {total > 0 && (
+            <a href={adminPath(`/popups/${publicId}/signups.csv`)} class="rounded-md border border-gray-300 px-4 py-2 text-xs font-medium uppercase tracking-wider text-gray-700 hover:border-brand hover:text-brand">
+              Export CSV
+            </a>
+          )}
+        </div>
+        {total === 0 ? (
+          <p class="text-sm text-gray-500">Nobody has signed up through this popup yet.</p>
+        ) : (
+          <>
+            <p class="mb-3 text-xs text-gray-500">
+              Each address is stored once per store, under the popup it first came through.
+              {total > signups.length && ` Showing the latest ${signups.length}; the export has all ${total}.`}
+              Times are in {timeZone}.
+            </p>
+            <div class="sm:overflow-x-auto">
+              <table class="admin-table w-full text-left text-sm">
+                <thead>
+                  <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
+                    <th class="py-3 pr-4 font-normal">Email</th>
+                    <th class="py-3 font-normal">Signed up</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {signups.map((s) => (
+                    <tr class="border-b border-line" data-signup-row>
+                      <td class="py-2 pr-4">{s.email}</td>
+                      <td data-label="Signed up" class="py-2 text-gray-500">{formatDate(s.createdAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </section>
+    )
+  }
+</AdminLayout>

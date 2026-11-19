@@ -5,15 +5,17 @@ import { adminPath } from '../../config/addressing';
 export interface MediaUsage {
   products: Array<{ id: number; public_id: string | null; name: string }>;
   pages: Array<{ id: number; public_id: string | null; title: string }>;
+  /** Popups (Admin → Popups) that show this image. Their headings are the labels. */
+  popups: Array<{ id: number; public_id: string; heading: string }>;
   logo: boolean;
 }
 
 export function emptyUsage(): MediaUsage {
-  return { products: [], pages: [], logo: false };
+  return { products: [], pages: [], popups: [], logo: false };
 }
 
 export function isUnused(usage: MediaUsage): boolean {
-  return usage.products.length === 0 && usage.pages.length === 0 && !usage.logo;
+  return usage.products.length === 0 && usage.pages.length === 0 && usage.popups.length === 0 && !usage.logo;
 }
 
 /**
@@ -45,6 +47,13 @@ const PAGE_USAGE_SQL = `
    WHERE pm.tenant_id = :tenant AND pm.media_id IN (%IDS%)
    ORDER BY pg.title`;
 
+const POPUP_USAGE_SQL = `
+  SELECT m.id AS media_id, pp.id AS popup_id, pp.public_id AS popup_public_id, pp.heading AS popup_heading
+    FROM media m
+    JOIN popups pp ON pp.image_key = m.image_key AND pp.tenant_id = :tenant
+   WHERE m.tenant_id = :tenant AND m.id IN (%IDS%)
+   ORDER BY pp.position, pp.id`;
+
 /**
  * Usage for a whole grid page in a bounded number of statements — never one
  * query per row. Ids are bound once per statement (48 parameters for a full
@@ -59,9 +68,10 @@ export async function mediaUsageForIds(
   if (ids.length === 0) return usage;
 
   const placeholders = ids.map(() => '?').join(', ');
-  const [products, pages, logo] = await db.batch<Record<string, unknown>>([
+  const [products, pages, popups, logo] = await db.batch<Record<string, unknown>>([
     db.prepare(PRODUCT_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
     db.prepare(PAGE_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
+    db.prepare(POPUP_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
     db.prepare("SELECT value FROM settings WHERE tenant_id = :tenant AND key = 'logo_image_key'"),
   ]);
 
@@ -84,6 +94,17 @@ export async function mediaUsageForIds(
     usage
       .get(row.media_id)
       ?.pages.push({ id: row.page_id, public_id: row.page_public_id, title: row.page_title });
+  }
+
+  for (const row of (popups.results ?? []) as Array<{
+    media_id: number;
+    popup_id: number;
+    popup_public_id: string;
+    popup_heading: string;
+  }>) {
+    usage
+      .get(row.media_id)
+      ?.popups.push({ id: row.popup_id, public_id: row.popup_public_id, heading: row.popup_heading });
   }
 
   const logoKey = ((logo.results ?? []) as Array<{ value: string }>)[0]?.value;
@@ -109,7 +130,7 @@ export async function mediaUsage(db: TenantDb, id: number): Promise<MediaUsage> 
 export interface UsageLink {
   href: string;
   label: string;
-  kind: 'product' | 'page' | 'logo';
+  kind: 'product' | 'page' | 'popup' | 'logo';
   /** Tooltip. Per-kind rather than templated: "the logo that uses this image"
    *  reads wrong, because the logo IS the use rather than a thing having one. */
   title: string;
@@ -133,6 +154,12 @@ export function usageLinks(usage: MediaUsage): UsageLink[] {
       label: p.title,
       kind: 'page' as const,
       title: `Edit the ${p.title} page`,
+    })),
+    ...usage.popups.map((p) => ({
+      href: adminPath(`/popups/${p.public_id}`),
+      label: p.heading,
+      kind: 'popup' as const,
+      title: `Edit the ${p.heading} popup`,
     })),
     // The logo is a setting, not a row, so it links to where it is chosen.
     ...(usage.logo
@@ -162,6 +189,13 @@ export function describeUsage(usage: MediaUsage): string {
     parts.push(
       `${usage.pages.length} page${usage.pages.length === 1 ? '' : 's'} (${usage.pages
         .map((p) => p.title)
+        .join(', ')})`,
+    );
+  }
+  if (usage.popups.length > 0) {
+    parts.push(
+      `${usage.popups.length} popup${usage.popups.length === 1 ? '' : 's'} (${usage.popups
+        .map((p) => p.heading)
         .join(', ')})`,
     );
   }

@@ -1,0 +1,91 @@
+#!/usr/bin/env node
+/**
+ * `npm run milestone`: the one way a finished task gets committed.
+ *
+ *   1. npm test, npm run check, npm run build, in that order. The first failure stops everything: nothing is staged
+ *      and nothing is committed.
+ *   2. Only if all three pass: git add -A, then one commit whose message is the contents of .milestone-msg, authored
+ *      (and committed) as mauwashere04. It never pushes, never touches git config, and refuses a message that carries
+ *      an AI/tool co-author or attribution line.
+ *   3. Prints the commit hash and its author.
+ *
+ * Each step's full output goes to .milestone.log (ignored by git: *.log) so a long build cannot scroll the result away;
+ * the console gets a short summary of each step, and the tail of the log for a step that failed.
+ */
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const LOG = join(root, '.milestone.log');
+const MESSAGE_FILE = join(root, '.milestone-msg');
+const AUTHOR = { name: 'mauwashere04', email: 'mauricealforque@gmail.com' };
+
+// eslint-disable-next-line no-control-regex
+const plain = (text) => text.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '');
+
+function fail(message) {
+  console.error(`\nmilestone: ${message}`);
+  process.exit(1);
+}
+
+// The message first, so a missing or unacceptable one costs seconds, not a ten-minute build.
+if (!existsSync(MESSAGE_FILE)) fail('.milestone-msg does not exist. Write the commit message there first.');
+const message = readFileSync(MESSAGE_FILE, 'utf8').trim();
+if (message === '') fail('.milestone-msg is empty.');
+if (/co-authored-by|generated (with|by)|\b(claude|cursor|copilot|anthropic|openai|chatgpt)\b/i.test(message)) {
+  fail('.milestone-msg names a co-author or an AI tool. Commit messages here carry no attribution lines.');
+}
+
+writeFileSync(LOG, `milestone run ${new Date().toISOString()}\n`);
+const log = (text) => writeFileSync(LOG, text, { flag: 'a' });
+
+/** Run one command with output captured. `npm` is a .cmd shim on Windows, so it goes through the shell. */
+function run(command, args, { shell = false, env = process.env } = {}) {
+  const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', shell, env, maxBuffer: 256 * 1024 * 1024 });
+  const output = plain(`${result.stdout ?? ''}${result.stderr ?? ''}`);
+  return { ok: result.status === 0, status: result.status, output, error: result.error };
+}
+
+const summaries = {
+  'npm test': (out) => [out.match(/^\s*Test Files\s.*$/m)?.[0], out.match(/^\s*Tests\s.*$/m)?.[0]],
+  'npm run check': (out) => out.match(/^- \d+ (?:errors?|warnings?|hints?)\s*$/gm) ?? [],
+  'npm run build': (out) => [/\bComplete!/.test(out) ? 'build complete' : 'build finished'],
+};
+
+for (const step of ['npm test', 'npm run check', 'npm run build']) {
+  console.log(`\n== ${step}`);
+  const started = Date.now();
+  const result = run(step.split(' ')[0], step.split(' ').slice(1), { shell: true });
+  log(`\n\n===== ${step} (exit ${result.status}, ${Math.round((Date.now() - started) / 1000)}s) =====\n${result.output}`);
+  if (!result.ok) {
+    const tail = result.output.trimEnd().split(/\r?\n/).slice(-60).join('\n');
+    console.error(`${tail}\n`);
+    fail(`${step} failed (exit ${result.status}). Nothing was committed. Full output: .milestone.log`);
+  }
+  for (const line of summaries[step](result.output)) if (line) console.log(`   ${line.trim()}`);
+  console.log(`   ${step}: passed in ${Math.round((Date.now() - started) / 1000)}s`);
+}
+
+const identity = {
+  ...process.env,
+  GIT_AUTHOR_NAME: AUTHOR.name,
+  GIT_AUTHOR_EMAIL: AUTHOR.email,
+  GIT_COMMITTER_NAME: AUTHOR.name,
+  GIT_COMMITTER_EMAIL: AUTHOR.email,
+};
+
+console.log('\n== commit');
+const added = run('git', ['add', '-A']);
+if (!added.ok) fail(`git add failed:\n${added.output}`);
+const staged = run('git', ['diff', '--cached', '--stat']);
+console.log(staged.output.trimEnd().split(/\r?\n/).slice(-40).join('\n'));
+
+const committed = run('git', ['commit', '-F', MESSAGE_FILE, '--author', `${AUTHOR.name} <${AUTHOR.email}>`], { env: identity });
+log(`\n\n===== git commit (exit ${committed.status}) =====\n${committed.output}`);
+if (!committed.ok) fail(`git commit failed:\n${committed.output}`);
+
+const shown = run('git', ['log', '-1', '--format=%H%n%an <%ae>%n%s']);
+const [hash, author, subject] = shown.output.trim().split(/\r?\n/);
+console.log(`\ncommit  ${hash}\nauthor  ${author}\nsubject ${subject}`);

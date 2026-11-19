@@ -1,0 +1,120 @@
+---
+import type { StorefrontPopup } from '../models';
+
+/**
+ * The popup's dialog markup, written once. StorePopup.astro puts it inside a <template> on the storefront; the Admin
+ * form renders it with `preview` so what the owner sees while editing is the same markup the shopper gets.
+ *
+ * Storefront (default): only the parts this popup has are rendered, with the ids and ARIA wiring a dialog needs
+ * (role, aria-modal, aria-labelledby, aria-describedby). Everything the script touches carries a data-popup-* hook.
+ *
+ * Preview: every optional part is present and toggled with `hidden` by the form's script (data-pv hooks), controls are
+ * disabled, and there are no ids or dialog roles, because the preview is a picture of a popup, not a popup.
+ */
+interface Props {
+  popup: StorefrontPopup;
+  preview?: boolean;
+}
+
+const { popup: p, preview = false } = Astro.props;
+const titleId = `sp-${p.id}-title`;
+const bodyId = `sp-${p.id}-body`;
+const emailId = `sp-${p.id}-email`;
+const style = `--sp-bg:${p.bgColor};--sp-fg:${p.textColor}`;
+const imageStyle = p.image?.width && p.image?.height ? `aspect-ratio:${p.image.width}/${p.image.height}` : undefined;
+const newsletter = p.newsletter;
+---
+
+<div data-popup-root class:list={['sp-root', p.layout === 'modal' ? 'sp-modal' : 'sp-slide']}>
+  {(p.layout === 'modal' || preview) && <div class="sp-backdrop" data-popup-backdrop hidden={p.layout !== 'modal'} />}
+  <div
+    class="sp-dialog"
+    data-pv="dialog"
+    role={preview ? undefined : 'dialog'}
+    aria-modal={preview ? undefined : 'true'}
+    aria-labelledby={preview ? undefined : titleId}
+    aria-describedby={preview || !p.body ? undefined : bodyId}
+    tabindex={preview ? undefined : '-1'}
+    style={style}
+  >
+    <button type="button" class="sp-close" data-popup-close aria-label="Close" disabled={preview}>
+      <span aria-hidden="true">&times;</span>
+    </button>
+    {
+      (p.image || preview) && (
+        <img
+          class="sp-img"
+          data-pv="image"
+          src={p.image?.src}
+          width={p.image?.width ?? undefined}
+          height={p.image?.height ?? undefined}
+          style={imageStyle}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          hidden={!p.image}
+        />
+      )
+    }
+    <div class="sp-content">
+      <h2 class="sp-heading" id={preview ? undefined : titleId} data-pv-text="heading">{p.heading}</h2>
+      {
+        (p.body || preview) && (
+          <p class="sp-body" id={preview ? undefined : bodyId} data-pv-text="body" hidden={!p.body}>
+            {p.body}
+          </p>
+        )
+      }
+      {
+        (p.button || preview) && (
+          <a
+            class="sp-btn"
+            data-pv="button"
+            data-pv-text="button"
+            href={p.button?.href ?? '#'}
+            target={p.button?.external ? '_blank' : undefined}
+            rel={p.button?.external ? 'noopener noreferrer' : undefined}
+            hidden={!p.button}
+          >
+            {p.button?.label}
+          </a>
+        )
+      }
+      {
+        newsletter && !preview && (
+          <>
+            <form class="sp-form" data-popup-form data-signup-url={newsletter.signupUrl} novalidate>
+              <label class="sp-label" for={emailId}>Email address</label>
+              <input
+                class="sp-input"
+                id={emailId}
+                type="email"
+                name="email"
+                autocomplete="email"
+                inputmode="email"
+                placeholder="you@example.com"
+                required
+              />
+              {/* Honeypot: invisible and unreachable to people, irresistible to form-filling bots. */}
+              <div class="sp-hp" aria-hidden="true">
+                <label>Leave this field empty<input type="text" name="company_website" tabindex="-1" autocomplete="off" /></label>
+              </div>
+              <p class="sp-error" data-popup-error role="alert" hidden />
+              <button type="submit" class="sp-btn">{newsletter.submitLabel}</button>
+            </form>
+            <p class="sp-success" data-popup-success role="status" tabindex="-1" hidden>{newsletter.successMessage}</p>
+          </>
+        )
+      }
+      {
+        preview && (
+          <div class="sp-form" data-pv="form" hidden={!newsletter}>
+            <span class="sp-label">Email address</span>
+            <input class="sp-input" type="email" placeholder="you@example.com" disabled tabindex="-1" />
+            <span class="sp-btn" data-pv-text="submit">{newsletter?.submitLabel ?? 'Subscribe'}</span>
+          </div>
+        )
+      }
+    </div>
+  </div>
+</div>

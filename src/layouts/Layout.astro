@@ -1,5 +1,5 @@
 ---
-import { currentTenant } from '../features/tenant/context';
+import { currentTenant, tenantDb } from '../features/tenant/context';
 import { storeBasePath, storeOrigin, storeUrl } from '../features/tenant/storeUrl';
 import { env } from 'cloudflare:workers';
 import { getConfig } from '../config';
@@ -12,6 +12,12 @@ import { themeImageKey } from '../features/theme/installs';
 import { buildThemeVars } from '../features/theme/vars';
 import { adminPath } from '../config/addressing';
 import { buildAnnouncementView } from '../features/announcement/announcement';
+import { listEnabledPopups } from '../features/popups/db';
+import { isExcludedPath } from '../features/popups/paths';
+import { buildStorefrontPopups } from '../features/popups/view';
+import { mediaUrl } from '../features/media/url';
+import StorePopup from '../features/storefront/controls/StorePopup.astro';
+import type { StorefrontPopup } from '../features/storefront/models';
 
 interface Props {
   title?: string;
@@ -74,6 +80,26 @@ const announcement = Astro.locals.settings
       internalOrigins: [storeOrigin(currentTenant()), new URL(Astro.request.url).origin],
     })
   : null;
+// Popups (Admin → Popups): the ones that fit THIS page and the clock, best priority first, or null. Rendered here,
+// outside the theme's header and footer, so all five themes get the same popup and none can drop it. Never on cart,
+// checkout, account, order, payment or admin pages: those skip even the query. Frequency ("once per session" and so
+// on) is decided in the shopper's browser, so a cached page serves every shopper the same candidates.
+let popups: StorefrontPopup[] | null = null;
+if (Astro.locals.settings && !Astro.locals.themePreview && !isExcludedPath(Astro.url.pathname)) {
+  try {
+    popups = buildStorefrontPopups(await listEnabledPopups(tenantDb()), {
+      path: Astro.url.pathname,
+      now: new Date(),
+      resolveHref: (path) => storeUrl(currentTenant(), path),
+      internalOrigins: [storeOrigin(currentTenant()), new URL(Astro.request.url).origin],
+      imageUrl: (imageKey) => mediaUrl(imageKey, config.images.baseUrl),
+      signupUrl: (publicId) => storeUrl(currentTenant(), `/api/popups/${publicId}/signup`),
+    });
+  } catch (error) {
+    // A database that has not run migration 0005 yet has no popups; the page must still render.
+    console.warn(JSON.stringify({ event: 'popups_unavailable', message: error instanceof Error ? error.message : String(error) }));
+  }
+}
 const pageTitle = title ? `${title} — ${storeName}` : storeName;
 const query =
   Astro.url.pathname === '/search'
@@ -175,6 +201,8 @@ const shell = buildShellModel({
     </main>
 
     <StoreFooter model={shell} />
+
+    <StorePopup popups={popups} />
 
     {/* Slide-out cart drawer. Progressive enhancement: hidden + inert until JS
         opens it; the /cart page and plain form posts are the no-JS baseline. */}

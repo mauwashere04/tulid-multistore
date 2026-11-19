@@ -1,0 +1,221 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { tenantDb } from '../../../features/tenant/context';
+import { adminApiPath, adminPath } from '../../../config/addressing';
+import { listPopups } from '../../../features/popups/db';
+import { countSignupsByPopup } from '../../../features/popups/signups';
+import { MAX_POPUPS } from '../../../features/popups/popup';
+import { frequencySummary, pagesSummary, popupStatus, triggerSummary } from '../../../features/popups/summary';
+import { takeFlash } from '../../../features/popups/adminForm';
+
+/**
+ * Admin → Popups: every popup of the store, in priority order. When several fit a page, the one nearest the top that
+ * the shopper's browser allows is shown, and only that one. Drag a row (or use the arrows) to change the order.
+ */
+const popups = await listPopups(tenantDb());
+const signups = await countSignupsByPopup(tenantDb());
+const flash = takeFlash(Astro.cookies);
+const now = new Date();
+const full = popups.length >= MAX_POPUPS;
+const actionClass = 'text-xs uppercase tracking-widest text-gray-500 hover:text-brand';
+const typeLabel = { newsletter: 'Newsletter', promo: 'Promo', announcement: 'Announcement' } as const;
+---
+
+<AdminLayout title="Popups" active="popups">
+  <div class="mb-2 flex flex-wrap items-center justify-between gap-3">
+    <h1 class="font-serif text-3xl tracking-tight">Popups</h1>
+    {
+      full ? (
+        <span class="text-xs text-gray-500">You have {MAX_POPUPS} popups, the most a store can have.</span>
+      ) : (
+        <a href={adminPath('/popups/new')} class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">
+          New popup
+        </a>
+      )
+    }
+  </div>
+  <p class="mb-6 text-sm text-gray-500">
+    Newsletter sign-ups, promotions and announcements that open over your storefront. A shopper sees at most one popup
+    per page: the first one in this list that fits the page, the schedule and what they have already seen. Popups never
+    appear on the cart, checkout, account or admin pages. Changes can take up to 10 minutes to reach cached pages.
+  </p>
+
+  {
+    flash && (
+      <p
+        role="status"
+        data-flash
+        class={`mb-6 rounded-md border px-3 py-2 text-sm ${flash.kind === 'error' ? 'border-red-200 bg-red-50 text-red-700' : 'border-green-200 bg-green-50 text-green-700'}`}
+      >
+        {flash.message}
+      </p>
+    )
+  }
+
+  {
+    popups.length === 0 ? (
+      <p class="py-12 text-center text-sm text-gray-500">
+        No popups yet.{' '}
+        <a href={adminPath('/popups/new')} class="underline hover:text-brand">Create your first popup</a>.
+      </p>
+    ) : (
+      <div class="sm:overflow-x-auto">
+        <table class="admin-table w-full text-left text-sm sm:min-w-[52rem]" data-popup-list data-reorder-url={adminApiPath('/popups')}>
+          <thead>
+            <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
+              <th class="w-20 py-3 pr-2 font-normal">Priority</th>
+              <th class="py-3 pr-4 font-normal">Popup</th>
+              <th class="py-3 pr-4 font-normal">Status</th>
+              <th class="py-3 pr-4 font-normal">Shows</th>
+              <th class="py-3 pr-4 font-normal">Sign-ups</th>
+              <th class="py-3 text-right font-normal">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {popups.map((p, index) => {
+              const status = popupStatus(p, now);
+              const count = signups.get(p.id) ?? 0;
+              return (
+                <tr class="border-b border-line" data-popup-row data-id={p.publicId}>
+                  <td class="py-3 pr-2">
+                    <span class="inline-flex items-center gap-1">
+                      <span
+                        data-drag-handle
+                        aria-hidden="true"
+                        title="Drag to reorder"
+                        class="hidden size-6 cursor-grab select-none items-center justify-center text-gray-400"
+                      >
+                        &#8942;&#8942;
+                      </span>
+                      <span class="text-gray-500" data-position>{index + 1}</span>
+                    </span>
+                  </td>
+                  <td class="py-3 pr-4">
+                    <a href={adminPath(`/popups/${p.publicId}`)} class="font-medium hover:text-brand">
+                      {p.heading}
+                    </a>
+                    <span class="mt-0.5 block text-xs text-gray-500">{typeLabel[p.type]}</span>
+                  </td>
+                  <td data-label="Status" class="py-3 pr-4">
+                    <span class="inline-flex items-center gap-2">
+                      <span aria-hidden="true" class={`inline-block size-2.5 rounded-full ${status.tone === 'live' ? 'bg-green-500' : 'bg-gray-300'}`}></span>
+                      {status.label}
+                    </span>
+                  </td>
+                  <td data-label="Shows" class="py-3 pr-4 text-gray-600">
+                    {pagesSummary(p)}
+                    <span class="block text-xs text-gray-500">{triggerSummary(p)} · {frequencySummary(p)}</span>
+                  </td>
+                  <td data-label="Sign-ups" class="py-3 pr-4 text-gray-600">
+                    {p.type === 'newsletter' || count > 0 ? <a href={adminPath(`/popups/${p.publicId}`)} class="hover:text-brand">{count}</a> : '–'}
+                  </td>
+                  <td class="py-3 text-right">
+                    <span class="inline-flex flex-wrap items-center justify-end gap-3">
+                      <form method="POST" action={adminApiPath(`/popups/${p.publicId}`)} class="inline-flex gap-1">
+                        <input type="hidden" name="_action" value="up" />
+                        <button type="submit" aria-label={`Move ${p.heading} up`} disabled={index === 0} class="size-8 rounded-md border border-gray-300 text-gray-600 hover:border-brand disabled:opacity-30">&uarr;</button>
+                      </form>
+                      <form method="POST" action={adminApiPath(`/popups/${p.publicId}`)} class="inline-flex gap-1">
+                        <input type="hidden" name="_action" value="down" />
+                        <button type="submit" aria-label={`Move ${p.heading} down`} disabled={index === popups.length - 1} class="size-8 rounded-md border border-gray-300 text-gray-600 hover:border-brand disabled:opacity-30">&darr;</button>
+                      </form>
+                      <a href={adminPath(`/popups/${p.publicId}`)} class={actionClass}>Edit</a>
+                      <form method="POST" action={adminApiPath(`/popups/${p.publicId}`)}>
+                        <input type="hidden" name="_action" value="toggle" />
+                        <input type="hidden" name="enabled" value={p.enabled ? '0' : '1'} />
+                        <button type="submit" class={actionClass}>{p.enabled ? 'Turn off' : 'Turn on'}</button>
+                      </form>
+                      <form method="POST" action={adminApiPath(`/popups/${p.publicId}`)}>
+                        <input type="hidden" name="_action" value="duplicate" />
+                        <button type="submit" class={`${actionClass} disabled:opacity-40`} disabled={full} title={full ? `A store can have at most ${MAX_POPUPS} popups.` : undefined}>
+                          Duplicate
+                        </button>
+                      </form>
+                      <form
+                        method="POST"
+                        action={adminApiPath(`/popups/${p.publicId}`)}
+                        data-confirm={
+                          count > 0
+                            ? `Delete this popup and its ${count} sign-up${count === 1 ? '' : 's'}? Export them first if you need them. This cannot be undone.`
+                            : 'Delete this popup?'
+                        }
+                      >
+                        <input type="hidden" name="_action" value="delete" />
+                        <button type="submit" class="text-xs uppercase tracking-widest text-red-600 hover:text-red-700">Delete</button>
+                      </form>
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    )
+  }
+</AdminLayout>
+
+<script>
+  // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
+  // Confirmations, and drag-and-drop priority. Both are extras: the arrow buttons and the plain forms work without it.
+  for (const form of document.querySelectorAll('form[data-confirm]')) {
+    form.addEventListener('submit', (event) => {
+      if (!confirm(form.dataset.confirm)) event.preventDefault();
+    });
+  }
+
+  const table = document.querySelector('[data-popup-list]');
+  if (table) {
+    const body = table.querySelector('tbody');
+    let dragged = null;
+    for (const handle of table.querySelectorAll('[data-drag-handle]')) {
+      // Shown only now that JavaScript is running. The row is draggable only while the handle is held, so text in
+      // the row can still be selected.
+      handle.classList.remove('hidden');
+      handle.classList.add('inline-flex');
+      handle.addEventListener('mousedown', () => {
+        handle.closest('tr').draggable = true;
+      });
+    }
+    const renumber = () => {
+      [...body.querySelectorAll('[data-position]')].forEach((cell, i) => (cell.textContent = String(i + 1)));
+    };
+    body.addEventListener('dragstart', (event) => {
+      const row = event.target.closest?.('tr[data-popup-row]');
+      if (!row) return;
+      dragged = row;
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', '');
+      row.classList.add('opacity-50');
+    });
+    body.addEventListener('dragover', (event) => {
+      if (!dragged) return;
+      event.preventDefault();
+      const over = event.target.closest?.('tr[data-popup-row]');
+      if (!over || over === dragged) return;
+      const box = over.getBoundingClientRect();
+      over.parentNode.insertBefore(dragged, event.clientY > box.top + box.height / 2 ? over.nextSibling : over);
+    });
+    body.addEventListener('dragend', async () => {
+      if (!dragged) return;
+      const row = dragged;
+      row.classList.remove('opacity-50');
+      row.draggable = false;
+      dragged = null;
+      renumber();
+      const order = new URLSearchParams();
+      for (const r of body.querySelectorAll('tr[data-popup-row]')) order.append('order', r.dataset.id);
+      try {
+        const res = await fetch(table.dataset.reorderUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+          body: order,
+        });
+        if (!res.ok) throw new Error(String(res.status));
+      } catch {
+        // The saved order and the screen disagree; show the saved one.
+        location.reload();
+      }
+    });
+  }
+</script>
