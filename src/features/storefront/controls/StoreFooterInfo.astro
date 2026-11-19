@@ -1,0 +1,27 @@
+---
+import type { StorefrontFooterInfo } from '../models';
+import { footerInfoHtml } from '../../footer/render';
+
+/**
+ * The owner's footer content (Admin → Footer): an about blurb, a contact line, social links and the copyright line.
+ * Shared by every theme's footer so the owner's settings look and behave the same whichever theme a store runs.
+ *
+ * The markup is written once, in features/footer/render.ts (the Admin preview uses the very same function), and it
+ * promises: nothing renders for an empty field, social links are 44px tap targets labelled "<Store> on <Network>" that
+ * open in a new tab with rel="noopener noreferrer", the email is a mailto: link and the phone a tel: link.
+ *
+ * A theme supplies only its look: `class` for its text colour and size, `linkClass` for its link hover colour. With no
+ * `info` (a bare shell) nothing renders and the theme shows its own plain copyright line instead.
+ */
+interface Props {
+  info: StorefrontFooterInfo | null;
+  /** Theme text colour and size, added to the block. */
+  class?: string;
+  /** Theme hover/focus colour for links. */
+  linkClass?: string;
+}
+
+const { info, class: className, linkClass } = Astro.props;
+---
+
+{info && <Fragment set:html={footerInfoHtml(info, { className, linkClass })} />}

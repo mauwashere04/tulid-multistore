@@ -1,5 +1,6 @@
 ---
 import type { StorefrontShellModel } from '../../features/storefront/models';
+import StoreFooterInfo from '../../features/storefront/controls/StoreFooterInfo.astro';
 
 /**
  * STORE-OWNED. Edit freely — this file belongs to your store.
@@ -7,6 +8,10 @@ import type { StorefrontShellModel } from '../../features/storefront/models';
  * Footer links come from the merchant's navigation menu, already filtered to
  * targets that are actually publishable, so nothing here can render a dead
  * link. Like the header, this renders on every page.
+ *
+ * The owner's footer text, contact line, social links and copyright (Admin →
+ * Footer) are drawn by <StoreFooterInfo>; keep it, or those settings stop
+ * showing. The plain copyright line is only the fallback for a bare shell.
  */
 interface Props {
   model: StorefrontShellModel;
@@ -19,7 +24,13 @@ const { model } = Astro.props;
   <div
     class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-10 text-xs uppercase tracking-widest text-muted"
   >
-    <span>&copy; {model.storeName}</span>
+    {
+      model.footerInfo ? (
+        <StoreFooterInfo info={model.footerInfo} />
+      ) : (
+        <span>&copy; {model.storeName}</span>
+      )
+    }
     {
       model.footerLinks.length > 0 && (
         <nav aria-label="Footer" class="flex flex-wrap items-center gap-x-6 gap-y-3">

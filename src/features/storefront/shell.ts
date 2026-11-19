@@ -1,6 +1,6 @@
 import type { MenuItem } from '../navigation/db';
 import { mediaUrl } from '../media/url';
-import type { StorefrontAnnouncement, StorefrontLink, StorefrontShellModel } from './models';
+import type { StorefrontAnnouncement, StorefrontFooterInfo, StorefrontLink, StorefrontShellModel } from './models';
 
 /**
  * Builds the header/footer model.
@@ -19,6 +19,8 @@ export interface ShellInput {
   imageBaseUrl: string;
   /** Already decided upstream (buildAnnouncementView): off, empty and out-of-schedule bars arrive as null. */
   announcement: StorefrontAnnouncement | null;
+  /** Already decided upstream (buildFooterInfo). Optional: absent = null, and the theme shows its plain copyright line. */
+  footerInfo?: StorefrontFooterInfo | null;
   /** Menu items, already filtered to the publishable ones. */
   headerItems: MenuItem[];
   footerItems: MenuItem[];
@@ -46,6 +48,7 @@ export function buildShellModel(input: ShellInput): StorefrontShellModel {
     announcement: input.announcement,
     headerLinks: input.headerItems.map(toLink),
     footerLinks: input.footerItems.map(toLink),
+    footerInfo: input.footerInfo ?? null,
     search: { action: '/search', query: input.searchQuery },
     cart: { enabled: input.cartEnabled, href: '/cart' },
     account: { enabled: input.accountsEnabled, href: '/account' },

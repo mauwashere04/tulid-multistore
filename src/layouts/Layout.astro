@@ -16,6 +16,7 @@ import { listEnabledPopups } from '../features/popups/db';
 import { isExcludedPath } from '../features/popups/paths';
 import { buildStorefrontPopups } from '../features/popups/view';
 import { mediaUrl } from '../features/media/url';
+import { buildFooterInfo, currentYear, DEFAULT_FOOTER } from '../features/footer/footer';
 import { buildHead } from '../features/seo/head';
 import { DEFAULT_SEO, type ItemSeo } from '../features/seo/seo';
 import SeoHead from '../features/seo/SeoHead.astro';
@@ -138,11 +139,18 @@ const storeBase = storeBasePath(tenant);
 // The header and footer are store-owned, so they receive a model rather than
 // request context. Built from values middleware already loaded — no extra D1
 // read, on routes (checkout, pay) least able to afford one.
+// The footer's owner-set content (Admin → Footer), decided here from settings the middleware already loaded: links
+// validated at save time, the copyright template rendered with the year (in the store's time zone) and the store name.
+const footerInfo = buildFooterInfo(Astro.locals.settings?.footer ?? DEFAULT_FOOTER, {
+  storeName,
+  year: currentYear(new Date(), Astro.locals.settings?.timeZone ?? config.timeZone),
+});
 const shell = buildShellModel({
   storeName,
   logoImageKey,
   imageBaseUrl: config.images.baseUrl,
   announcement,
+  footerInfo,
   headerItems,
   footerItems,
   searchQuery: query,

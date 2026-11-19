@@ -1,9 +1,14 @@
 ---
 import type { StorefrontShellModel } from '../../features/storefront/models';
+import StoreFooterInfo from '../../features/storefront/controls/StoreFooterInfo.astro';
 
 /**
  * Studio — the colophon. Set small and quiet at the foot of the page, the way a
  * catalogue credits itself.
+ *
+ * The owner's footer text, contact line, social links and copyright (Admin →
+ * Footer) are drawn by <StoreFooterInfo>; keep it, or those settings stop
+ * showing. The store name in serif is only the fallback for a bare shell.
  */
 interface Props {
   model: StorefrontShellModel;
@@ -16,9 +21,15 @@ const { model } = Astro.props;
   <div
     class="mx-auto flex max-w-[96rem] flex-wrap items-baseline gap-x-8 gap-y-3 px-12 py-14 text-[10px] font-medium uppercase tracking-[0.24em] text-[color:var(--studio-muted)]"
   >
-    <span class="font-serif text-base normal-case tracking-normal text-[color:var(--studio-bone)]">
-      {model.storeName}
-    </span>
+    {
+      model.footerInfo ? (
+        <StoreFooterInfo info={model.footerInfo} linkClass="hover:text-[color:var(--studio-bone)]" />
+      ) : (
+        <span class="font-serif text-base normal-case tracking-normal text-[color:var(--studio-bone)]">
+          {model.storeName}
+        </span>
+      )
+    }
     {
       model.footerLinks.length > 0 && (
         <nav aria-label="Footer" class="flex flex-wrap items-center gap-x-8 gap-y-3">

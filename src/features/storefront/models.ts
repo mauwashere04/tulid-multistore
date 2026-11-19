@@ -114,6 +114,23 @@ export interface StorefrontPopup {
 }
 
 /**
+ * What the owner put in the footer (Admin → Footer), already decided: links validated, the copyright line rendered with
+ * the year and store name, empty fields absent. Inert like the rest of the shell: links and text only.
+ * A theme renders it with <StoreFooterInfo info={model.footerInfo} />, which owns the markup (icons, 44px tap targets,
+ * rel and target), so every theme shows it the same way.
+ */
+export interface StorefrontFooterInfo {
+  /** Short "about" text, plain, with line breaks. '' = none. */
+  about: string;
+  /** Email, phone and address, in that order, only those the owner filled in. `href` is null for the address. */
+  contact: Array<{ kind: 'email' | 'phone' | 'address'; text: string; href: string | null }>;
+  /** In the owner's order. `network` picks the icon; `ariaLabel` is "<Store> on <Network>". */
+  socials: Array<{ network: string; label: string; href: string; ariaLabel: string }>;
+  /** The copyright line with {year} and {store} replaced. Never empty. */
+  copyright: string;
+}
+
+/**
  * Everything the header and footer need, for every route that renders them.
  *
  * The shell is not browse-only: it wraps cart, checkout, payment, account, and
@@ -128,6 +145,8 @@ export interface StorefrontShellModel {
   announcement: StorefrontAnnouncement | null;
   headerLinks: StorefrontLink[];
   footerLinks: StorefrontLink[];
+  /** The owner's footer text, contact line, social links and copyright, or null (a bare shell, e.g. in tests). */
+  footerInfo: StorefrontFooterInfo | null;
   /** Form action plus the current query, so the field repopulates on /search. */
   search: { action: string; query: string };
   cart: { enabled: boolean; href: string };

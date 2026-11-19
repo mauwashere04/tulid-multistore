@@ -24,6 +24,7 @@ type Section =
   | 'announcement'
   | 'popups'
   | 'seo'
+  | 'footer'
   | 'stock'
   | 'users'
   | 'theme'
@@ -66,6 +67,7 @@ const allNav: { key: Section; label: string; href: string }[] = [
   { key: 'announcement', label: 'Announcement bar', href: adminPath('/announcement') },
   { key: 'popups', label: 'Popups', href: adminPath('/popups') },
   { key: 'seo', label: 'SEO', href: adminPath('/seo') },
+  { key: 'footer', label: 'Footer', href: adminPath('/footer') },
   { key: 'media', label: 'Media', href: adminPath('/media') },
   { key: 'users', label: 'Users', href: adminPath('/users') },
   { key: 'settings', label: 'Settings', href: adminPath('/settings') },

@@ -2,6 +2,7 @@ import type { TenantDb } from '../tenant/tenantDb';
 import { normalizeTimeZone } from './timeZone';
 import { parseAnnouncementSettings, type AnnouncementConfig } from '../announcement/announcement';
 import { parseSeoSettings, type SeoSettings } from '../seo/seo';
+import { parseFooterSettings, type FooterSettings } from '../footer/footer';
 import {
   parseRuntimeShippingConfig,
   type ParsedRuntimeShippingConfig,
@@ -43,6 +44,13 @@ export type SettingKey =
   | 'logo_image_key' // media image_key shown instead of the text store name; absent = text
   | 'home_page' // what / renders: 'page:<id>' | 'product:<id>'; absent = the catalog list
   // Announcement bar (see features/announcement). Only 'announcement' and 'announcement_href' predate it.
+  // Footer content (see features/footer). Absent = not shown (copyright: the default line); a cleared field deletes its row.
+  | 'footer_socials' // JSON [{network,url}] of the links that are set, in the owner's order
+  | 'footer_about' // short blurb, plain text with line breaks
+  | 'footer_email' // contact email (rendered as mailto:)
+  | 'footer_phone' // contact phone (rendered as tel:)
+  | 'footer_address' // contact address, plain text
+  | 'footer_copyright' // template with {year} and {store}; absent = "© {year} {store}"
   // Search and sharing (see features/seo). Absent = the default; a cleared field deletes its row.
   | 'seo_home_title' // home page <title>, used as typed; absent = the store name
   | 'seo_home_description' // home page meta description; absent = "Shop <store>."
@@ -113,6 +121,8 @@ export interface StoreSettings {
   announcementBar: AnnouncementConfig;
   /** Search and sharing: home title and description, title format, default share image, favicon, indexing on/off. */
   seo: SeoSettings;
+  /** The footer content: social links, about text, contact line, copyright. Rendered by every theme's footer. */
+  footer: FooterSettings;
   emailFrom: string | null;
   emailFromName: string | null;
   emailNotifyTo: string | null;
@@ -216,6 +226,7 @@ export function parseStoreSettings(
     homePage: map.get('home_page') ?? null,
     announcementBar: parseAnnouncementSettings(map),
     seo: parseSeoSettings(map),
+    footer: parseFooterSettings(map),
     emailFrom: map.get('email_from') ?? null,
     emailFromName: map.get('email_from_name') ?? null,
     emailNotifyTo: map.get('email_notify_to') ?? null,
