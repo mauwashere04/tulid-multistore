@@ -1,0 +1,71 @@
+---
+import { mediaUrl } from '../media/url';
+import { formatPostDate, isoDate, postExcerpt } from './view';
+import type { PostSummary } from './db';
+
+/**
+ * The list on /blog: one card per public post (cover, title, date, excerpt), the pager, and a friendly empty state when
+ * the store has no post yet. Pure presentation of data the route already loaded and the store already made public.
+ * Colours and type come from the theme's tokens (text-muted, border-line, hover:text-brand), so every theme styles it.
+ */
+interface Props {
+  posts: PostSummary[];
+  page: number;
+  totalPages: number;
+  imageBaseUrl: string;
+}
+
+const { posts, page, totalPages, imageBaseUrl } = Astro.props;
+const pageHref = (n: number) => (n <= 1 ? '/blog' : `/blog?page=${n}`);
+---
+
+{
+  posts.length === 0 ? (
+    <div class="py-10 text-center" data-blog-empty>
+      <p class="font-serif text-xl">No posts yet</p>
+      <p class="mt-2 text-sm text-muted">We have not published anything here yet. Please check back soon.</p>
+      <p class="mt-6"><a href="/" class="text-xs uppercase tracking-widest hover:text-brand">Back to the shop</a></p>
+    </div>
+  ) : (
+    <ul class="grid gap-10 sm:grid-cols-2" data-blog-list>
+      {posts.map((post) => {
+        const excerpt = postExcerpt(post);
+        return (
+          <li class="flex flex-col" data-blog-post>
+            {post.cover_image_key && (
+              <a href={`/blog/${post.slug}`} class="block overflow-hidden border border-line" tabindex="-1" aria-hidden="true">
+                <img
+                  src={mediaUrl(post.cover_image_key, imageBaseUrl)}
+                  alt=""
+                  class="aspect-[3/2] w-full object-cover"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </a>
+            )}
+            <h2 class="mt-4 font-serif text-2xl leading-snug">
+              <a href={`/blog/${post.slug}`} class="hover:text-brand">{post.title}</a>
+            </h2>
+            <p class="mt-1 text-xs uppercase tracking-widest text-muted">
+              <time datetime={isoDate(post.published_at)}>{formatPostDate(post.published_at)}</time>
+            </p>
+            {excerpt && <p class="mt-3 text-sm leading-relaxed text-muted">{excerpt}</p>}
+            <p class="mt-3">
+              <a href={`/blog/${post.slug}`} class="text-xs uppercase tracking-widest hover:text-brand">Read more</a>
+            </p>
+          </li>
+        );
+      })}
+    </ul>
+  )
+}
+
+{
+  totalPages > 1 && (
+    <nav class="mt-12 flex items-center justify-between text-xs uppercase tracking-widest" aria-label="Blog pages" data-blog-pager>
+      {page > 1 ? <a href={pageHref(page - 1)} rel="prev" class="hover:text-brand">&larr; Newer</a> : <span />}
+      <span class="text-muted">Page {page} of {totalPages}</span>
+      {totalPages >= page + 1 ? <a href={pageHref(page + 1)} rel="next" class="hover:text-brand">Older &rarr;</a> : <span />}
+    </nav>
+  )
+}

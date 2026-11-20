@@ -38,6 +38,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   'cdn-cgi',
   // Top-level storefront pages and endpoints (src/pages)
   'account',
+  'blog',
   'cart',
   'categories',
   'category',

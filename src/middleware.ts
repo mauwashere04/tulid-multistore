@@ -4,6 +4,7 @@ import { env } from 'cloudflare:workers';
 import { resolveAdmin, SESSION_COOKIE } from './features/auth/adminSession';
 import { can, capabilityFor, isPublicAdminPath } from './features/auth/roles';
 import { parsePublicId } from './features/ids/publicId';
+import { postPreviewId } from './features/blog/preview';
 import {
   getStoreSettings,
   parseStoreSettings,
@@ -151,6 +152,19 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
       const previewer = await resolveAdmin(context.cookies.get(SESSION_COOKIE)?.value);
       if (previewer && can(previewer.role, 'catalog')) {
         context.locals.pagePreview = previewPage;
+        context.locals.themePreview = true;
+      }
+    }
+
+    // Customization 8: ?preview_post=<post public id>, the same rules for one blog post (draft or scheduled). The rule
+    // itself (a signed-in admin of this store who may edit the catalog) is postPreviewId; the post route checks the id
+    // against the post it is rendering.
+    const previewPostParam = context.url.searchParams.get('preview_post');
+    if (previewPostParam && !context.locals.themePreview) {
+      const previewer = await resolveAdmin(context.cookies.get(SESSION_COOKIE)?.value);
+      const previewPost = postPreviewId(previewPostParam, previewer);
+      if (previewPost) {
+        context.locals.postPreview = previewPost;
         context.locals.themePreview = true;
       }
     }

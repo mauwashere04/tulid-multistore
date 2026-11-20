@@ -1,0 +1,134 @@
+---
+import { tenantDb } from '../../../features/tenant/context';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { isLive, listPosts } from '../../../features/blog/db';
+import { formatPostDate } from '../../../features/blog/view';
+import { adminApiPath, adminPath } from '../../../config/addressing';
+
+const search = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 100);
+const posts = await listPosts(tenantDb(), { search });
+const now = new Date();
+const formatDate = (stored: string) => formatPostDate(stored) || '—';
+// What the author should read, not the raw column: a published post with a future date is "Scheduled".
+const statusOf = (post: (typeof posts)[number]) =>
+  post.status === 'draft' ? 'Draft' : isLive(post, now) ? 'Published' : 'Scheduled';
+---
+
+<AdminLayout title="Blog posts" active="blog">
+  <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
+    <h1 class="font-serif text-3xl tracking-tight">Blog posts</h1>
+    <a
+      href={adminPath('/blog/new')}
+      class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover"
+    >
+      New post
+    </a>
+  </div>
+
+  <form method="GET" action={adminPath('/blog')} class="mb-6 flex max-w-md gap-2" role="search">
+    <input
+      type="search"
+      name="q"
+      value={search}
+      maxlength="100"
+      placeholder="Search by title or address"
+      aria-label="Search posts"
+      class="block w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand focus:outline-none"
+    />
+    <button type="submit" class="rounded-md border border-gray-300 px-4 py-2 text-xs font-medium uppercase tracking-wider hover:border-brand">
+      Search
+    </button>
+    {search && <a href={adminPath('/blog')} class="self-center text-xs uppercase tracking-widest text-gray-500 hover:text-brand">Clear</a>}
+  </form>
+
+  {
+    posts.length === 0 ? (
+      <p class="py-12 text-center text-sm text-gray-500">
+        {search
+          ? `No posts match “${search}”.`
+          : 'No posts yet. Write your first one; it appears at /blog on your store once you publish it.'}
+      </p>
+    ) : (
+      <div class="sm:overflow-x-auto">
+        <table class="admin-table w-full text-left text-sm sm:min-w-[40rem]">
+          <thead>
+            <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
+              <th class="py-3 pr-4 font-normal">Title</th>
+              <th class="py-3 pr-4 font-normal">Status</th>
+              <th class="py-3 pr-4 font-normal">Date</th>
+              <th class="py-3 text-right font-normal">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {posts.map((post) => (
+              <tr class="border-b border-line">
+                <td class="py-3 pr-4">
+                  <a href={adminPath(`/blog/${post.public_id}/edit`)} class="font-medium hover:text-brand">
+                    {post.title}
+                  </a>
+                  <span class="block text-xs text-gray-400">/blog/{post.slug}</span>
+                </td>
+                <td data-label="Status" class="py-3 pr-4">
+                  {statusOf(post) === 'Published' ? (
+                    <span class="text-gray-600">Published</span>
+                  ) : statusOf(post) === 'Scheduled' ? (
+                    <span class="text-amber-700">Scheduled</span>
+                  ) : (
+                    <span class="text-gray-400">Draft</span>
+                  )}
+                </td>
+                <td data-label="Date" class="py-3 pr-4 text-gray-500">
+                  {post.published_at ? formatDate(post.published_at) : 'Not dated'}
+                </td>
+                <td class="py-3 text-right">
+                  <span class="inline-flex items-center gap-3">
+                    {isLive(post, now) && (
+                      <a
+                        href={`/blog/${post.slug}`}
+                        target="_blank"
+                        rel="noopener"
+                        class="text-xs uppercase tracking-widest text-gray-500 hover:text-brand"
+                      >
+                        View
+                      </a>
+                    )}
+                    <a
+                      href={adminPath(`/blog/${post.public_id}/edit`)}
+                      class="text-xs uppercase tracking-widest text-gray-500 hover:text-brand"
+                    >
+                      Edit
+                    </a>
+                    <form
+                      method="POST"
+                      action={adminApiPath(`/blog/${post.public_id}`)}
+                      data-confirm-delete
+                      data-title={post.title}
+                    >
+                      <input type="hidden" name="_action" value="delete" />
+                      <button
+                        type="submit"
+                        class="text-xs uppercase tracking-widest text-red-600 hover:text-red-700"
+                      >
+                        Delete
+                      </button>
+                    </form>
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )
+  }
+</AdminLayout>
+
+<script>
+  // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
+  // Deleting a post cannot be undone, so ask first and name the post.
+  for (const form of document.querySelectorAll('form[data-confirm-delete]')) {
+    form.addEventListener('submit', (event) => {
+      if (!confirm(`Delete “${form.dataset.title}”? This cannot be undone.`)) event.preventDefault();
+    });
+  }
+</script>

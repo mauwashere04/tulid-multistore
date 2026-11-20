@@ -32,6 +32,14 @@ export interface ShellInput {
 
 const toLink = (item: MenuItem): StorefrontLink => ({ text: item.text, href: item.href });
 
+/**
+ * The built-in Blog link (Customization 8). Every store has a blog at /blog (an empty one says so, it is never a 404), so
+ * the link is part of the shell rather than a menu item a merchant must add: it exists for every store the day this ships,
+ * including ones whose navigation was set up before the blog did, and for stores created later. It is added to the header
+ * after the merchant's own links; the footer is untouched.
+ */
+export const BLOG_LINK: StorefrontLink = { text: 'Blog', href: '/blog' };
+
 export function buildShellModel(input: ShellInput): StorefrontShellModel {
   return {
     storeName: input.storeName,
@@ -46,7 +54,7 @@ export function buildShellModel(input: ShellInput): StorefrontShellModel {
         }
       : null,
     announcement: input.announcement,
-    headerLinks: input.headerItems.map(toLink),
+    headerLinks: [...input.headerItems.map(toLink), BLOG_LINK],
     footerLinks: input.footerItems.map(toLink),
     footerInfo: input.footerInfo ?? null,
     search: { action: '/search', query: input.searchQuery },

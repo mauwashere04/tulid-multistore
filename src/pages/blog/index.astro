@@ -1,0 +1,36 @@
+---
+import { tenantDb } from '../../features/tenant/context';
+import Layout from '../../layouts/Layout.astro';
+import { themeFor } from '../../themes/resolve';
+import { getConfig } from '../../config';
+import BlogList from '../../features/blog/BlogList.astro';
+import { POSTS_PER_PAGE, countPublishedPosts, listPublishedPosts } from '../../features/blog/db';
+import { paginate } from '../../features/blog/view';
+import { normalizePageLayout, pageLayoutStyle } from '../../features/pages/layouts';
+
+// The store's blog index: its public posts, newest first, POSTS_PER_PAGE to a page. A store with no posts gets an
+// empty-state page (200), never a 404, so the Blog link in the header is always safe to follow.
+const theme = themeFor(Astro.locals);
+const ContentPage = theme.components.ContentPage;
+
+const total = await countPublishedPosts(tenantDb());
+const { page, totalPages, outOfRange } = paginate(total, Astro.url.searchParams.get('page'), POSTS_PER_PAGE);
+if (outOfRange) {
+  return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
+}
+
+const posts = await listPublishedPosts(tenantDb(), page);
+const storeName = Astro.locals.settings?.storeName ?? getConfig().storeName;
+const layout = normalizePageLayout('wide');
+const layoutStyle = pageLayoutStyle(layout);
+---
+
+<Layout
+  title={page > 1 ? `Blog, page ${page}` : 'Blog'}
+  description={`News and stories from ${storeName}.`}
+>
+  <ContentPage model={{ title: 'Blog', html: '', layout, layoutStyle }} />
+  <div data-blog data-page-layout={layout} style={layoutStyle}>
+    <BlogList posts={posts} page={page} totalPages={totalPages} imageBaseUrl={getConfig().images.baseUrl} />
+  </div>
+</Layout>

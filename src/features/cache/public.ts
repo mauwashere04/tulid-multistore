@@ -16,6 +16,8 @@ export function isPublicStorefrontPath(pathname: string): boolean {
     pathname.startsWith('/category/') ||
     pathname.startsWith('/categories/') ||
     pathname.startsWith('/pages/') ||
+    pathname === '/blog' ||
+    pathname.startsWith('/blog/') ||
     pathname === '/robots.txt' ||
     pathname === '/sitemap.xml' ||
     pathname === '/llms.txt'

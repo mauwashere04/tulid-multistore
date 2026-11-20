@@ -206,6 +206,8 @@ describe('toPublicPath', () => {
   it('keeps a draft preview inside the admin, where the session cookie is sent', () => {
     expect(toPublicPath('/?preview_install=abc', hostMode)).toBe('/app/preview/?preview_install=abc');
     expect(toPublicPath('/pages/faq?preview_page=page_abc', hostMode)).toBe('/app/preview/pages/faq?preview_page=page_abc');
+    expect(toPublicPath('/blog/hello?preview_post=post_abc&t=1', hostMode)).toBe('/app/preview/blog/hello?preview_post=post_abc&t=1');
+    expect(toPublicPath('/blog/hello?preview_post=post_abc', pathMode)).toBe('/app/preview/blog/hello?preview_post=post_abc');
     expect(toPublicPath('/products/mug', { storeBase: '', preview: true })).toBe('/app/preview/products/mug');
     expect(toPublicPath('/app/theme', { storeBase: '', preview: true })).toBe('/app/theme');
   });

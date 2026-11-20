@@ -42,6 +42,9 @@ export const TENANT_TABLES: ReadonlySet<string> = new Set([
   'popup_signup_limits',
   // Editable customer-email wording (migration 0008).
   'email_wording',
+  // Per-store blog (migration 0010). posts before post_media: reset.sh deletes in reverse creation order.
+  'posts',
+  'post_media',
 ]);
 
 /**

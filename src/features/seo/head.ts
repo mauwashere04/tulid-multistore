@@ -30,8 +30,8 @@ export interface PageSeoInput {
   image?: string;
   /** The owner's per-item overrides, when the page is an item. */
   item?: ItemSeo | null;
-  /** 'product' on product pages, 'website' elsewhere. */
-  ogType?: 'website' | 'product';
+  /** 'product' on product pages, 'article' on blog posts, 'website' elsewhere. */
+  ogType?: 'website' | 'product' | 'article';
   /** Override the canonical URL (the catalog lives at two addresses and only one is indexable). */
   canonical?: string;
 }
@@ -62,7 +62,7 @@ export interface HeadModel {
   canonical: string;
   /** `noindex, nofollow` when the store has switched indexing off; null otherwise (no tag). */
   robots: string | null;
-  ogType: 'website' | 'product';
+  ogType: 'website' | 'product' | 'article';
   siteName: string;
   /** Absolute URL, or null (no image tags). */
   image: string | null;

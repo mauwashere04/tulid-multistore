@@ -35,8 +35,8 @@ interface Props {
   canonical?: string;
   /** The owner's per-item SEO overrides (meta title, meta description, share image key). */
   seo?: ItemSeo | null;
-  /** 'product' on product pages. */
-  ogType?: 'website' | 'product';
+  /** 'product' on product pages, 'article' on blog posts. */
+  ogType?: 'website' | 'product' | 'article';
 }
 
 const { title, description, image, canonical: canonicalOverride, seo: itemSeo = null, ogType = 'website' } = Astro.props;
@@ -189,7 +189,12 @@ const shell = buildShellModel({
     {
       Astro.locals.themePreview && (
         <div class="bg-amber-100 px-4 py-2 text-center text-xs text-amber-900" data-theme-preview>
-          {Astro.locals.pagePreview ? (
+          {Astro.locals.postPreview ? (
+            <>
+              Post preview: the last saved version, even if it is a draft or scheduled. Only you can see this.{' '}
+              <a href={adminPath('/blog')} class="underline">Back to blog posts</a>
+            </>
+          ) : Astro.locals.pagePreview ? (
             <>
               Page preview: the last saved version, even if it is not published. Only you can see this.{' '}
               <a href={adminPath('/pages')} class="underline">Back to pages</a>

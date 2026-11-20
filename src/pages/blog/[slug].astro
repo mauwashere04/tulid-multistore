@@ -1,0 +1,93 @@
+---
+import { currentTenant, tenantDb } from '../../features/tenant/context';
+import Layout from '../../layouts/Layout.astro';
+import { themeFor } from '../../themes/resolve';
+import { getConfig } from '../../config';
+import { storeUrl } from '../../features/tenant/storeUrl';
+import { findPostForRequest } from '../../features/blog/db';
+import { postSections, sectionsMarkdown } from '../../features/blog/sections';
+import { blogPostingJsonLd, postHeaderHtml } from '../../features/blog/view';
+import { postImageDimensions } from '../../features/media/db';
+import { markdownExcerpt, extractMediaKeys } from '../../features/pages/markdown';
+import { loadSections } from '../../features/theme/sections';
+import { mediaUrl } from '../../features/media/url';
+import { normalizePageLayout, pageLayoutStyle } from '../../features/pages/layouts';
+
+const theme = themeFor(Astro.locals);
+const ContentPage = theme.components.ContentPage;
+const { slug } = Astro.params;
+
+// The public post (published and already dated), or — for a signed-in admin previewing it (?preview_post=<public id>,
+// checked in the middleware) — that one post even while it is a draft or scheduled. A preview id for a DIFFERENT post, and
+// everyone else, get the public post or a 404.
+const post = slug
+  ? await findPostForRequest(tenantDb(), slug, { previewId: Astro.locals.postPreview })
+  : null;
+
+// Drafts and future-dated posts are indistinguishable from missing ones. Middleware only stores 200s in the shared cache,
+// so no-store keeps a browser or proxy from holding the 404 after the post goes live.
+if (!post) {
+  return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
+}
+
+const config = getConfig();
+const dimensions = await postImageDimensions(tenantDb(), post.id);
+// The body is rendered by the theme's own section components exactly as on the home page and on content pages (a text
+// block's Markdown goes through the same sanitizing renderer: raw HTML is escaped, never parsed).
+const sections = postSections(post);
+const rendered = await loadSections(theme, sections, {
+  db: tenantDb(),
+  imageBaseUrl: config.images.baseUrl,
+  currency: config.currency,
+  responseHeaders: Astro.response.headers,
+  delivery: Astro.locals.settings?.imageDelivery,
+  imageDimensions: dimensions,
+});
+
+const text = sectionsMarkdown(sections);
+const description = post.excerpt.trim() || markdownExcerpt(text);
+const layout = normalizePageLayout('standard');
+const layoutStyle = pageLayoutStyle(layout);
+const coverSrc = post.cover_image_key ? mediaUrl(post.cover_image_key, config.images.baseUrl) : null;
+// The share image falls back to the cover, then to the first picture in the text (Layout adds the store default after).
+const firstImageKey = extractMediaKeys(text, { baseUrl: config.images.baseUrl })[0];
+const mainImage = coverSrc ?? (firstImageKey ? mediaUrl(firstImageKey, config.images.baseUrl) : undefined);
+const storeName = Astro.locals.settings?.storeName ?? config.storeName;
+
+const absolute = (path: string) => storeUrl(currentTenant(), path, { absolute: true });
+const shareKey = post.share_image_key ?? '';
+const shareOrMain = shareKey ? mediaUrl(shareKey, config.images.baseUrl) : mainImage;
+const jsonLd = blogPostingJsonLd({
+  headline: post.meta_title || post.title,
+  description: post.meta_description || description,
+  url: absolute(`/blog/${post.slug}`),
+  image: shareOrMain ? (/^https?:\/\//i.test(shareOrMain) ? shareOrMain : absolute(shareOrMain)) : null,
+  datePublished: post.published_at,
+  dateModified: post.updated_at,
+  storeName,
+});
+const headerHtml = postHeaderHtml({ date: post.published_at, coverSrc, coverAlt: '' });
+---
+
+<Layout
+  title={post.title}
+  description={description}
+  image={mainImage}
+  seo={{
+    metaTitle: post.meta_title ?? '',
+    metaDescription: post.meta_description ?? '',
+    shareImageKey: post.share_image_key ?? '',
+  }}
+  ogType="article"
+>
+  {/* The theme's frame supplies the title; the date and cover follow it, then the sections under the same layout. */}
+  <ContentPage model={{ title: post.title, html: headerHtml, layout, layoutStyle }} />
+  <div data-page-sections data-post-sections data-page-layout={layout} style={layoutStyle}>
+    {rendered.map(({ Component, model }) => <Component model={model} />)}
+  </div>
+  <p class="mt-10 text-xs uppercase tracking-widest" style={layoutStyle}>
+    <a href="/blog" class="hover:text-brand">&larr; All posts</a>
+  </p>
+
+  <script is:inline type="application/ld+json" set:html={jsonLd} />
+</Layout>

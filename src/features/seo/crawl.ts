@@ -2,6 +2,7 @@ import type { TenantDb } from '../tenant/tenantDb';
 import { listProducts, countProducts } from '../products/db';
 import { listCategories } from '../categories/db';
 import { listPublishedPages } from '../pages/db';
+import { listPublishedPostLinks } from '../blog/db';
 import { catalogPath } from '../settings/home';
 
 /**
@@ -41,6 +42,8 @@ export function sitemapLocs(
     categories: { slug: string }[];
     products: { slug: string }[];
     pages: { slug: string }[];
+    /** Public blog posts (published and already dated). When there is at least one, /blog is listed too. */
+    posts?: { slug: string }[];
   },
 ): string[] {
   return [
@@ -49,6 +52,11 @@ export function sitemapLocs(
     ...data.products.map((p) => `${origin}/products/${p.slug}`),
     // Published pages only: drafts must not be discoverable.
     ...data.pages.map((p) => `${origin}/pages/${p.slug}`),
+    // The blog index, then each public post. Drafts and scheduled posts are never in `posts`. A store with no public
+    // post lists neither: its /blog is an empty-state page, which is not worth a crawler's visit.
+    ...(data.posts && data.posts.length > 0
+      ? [`${origin}/blog`, ...data.posts.map((p) => `${origin}/blog/${p.slug}`)]
+      : []),
   ];
 }
 
@@ -68,7 +76,8 @@ export async function loadSitemapLocs(
   const products = total > 0 ? await listProducts(db, total, 0) : [];
   const categories = await listCategories(db);
   const pages = await listPublishedPages(db);
-  return sitemapLocs(origin, homePage, { categories, products, pages });
+  const posts = await listPublishedPostLinks(db);
+  return sitemapLocs(origin, homePage, { categories, products, pages, posts });
 }
 
 const xml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

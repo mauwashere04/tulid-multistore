@@ -127,7 +127,9 @@ describe('the store-owned header', () => {
   });
 
   it('shows the mobile disclosure only when there is navigation to disclose', async () => {
-    const without = await render(Header, buildShellModel(input()));
+    // Every shell now carries the built-in Blog link (Customization 8), so "no navigation" is built by hand: the header
+    // itself must still draw no disclosure when it is given no links.
+    const without = await render(Header, { ...buildShellModel(input()), headerLinks: [] });
     const withLinks = await render(
       Header,
       buildShellModel(input({ headerItems: [menuItem('About', '/pages/about')] })),

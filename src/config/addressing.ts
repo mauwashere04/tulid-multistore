@@ -262,7 +262,7 @@ export function toPublicPath(link: string, ctx: LinkContext): string {
   if (ctx.storeBase === null) return link;
   // A draft-preview link, or any storefront link inside a preview, goes through the admin so the session cookie
   // (scoped to /app) is sent with it.
-  if (ctx.preview || /[?&]preview_(install|page)=/.test(tail)) return withQuery(`${A.adminPrefix}/preview${path}${tail}`, ctx.adminQuery);
+  if (ctx.preview || /[?&]preview_(install|page|post)=/.test(tail)) return withQuery(`${A.adminPrefix}/preview${path}${tail}`, ctx.adminQuery);
   return ctx.storeBase + link;
 }
 

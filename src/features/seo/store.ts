@@ -89,7 +89,7 @@ export async function saveSeoSettings(db: TenantDb, seo: SeoSettings): Promise<A
 
 // ── per-item fields ────────────────────────────────────────────────────────────────────────────────────────────
 
-export type SeoItemKind = 'product' | 'category' | 'page';
+export type SeoItemKind = 'product' | 'category' | 'page' | 'post';
 
 /** The three tables are written out, never interpolated from input: tenantDb checks each statement's tables by name. */
 const UPDATE_SQL: Record<SeoItemKind, string> = {
@@ -102,18 +102,23 @@ const UPDATE_SQL: Record<SeoItemKind, string> = {
   page: `UPDATE pages SET meta_title = ?2, meta_description = ?3, share_image_key = ?4
      WHERE tenant_id = :tenant AND id = ?1
        AND (?4 IS NULL OR EXISTS (SELECT 1 FROM media WHERE tenant_id = :tenant AND image_key = ?4))`,
+  post: `UPDATE posts SET meta_title = ?2, meta_description = ?3, share_image_key = ?4
+     WHERE tenant_id = :tenant AND id = ?1
+       AND (?4 IS NULL OR EXISTS (SELECT 1 FROM media WHERE tenant_id = :tenant AND image_key = ?4))`,
 };
 
 const EXISTS_SQL: Record<SeoItemKind, string> = {
   product: 'SELECT 1 AS ok FROM products WHERE tenant_id = :tenant AND id = ?1',
   category: 'SELECT 1 AS ok FROM categories WHERE tenant_id = :tenant AND id = ?1',
   page: 'SELECT 1 AS ok FROM pages WHERE tenant_id = :tenant AND id = ?1',
+  post: 'SELECT 1 AS ok FROM posts WHERE tenant_id = :tenant AND id = ?1',
 };
 
 const READ_SQL: Record<SeoItemKind, string> = {
   product: 'SELECT meta_title, meta_description, share_image_key FROM products WHERE tenant_id = :tenant AND id = ?1',
   category: 'SELECT meta_title, meta_description, share_image_key FROM categories WHERE tenant_id = :tenant AND id = ?1',
   page: 'SELECT meta_title, meta_description, share_image_key FROM pages WHERE tenant_id = :tenant AND id = ?1',
+  post: 'SELECT meta_title, meta_description, share_image_key FROM posts WHERE tenant_id = :tenant AND id = ?1',
 };
 
 export type SaveItemResult = 'ok' | 'missing' | 'image';

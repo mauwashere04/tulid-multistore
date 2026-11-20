@@ -177,6 +177,15 @@ export async function deleteMediaRecord(
             SELECT 1 FROM pages
              WHERE pages.tenant_id = :tenant AND pages.share_image_key = media.image_key
           )
+          AND NOT EXISTS (
+            SELECT 1 FROM post_media
+             WHERE post_media.tenant_id = :tenant AND post_media.media_id = media.id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM posts
+             WHERE posts.tenant_id = :tenant
+               AND (posts.cover_image_key = media.image_key OR posts.share_image_key = media.image_key)
+          )
         RETURNING image_key`,
     )
     .bind(id)
@@ -292,6 +301,45 @@ export function pageMediaClaimStatements(
     );
   }
 
+  return statements;
+}
+
+/** Dimensions for the media a blog post embeds, keyed by image_key (the post twin of pageImageDimensions). */
+export async function postImageDimensions(
+  db: TenantDb,
+  postId: number,
+): Promise<Map<string, { width: number; height: number }>> {
+  const { results } = await db
+    .prepare(
+      `SELECT m.image_key, m.width, m.height
+         FROM post_media pm JOIN media m ON m.id = pm.media_id AND m.tenant_id = :tenant
+        WHERE pm.tenant_id = :tenant AND pm.post_id = ? AND m.width IS NOT NULL AND m.height IS NOT NULL`,
+    )
+    .bind(postId)
+    .all<{ image_key: string; width: number; height: number }>();
+  return new Map((results ?? []).map((r) => [r.image_key, { width: r.width, height: r.height }]));
+}
+
+/** The post twin of pageMediaClaimStatements: replace a post's media associations, to go in the same batch as its update. */
+export function postMediaClaimStatements(
+  db: TenantDb,
+  postId: number,
+  mediaIds: number[],
+): D1PreparedStatement[] {
+  const statements = [db.prepare('DELETE FROM post_media WHERE tenant_id = :tenant AND post_id = ?').bind(postId)];
+  for (let i = 0; i < mediaIds.length; i += MAX_BOUND_PARAMS - 1) {
+    const chunk = mediaIds.slice(i, i + MAX_BOUND_PARAMS - 1); // -1 for postId
+    const placeholders = chunk.map(() => '?').join(', ');
+    statements.push(
+      // INSERT ... SELECT FROM media so a concurrently deleted row is skipped rather than written as a dangling claim.
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO post_media (tenant_id, post_id, media_id)
+           SELECT :tenant, ?1, m.id FROM media m WHERE m.tenant_id = :tenant AND m.id IN (${placeholders})`,
+        )
+        .bind(postId, ...chunk),
+    );
+  }
   return statements;
 }
 
