@@ -54,6 +54,9 @@ declare namespace App {
     /** Resolved header/footer navigation, batched with settings so uncached
      *  routes (/cart, /checkout, /account) pay no extra round trip. */
     menus?: import('./features/navigation/db').Menus;
+    /** True when the store has at least one public blog post (published, date passed): the header shows the Blog link.
+     *  Read in the same batch as settings and menus. Storefront documents only; absent = no link. */
+    hasPublicPosts?: boolean;
     /** The store's live theme install (theme_installs, role 'live'), read in the same batch as settings and menus.
      *  Undefined when the store has no install row or the table is not migrated yet. Storefront documents only. */
     theme?: import('./features/theme/installs').ThemeInstall;

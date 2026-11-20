@@ -34,6 +34,12 @@ export interface PageSeoInput {
   ogType?: 'website' | 'product' | 'article';
   /** Override the canonical URL (the catalog lives at two addresses and only one is indexable). */
   canonical?: string;
+  /**
+   * A paginated list's own page number. 2 or more makes the canonical `<path>?page=N`, so each page of the list is its own
+   * canonical rather than all pointing at page 1. Page 1, a non-integer and anything below 2 add nothing. This is the ONLY
+   * query a canonical can carry: every other query string is still stripped.
+   */
+  canonicalPage?: number;
 }
 
 export interface HeadContext {
@@ -120,7 +126,9 @@ export function buildHead(page: PageSeoInput, ctx: HeadContext): HeadModel {
   return {
     title,
     description,
-    canonical: stripQueryAndHash(page.canonical ?? ctx.absoluteUrl(ctx.pathname)),
+    canonical:
+      stripQueryAndHash(page.canonical ?? ctx.absoluteUrl(ctx.pathname)) +
+      (Number.isInteger(page.canonicalPage) && (page.canonicalPage as number) >= 2 ? `?page=${page.canonicalPage}` : ''),
     robots: seo.indexing ? null : 'noindex, nofollow',
     ogType: page.ogType ?? 'website',
     siteName: storeName,

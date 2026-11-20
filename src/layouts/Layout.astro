@@ -33,13 +33,15 @@ interface Props {
   /** Override the canonical URL. Used where two routes render the same content
    *  — the catalog is at both / and /products — so only one is indexable. */
   canonical?: string;
+  /** A paginated list's own page number (2 or more): the canonical becomes `<path>?page=N`. Only the blog list passes it. */
+  canonicalPage?: number;
   /** The owner's per-item SEO overrides (meta title, meta description, share image key). */
   seo?: ItemSeo | null;
   /** 'product' on product pages, 'article' on blog posts. */
   ogType?: 'website' | 'product' | 'article';
 }
 
-const { title, description, image, canonical: canonicalOverride, seo: itemSeo = null, ogType = 'website' } = Astro.props;
+const { title, description, image, canonical: canonicalOverride, canonicalPage, seo: itemSeo = null, ogType = 'website' } = Astro.props;
 // The store's theme is a compiled package chosen per request (all of them are in this Worker). Its header and footer
 // are store-owned components; its head partial links the theme's static stylesheet.
 const theme = themeFor(Astro.locals);
@@ -123,7 +125,7 @@ const query =
 const tenant = currentTenant();
 const isHttp = (url: string) => /^https?:\/\//i.test(url);
 const head = buildHead(
-  { title, description, image, item: itemSeo, ogType, canonical: canonicalOverride },
+  { title, description, image, item: itemSeo, ogType, canonical: canonicalOverride, canonicalPage },
   {
     storeName,
     seo: Astro.locals.settings?.seo ?? DEFAULT_SEO,
@@ -156,6 +158,7 @@ const shell = buildShellModel({
   searchQuery: query,
   cartEnabled,
   accountsEnabled: accountsOn,
+  hasPublicPosts: Astro.locals.hasPublicPosts ?? false,
 });
 ---
 

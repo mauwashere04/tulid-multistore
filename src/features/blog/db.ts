@@ -50,6 +50,21 @@ export function isLive(post: Pick<Post, 'status' | 'published_at'>, now: Date = 
 
 const LIVE = `status = 'published' AND published_at IS NOT NULL AND published_at <= ?`;
 
+/**
+ * "Does this store have at least one public post?" as one cheap statement (an index probe, no rows read). The middleware
+ * puts it in the same batch as settings, menus and the theme, so the answer costs no extra round trip; bind the current
+ * time (toDbTime) as the only parameter. It decides whether the header shows the built-in Blog link.
+ */
+export const HAS_PUBLIC_POST_SQL = `SELECT EXISTS(
+  SELECT 1 FROM posts WHERE tenant_id = :tenant AND ${LIVE}
+) AS has_posts`;
+
+/** The same question for code that has a TenantDb in hand (tests, and anything outside the middleware batch). */
+export async function hasPublicPosts(db: TenantDb, now: Date = new Date()): Promise<boolean> {
+  const row = await db.prepare(HAS_PUBLIC_POST_SQL).bind(toDbTime(now)).first<{ has_posts: number }>();
+  return row?.has_posts === 1;
+}
+
 export async function getPost(db: TenantDb, id: number): Promise<Post | null> {
   return db.prepare('SELECT * FROM posts WHERE tenant_id = :tenant AND id = ?').bind(id).first<Post>();
 }

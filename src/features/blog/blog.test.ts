@@ -10,8 +10,11 @@ import { deleteMediaRecord } from '../media/db';
 import { loadItemSeo, saveItemSeo } from '../seo/store';
 import { loadSitemapLocs, sitemapLocs } from '../seo/crawl';
 import { capabilityFor, can } from '../auth/roles';
+import { buildShellModel } from '../storefront/shell';
 import {
+  HAS_PUBLIC_POST_SQL,
   POSTS_PER_PAGE,
+  hasPublicPosts,
   countPublishedPosts,
   createDraftPost,
   deletePost,
@@ -392,6 +395,82 @@ describe('/blog listing: newest first, 12 to a page, friendly when empty', () =>
     const eta = new TenantDb(pool.d1, 'eta');
     for (const n of [1, 2, 3]) await addPost(eta, `Same day ${n}`, `same-day-${n}`, { status: 'published', publishedAt: PAST });
     expect((await listPublishedPosts(eta, 1, { now: NOW })).map((p) => p.slug)).toEqual(['same-day-3', 'same-day-2', 'same-day-1']);
+  });
+});
+
+describe('the header Blog link follows the store having a public post', () => {
+  const linkFor = async (db: TenantDb, now: Date = NOW) => {
+    // Exactly the statement the middleware batches, read the way the middleware reads it.
+    const [blog] = await db.batch([db.prepare(HAS_PUBLIC_POST_SQL).bind(toDbTime(now))]);
+    const hasPublicPostsNow = (blog.results?.[0] as { has_posts?: number } | undefined)?.has_posts === 1;
+    return buildShellModel({
+      storeName: 'Shop', logoImageKey: null, imageBaseUrl: '', announcement: null, headerItems: [], footerItems: [],
+      searchQuery: '', cartEnabled: true, accountsEnabled: false, hasPublicPosts: hasPublicPostsNow,
+    }).headerLinks.map((l) => l.href);
+  };
+
+  it('no link for a store with no posts, only drafts, or only future-dated posts', async () => {
+    const none = new TenantDb(pool.d1, 'nav-none');
+    expect(await hasPublicPosts(none, NOW)).toBe(false);
+    expect(await linkFor(none)).toEqual([]);
+
+    const drafts = new TenantDb(pool.d1, 'nav-drafts');
+    await addPost(drafts, 'Draft one', 'draft-one');
+    await addPost(drafts, 'Draft dated', 'draft-dated', { status: 'draft', publishedAt: PAST });
+    expect(await hasPublicPosts(drafts, NOW)).toBe(false);
+    expect(await linkFor(drafts)).toEqual([]);
+
+    const future = new TenantDb(pool.d1, 'nav-future');
+    await addPost(future, 'Later', 'later', { status: 'published', publishedAt: FUTURE });
+    expect(await hasPublicPosts(future, NOW)).toBe(false);
+    expect(await linkFor(future)).toEqual([]);
+  });
+
+  it('appears once a post is published, and catches up when a scheduled post\'s date passes', async () => {
+    const store = new TenantDb(pool.d1, 'nav-live');
+    const post = await addPost(store, 'Soon', 'soon', { status: 'published', publishedAt: FUTURE });
+    expect(await linkFor(store)).toEqual([]);
+    // The same row, read after its publish date: no write needed, the date alone turns the link on.
+    expect(await linkFor(store, new Date('2026-07-01T09:00:00Z'))).toEqual(['/blog']);
+
+    const draft = await addPost(store, 'Now', 'now-post');
+    expect(await linkFor(store)).toEqual([]);
+    await savePost(
+      store,
+      draft,
+      { title: 'Now', slug: 'now-post', excerpt: '', coverImageKey: '', text: '', sections_json: '[]', status: 'published', publishedAt: PAST },
+      { now: NOW },
+    );
+    expect(await linkFor(store)).toEqual(['/blog']);
+
+    // Unpublishing or deleting the last public post takes the link away again.
+    const live = (await getPost(store, draft.id))!;
+    await savePost(
+      store,
+      live,
+      { title: 'Now', slug: 'now-post', excerpt: '', coverImageKey: '', text: '', sections_json: '[]', status: 'draft', publishedAt: PAST },
+      { now: NOW },
+    );
+    expect(await linkFor(store)).toEqual([]);
+    await savePost(
+      store,
+      live,
+      { title: 'Now', slug: 'now-post', excerpt: '', coverImageKey: '', text: '', sections_json: '[]', status: 'published', publishedAt: PAST },
+      { now: NOW },
+    );
+    expect(await linkFor(store)).toEqual(['/blog']);
+    await deletePost(store, draft.id);
+    expect(await linkFor(store)).toEqual([]);
+    expect(post.id).not.toBe(draft.id);
+  });
+
+  it('another store\'s public post never turns the link on for this store', async () => {
+    const withPosts = new TenantDb(pool.d1, 'nav-owner');
+    const without = new TenantDb(pool.d1, 'nav-other');
+    await addPost(withPosts, 'Public', 'public-one', { status: 'published', publishedAt: PAST });
+    expect(await linkFor(withPosts)).toEqual(['/blog']);
+    expect(await linkFor(without)).toEqual([]);
+    expect(await hasPublicPosts(without, NOW)).toBe(false);
   });
 });
 

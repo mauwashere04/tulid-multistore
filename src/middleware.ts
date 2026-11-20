@@ -5,6 +5,8 @@ import { resolveAdmin, SESSION_COOKIE } from './features/auth/adminSession';
 import { can, capabilityFor, isPublicAdminPath } from './features/auth/roles';
 import { parsePublicId } from './features/ids/publicId';
 import { postPreviewId } from './features/blog/preview';
+import { HAS_PUBLIC_POST_SQL } from './features/blog/db';
+import { toDbTime } from './features/blog/validation';
 import {
   getStoreSettings,
   parseStoreSettings,
@@ -89,12 +91,15 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
     };
     try {
       if (wantsMenus) {
-        const [settings, menus, themeLive] = await settingsDb.batch<Record<string, string>>([
+        const [settings, menus, themeLive, blog] = await settingsDb.batch<Record<string, string>>([
           settingsDb.prepare(STORE_SETTINGS_SQL),
           settingsDb.prepare(MENU_ITEMS_SQL),
           settingsDb.prepare(THEME_LIVE_SQL),
+          // The header shows the Blog link only while the store has a public post (Customization 8): one index probe.
+          settingsDb.prepare(HAS_PUBLIC_POST_SQL).bind(toDbTime(new Date())),
         ]);
         applySettingsAndMenus(settings, menus);
+        context.locals.hasPublicPosts = (blog.results?.[0] as { has_posts?: number } | undefined)?.has_posts === 1;
         // Parsed once per change and kept per isolate, keyed by tenant + install id + updated_at.
         context.locals.theme =
           toThemeInstall(themeLive.results?.[0] as unknown as ThemeInstallRow | undefined, tenantSlug) ?? undefined;

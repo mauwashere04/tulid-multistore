@@ -9,7 +9,7 @@ const item = (text: string, href: string): MenuItem => ({
   label: null, text, targetName: text, href, available: true, targetExists: true,
 });
 
-const input = (headerItems: MenuItem[]): ShellInput => ({
+const input = (headerItems: MenuItem[], hasPublicPosts?: boolean): ShellInput => ({
   storeName: 'Shop',
   logoImageKey: null,
   imageBaseUrl: '',
@@ -19,15 +19,22 @@ const input = (headerItems: MenuItem[]): ShellInput => ({
   searchQuery: '',
   cartEnabled: true,
   accountsEnabled: false,
+  hasPublicPosts,
 });
 
 describe('the built-in Blog link', () => {
-  it('is in the header of a store with no menu at all (a new store, or one set up before the blog existed)', () => {
-    expect(buildShellModel(input([])).headerLinks).toEqual([{ text: 'Blog', href: '/blog' }]);
+  it('is in the header of a store that has a public post, even one with no menu at all', () => {
+    expect(buildShellModel(input([], true)).headerLinks).toEqual([{ text: 'Blog', href: '/blog' }]);
+  });
+
+  it('is absent when the store has no public post, or when that is not known', () => {
+    expect(buildShellModel(input([], false)).headerLinks).toEqual([]);
+    expect(buildShellModel(input([])).headerLinks).toEqual([]);
+    expect(buildShellModel(input([item('About', '/pages/about')], false)).headerLinks.map((l) => l.text)).toEqual(['About']);
   });
 
   it('comes after the merchant\'s own links, and is not added to the footer', () => {
-    const model = buildShellModel(input([item('About', '/pages/about'), item('Shipping', '/pages/shipping')]));
+    const model = buildShellModel(input([item('About', '/pages/about'), item('Shipping', '/pages/shipping')], true));
     expect(model.headerLinks.map((l) => l.text)).toEqual(['About', 'Shipping', 'Blog']);
     expect(model.headerLinks.at(-1)).toBe(BLOG_LINK);
     expect(model.footerLinks).toEqual([]);

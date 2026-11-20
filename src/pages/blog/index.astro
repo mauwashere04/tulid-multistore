@@ -28,6 +28,7 @@ const layoutStyle = pageLayoutStyle(layout);
 <Layout
   title={page > 1 ? `Blog, page ${page}` : 'Blog'}
   description={`News and stories from ${storeName}.`}
+  canonicalPage={page}
 >
   <ContentPage model={{ title: 'Blog', html: '', layout, layoutStyle }} />
   <div data-blog data-page-layout={layout} style={layoutStyle}>

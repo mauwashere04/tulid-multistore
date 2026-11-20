@@ -28,15 +28,21 @@ export interface ShellInput {
   searchQuery: string;
   cartEnabled: boolean;
   accountsEnabled: boolean;
+  /**
+   * Does the store have at least one public blog post? Decided upstream (the middleware's batched read), so this stays
+   * pure. Absent = false: a store whose answer is unknown shows no Blog link rather than one that may lead to an empty page.
+   */
+  hasPublicPosts?: boolean;
 }
 
 const toLink = (item: MenuItem): StorefrontLink => ({ text: item.text, href: item.href });
 
 /**
- * The built-in Blog link (Customization 8). Every store has a blog at /blog (an empty one says so, it is never a 404), so
- * the link is part of the shell rather than a menu item a merchant must add: it exists for every store the day this ships,
- * including ones whose navigation was set up before the blog did, and for stores created later. It is added to the header
- * after the merchant's own links; the footer is untouched.
+ * The built-in Blog link (Customization 8). It is part of the shell rather than a menu item a merchant must add, so it
+ * works for stores whose navigation was set up before the blog existed and for stores created later. It is shown only
+ * while the store has at least one public post (published, and its date has passed); a store that does not blog has no
+ * Blog link. /blog itself always works and shows an empty state if visited directly. The link goes in the header after the
+ * merchant's own links; the footer is untouched.
  */
 export const BLOG_LINK: StorefrontLink = { text: 'Blog', href: '/blog' };
 
@@ -54,7 +60,7 @@ export function buildShellModel(input: ShellInput): StorefrontShellModel {
         }
       : null,
     announcement: input.announcement,
-    headerLinks: [...input.headerItems.map(toLink), BLOG_LINK],
+    headerLinks: [...input.headerItems.map(toLink), ...(input.hasPublicPosts ? [BLOG_LINK] : [])],
     footerLinks: input.footerItems.map(toLink),
     footerInfo: input.footerInfo ?? null,
     search: { action: '/search', query: input.searchQuery },

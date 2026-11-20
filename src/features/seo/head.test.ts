@@ -90,6 +90,25 @@ describe('canonical URL', () => {
     expect(stripQueryAndHash('https://x.example/a#frag')).toBe('https://x.example/a');
     expect(stripQueryAndHash('https://x.example/a')).toBe('https://x.example/a');
   });
+  it('a blog list page is its own canonical from page 2 on, and page 1 stays plain /blog', () => {
+    const blog = (canonicalPage?: number) => head({ canonicalPage }, {}, { pathname: '/blog' }).canonical;
+    expect(blog()).toBe(`${ORIGIN}/blog`);
+    expect(blog(1)).toBe(`${ORIGIN}/blog`);
+    expect(blog(2)).toBe(`${ORIGIN}/blog?page=2`);
+    expect(blog(13)).toBe(`${ORIGIN}/blog?page=13`);
+  });
+  it('ignores a page number that is not a real page, and never lets any other query through', () => {
+    for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(head({ canonicalPage: bad }, {}, { pathname: '/blog' }).canonical, String(bad)).toBe(`${ORIGIN}/blog`);
+    }
+    // Other routes pass no page number, so their queries are still stripped.
+    expect(head({ canonical: `${ORIGIN}/products?page=2&sort=price` }).canonical).toBe(`${ORIGIN}/products`);
+    expect(head({}, {}, { pathname: '/pages/faq' }).canonical).toBe(`${ORIGIN}/pages/faq`);
+  });
+  it('keeps the /s/<slug> prefix on a path-mode blog page', () => {
+    const h = head({ canonicalPage: 3 }, {}, { pathname: '/blog', absoluteUrl: (p) => `https://platform.example/s/acme${p}` });
+    expect(h.canonical).toBe('https://platform.example/s/acme/blog?page=3');
+  });
   it('uses the store address function, so a path-mode store keeps its /s/<slug> prefix', () => {
     const h = head({}, {}, { pathname: '/products/mug', absoluteUrl: (p) => `https://platform.example/s/acme${p}` });
     expect(h.canonical).toBe('https://platform.example/s/acme/products/mug');
