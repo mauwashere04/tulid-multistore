@@ -1,0 +1,188 @@
+import { expect, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
+import { deflateSync } from 'node:zlib';
+import { join } from 'node:path';
+import { PLATFORM_ORIGIN, STORE_A, STORE_B } from './fixtures.mjs';
+
+export { BOTH_OWNER, OPERATOR, PLATFORM_ORIGIN, STORE_A, STORE_B, authAccount } from './fixtures.mjs';
+
+export interface Store {
+  slug: string;
+  name: string;
+  host: string | null;
+  origin: string;
+  owner: string;
+}
+export const A: Store = STORE_A;
+export const B: Store = STORE_B;
+
+/** Signed-in browser sessions made once by global-setup.ts (through the real emailed-link flow). */
+export const AUTH_DIR = join(process.cwd(), 'e2e', '.auth');
+export const authFile = (persona: 'operator' | 'owner-a' | 'owner-b') => join(AUTH_DIR, `${persona}.json`);
+
+/** Where a store's public pages live: its own host, or /s/<slug> on the platform host for a slug-only store. */
+export const storeBase = (s: Store): string => (s.host ? s.origin : `${PLATFORM_ORIGIN}/s/${s.slug}`);
+export const storeUrl = (s: Store, path = '/'): string => `${storeBase(s)}${path}`;
+/** Where its admin lives: /app on its own host, or /app on the platform host (the session names the store). */
+export const adminBase = (s: Store): string => (s.host ? s.origin : PLATFORM_ORIGIN);
+export const adminUrl = (s: Store, path = ''): string => `${adminBase(s)}/app${path}`;
+
+// ── emailed sign-in links, read from the dev-only link viewer (/api/dev-links, BENCH_ENABLED=1) ────────────────────
+export interface CapturedLink {
+  at: string;
+  slug: string;
+  email: string;
+  kind: 'login' | 'invite';
+  url: string;
+}
+
+export async function capturedLinks(
+  request: APIRequestContext,
+  who: Store | 'operator',
+  email: string,
+  kind: 'login' | 'invite' = 'login',
+): Promise<CapturedLink[]> {
+  const base = who === 'operator' ? PLATFORM_ORIGIN : adminBase(who);
+  // On the platform host the viewer needs ?slug= to show a store's links (without it, it shows the operator's).
+  const slug = who !== 'operator' && !who.host ? `&slug=${who.slug}` : '';
+  const res = await request.get(`${base}/api/dev-links?email=${encodeURIComponent(email)}&kind=${kind}${slug}`);
+  expect(res.ok(), `link viewer answered ${res.status()}: is BENCH_ENABLED=1 in .dev.vars?`).toBeTruthy();
+  return ((await res.json()) as { links: CapturedLink[] }).links;
+}
+
+/**
+ * Submit the sign-in form at `loginUrl` for `email` and return the link the app "emailed" (captured, not sent).
+ * Delivery runs after the response, so this waits for the new link instead of assuming it is there.
+ */
+export async function requestLink(
+  page: Page,
+  request: APIRequestContext,
+  opts: { loginUrl: string; who: Store | 'operator'; email: string; linksEmail?: string },
+): Promise<string> {
+  const known = new Set((await capturedLinks(request, opts.who, opts.linksEmail ?? opts.email)).map((l) => l.url));
+  await page.goto(opts.loginUrl);
+  await page.getByLabel('Email').fill(opts.email);
+  await page.getByRole('button', { name: /sign-in link/i }).click();
+  await expect(page.getByText('If that account exists, we sent a link.')).toBeVisible();
+  let fresh: CapturedLink | undefined;
+  await expect
+    .poll(
+      async () => {
+        const links = await capturedLinks(request, opts.who, opts.linksEmail ?? opts.email);
+        fresh = links.filter((l) => !known.has(l.url)).at(-1);
+        return fresh?.url ?? null;
+      },
+      { message: `a sign-in link for ${opts.email}`, timeout: 20_000 },
+    )
+    .not.toBeNull();
+  return fresh!.url;
+}
+
+/** Open an emailed link and press its single confirm button (a GET never spends the link). */
+export async function spendLink(page: Page, url: string): Promise<void> {
+  await page.goto(url);
+  // Scoped to the form: `astro dev` adds its own toolbar buttons to every page.
+  await page.locator('form button[type="submit"]').click();
+}
+
+/**
+ * WORKAROUND for a known app bug (see the BUG note in auth.spec.ts): on the platform host, the confirm form of a slug-only
+ * store's link posts the token in the body only, and the address resolver reads it from the query string only, so the
+ * button just redirects back to the sign-in page. This sends the SAME real, signed, single-use token the way the resolver
+ * wants it (in the URL as well). It is still the emailed link being spent; no cookie is made by hand.
+ */
+export async function spendLinkPathMode(page: Page, url: string): Promise<void> {
+  const parsed = new URL(url);
+  const res = await page.request.post(url, { form: { token: parsed.searchParams.get('token')! }, headers: { origin: parsed.origin }, maxRedirects: 0 });
+  expect(res.status(), 'spending the link').toBe(303);
+  await page.goto(`${parsed.origin}/app`);
+}
+
+/** Full real sign-in: request the link, open it, confirm. Leaves the page signed in. */
+export async function signIn(
+  page: Page,
+  request: APIRequestContext,
+  opts: { loginUrl: string; who: Store | 'operator'; email: string; landing: RegExp; pathModeWorkaround?: boolean },
+): Promise<void> {
+  const url = await requestLink(page, request, opts);
+  if (opts.pathModeWorkaround) await spendLinkPathMode(page, url);
+  else await spendLink(page, url);
+  await expect(page).toHaveURL(opts.landing);
+}
+
+// ── screenshots ─────────────────────────────────────────────────────────────────────────────────────────────────────
+/** Save a screenshot named `<name>-<project>.png` (for example c1-announcement-bar-desktop.png) and attach it to the report. */
+export async function shot(page: Page, testInfo: TestInfo, name: string, opts: { fullPage?: boolean } = {}): Promise<void> {
+  const file = `${name}-${testInfo.project.name}.png`;
+  const path = testInfo.outputPath(file);
+  await page.screenshot({ path, fullPage: opts.fullPage ?? false });
+  await testInfo.attach(file, { path, contentType: 'image/png' });
+}
+
+// ── test images ─────────────────────────────────────────────────────────────────────────────────────────────────────
+const CRC_TABLE = (() => {
+  const table: number[] = [];
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+const crc32 = (buf: Buffer): number => {
+  let c = 0xffffffff;
+  for (const byte of buf) c = CRC_TABLE[(c ^ byte) & 0xff]! ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+const chunk = (type: string, data: Buffer): Buffer => {
+  const out = Buffer.alloc(12 + data.length);
+  out.writeUInt32BE(data.length, 0);
+  out.write(type, 4, 'ascii');
+  data.copy(out, 8);
+  out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
+  return out;
+};
+
+/** A solid-colour PNG of the given size, built in memory (no fixture files to keep). */
+export function makePng(width: number, height: number, [r, g, b]: [number, number, number]): Buffer {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8; // bit depth
+  header[9] = 2; // colour type: RGB
+  const row = Buffer.alloc(1 + width * 3);
+  for (let x = 0; x < width; x++) {
+    row[1 + x * 3] = r;
+    row[2 + x * 3] = g;
+    row[3 + x * 3] = b;
+  }
+  const raw = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/** Upload one image to a store's media library through the Media page, as an admin would. */
+export async function uploadImage(page: Page, store: Store, name: string, png: Buffer): Promise<void> {
+  await page.goto(adminUrl(store, '/media'));
+  await page.locator('input[type="file"][name="files"]').setInputFiles({ name, mimeType: 'image/png', buffer: png });
+  await page.getByRole('button', { name: 'Upload' }).click();
+  await expect(page.getByRole('img', { name })).toBeVisible();
+}
+
+/** In any form with a media picker: open it and choose the library image called `name`. */
+export async function chooseFromMedia(page: Page, name: string, pickerId?: string): Promise<void> {
+  const root = pickerId ? page.locator(`[data-media-picker="${pickerId}"]`) : page.locator('[data-media-picker]').first();
+  await root.getByRole('button', { name: /Choose/ }).first().click();
+  await root.getByRole('dialog').getByRole('button', { name }).click();
+}
+
+/** Today's date plus `minutes`, as the `YYYY-MM-DDTHH:mm` a datetime-local input takes (the stores run in UTC). */
+export function localInput(minutesFromNow: number): string {
+  return new Date(Date.now() + minutesFromNow * 60_000).toISOString().slice(0, 16);
+}
+
+/** Unique-per-run suffix for records a spec creates, so a re-run never trips a unique slug. */
+export const unique = (): string => Date.now().toString(36).slice(-6);

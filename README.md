@@ -92,6 +92,21 @@ npm run verify      # the full gate, including the integration scripts (needs ba
 
 `AGENTS.md` has the architecture, invariants and recipes for working in the code.
 
+## E2E tests
+
+A Playwright suite (`e2e/`) drives the real app in a browser: sign-in by emailed link, the operator console, and every storefront customisation (announcement bar, popups, SEO, footer, categories, emails, content pages, blog) plus browsing, cart, robots/sitemaps, store isolation and an accessibility smoke test. It runs at a desktop size (1440x900) and a phone size (390x844), in Chromium only.
+
+```sh
+npm run e2e:setup   # once: installs the Playwright package and its Chromium
+npm run e2e         # runs the whole suite (both sizes)
+```
+
+- **It resets your LOCAL database.** `npm run e2e` starts its own `astro dev` on port 8787 (stop any dev server first) after wiping `.wrangler/state` D1 and R2 and re-seeding (`tools/reset-local-db.mjs`), then adds two test stores: `e2e-a` on `e2e-a.localhost` and a slug-only `e2e-b` at `/s/e2e-b`. Nothing here can touch a remote database. The first start is slow on Windows (a fresh migration run).
+- **Needs** `.dev.vars` with `BENCH_ENABLED=1`, `PLATFORM_ADMINS=operator@tulid.test` and `STOREPIER_BASE_ORIGIN=http://platform.localhost:8787` (see `.dev.vars.example`). Sign-in links are read from the dev-only link viewer; no auth is bypassed.
+- **Watch it live (headed):** `npm run e2e -- --headed` (add `--project=desktop` to run one size, or a file name such as `e2e/c8-blog.spec.ts` for one area).
+- **Report:** `e2e-report/index.html` (it opens by itself after a failing run in a terminal; open it later with `npx playwright show-report e2e-report`). Every test has screenshots; failures also keep a video and a trace under `e2e-results/`. Both folders are git-ignored.
+- A test marked `test.fail()` with a `BUG:` comment documents a real app bug: the suite stays green, and the test starts failing the day the bug is fixed (remove the marker then).
+
 ## Scripts
 
 Everything below runs from the repo root. The shell scripts (`*.sh`) need bash; run `npm test` and `npm run verify` from PowerShell or cmd.exe. Local scripts only touch `.wrangler/state`; the `-cf` and `deploy` scripts talk to Cloudflare and are not run by any test.

@@ -1,7 +1,7 @@
 {
   "extends": ["astro/tsconfigs/strict", "./tsconfig.theme.json"],
   "include": [".astro/types.d.ts", "**/*"],
-  "exclude": ["dist", "mcp", "test/storefront/violations"],
+  "exclude": ["dist", "mcp", "test/storefront/violations", "e2e", "e2e-report", "e2e-results", "playwright.config.ts"],
   "compilerOptions": {
     "types": ["@cloudflare/workers-types"]
   }

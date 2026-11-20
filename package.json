@@ -38,7 +38,9 @@
     "milestone": "node scripts/milestone.mjs",
     "theme:sync": "node scripts/theme-sync.mjs",
     "theme:fork": "node scripts/theme-fork.mjs",
-    "db:seed:storefront-states": "bash scripts/seed-storefront-states.sh"
+    "db:seed:storefront-states": "bash scripts/seed-storefront-states.sh",
+    "e2e:setup": "npm install --no-audit --no-fund && playwright install chromium",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^14.1.7",
@@ -50,6 +52,7 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.10",
     "@cloudflare/workers-types": "^5.20260801.1",
+    "@playwright/test": "^1.56.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/markdown-it": "^14.1.2",
     "miniflare": "^4.20260730.0",

@@ -40,6 +40,12 @@ coverage/
 # Commit message for `npm run milestone` (scripts/milestone.mjs); its run log is .milestone.log (covered by *.log)
 .milestone-msg
 
+# Playwright e2e suite (npm run e2e): HTML report and per-test artifacts
+e2e-report/
+e2e-results/
+# Signed-in browser sessions made by e2e/global-setup.ts
+e2e/.auth/
+
 # Logs
 *.log
 npm-debug.log*
