@@ -13,7 +13,7 @@ export interface SaveResult {
 }
 
 /**
- * Persist a page body and rebuild its media associations, atomically.
+ * Persist a page's sections (and the Markdown mirror of their text) and rebuild its media associations, atomically.
  *
  * Unresolved media never costs the author their work: the text is always saved.
  * What it blocks is a DRAFT going live with images that would render broken.
@@ -34,7 +34,10 @@ export async function savePageBody(
   fields: {
     title: string;
     slug: string;
+    /** The text of the page's sections (sectionsMarkdown). Scanned for media, and mirrored into the row. */
     body_markdown: string;
+    /** The page's sections, serialized (serializeSections). */
+    sections_json: string;
     published: number;
     layout: string;
   },
@@ -64,6 +67,7 @@ export async function savePageBody(
                 slug = ?3,
                 body_markdown = ?4,
                 layout = ?5,
+                sections_json = ?9,
                 published = CASE
                   WHEN (SELECT COUNT(*) FROM page_media WHERE tenant_id = :tenant AND page_id = ?1) = ?6
                   THEN ?7 ELSE ?8 END,
@@ -79,6 +83,7 @@ export async function savePageBody(
         resolved.length,
         okValue,
         blockedValue,
+        fields.sections_json,
       ),
   ]);
 

@@ -70,6 +70,7 @@ export function coerceField(
   raw: string,
   manifest: ThemeManifest,
   collections: ReadonlySet<string>,
+  maxRichText: number = MAX_RICHTEXT,
 ): ThemeSettingValue | undefined {
   switch (field.type) {
     case 'color':
@@ -84,7 +85,7 @@ export function coerceField(
     case 'text':
       return raw.slice(0, MAX_TEXT);
     case 'richtext':
-      return raw.slice(0, MAX_RICHTEXT);
+      return raw.slice(0, maxRichText);
     case 'select': {
       if (field.source === 'collections') return raw === '' || (SLUG.test(raw) && collections.has(raw)) ? raw : undefined;
       return field.options?.some((option) => option.value === raw) ? raw : undefined;
@@ -99,17 +100,18 @@ export function displayValue(
   field: SettingField,
   stored: ThemeSettingValue | undefined,
   manifest: ThemeManifest,
+  maxRichText: number = MAX_RICHTEXT,
 ): ThemeSettingValue {
   if (field.type === 'image') return themeImageKey(stored) ?? null;
   if (field.type === 'toggle') return typeof stored === 'boolean' ? stored : field.default;
   if (typeof stored === 'number') {
-    const v = coerceField(field, String(stored), manifest, new Set());
+    const v = coerceField(field, String(stored), manifest, new Set(), maxRichText);
     return v === undefined ? field.default : v;
   }
   if (typeof stored === 'string') {
     // `select` over collections: any slug shape is displayable; existence is checked on save and at render.
     if (field.type === 'select' && field.source === 'collections') return stored === '' || SLUG.test(stored) ? stored : field.default;
-    const v = coerceField(field, stored, manifest, new Set());
+    const v = coerceField(field, stored, manifest, new Set(), maxRichText);
     return v === undefined ? field.default : v;
   }
   return field.default;
@@ -122,6 +124,8 @@ interface ReadContext {
   /** Storage keys for files uploaded in this request, by form field name. null = removed. */
   uploads: ReadonlyMap<string, string | null>;
   rejected: string[];
+  /** Longest value of a `richtext` field. The home page keeps the default; a content page allows a whole page body. */
+  maxRichText: number;
 }
 
 function readFields(
@@ -135,7 +139,7 @@ function readFields(
   for (const field of schema) {
     const name = nameOf(field.id);
     const before = Object.hasOwn(previous, field.id) ? previous[field.id] : undefined;
-    const keep = displayValue(field, before, ctx.manifest);
+    const keep = displayValue(field, before, ctx.manifest, ctx.maxRichText);
 
     if (field.type === 'image') {
       if (ctx.uploads.has(name)) out[field.id] = ctx.uploads.get(name) ?? null;
@@ -156,7 +160,7 @@ function readFields(
       out[field.id] = keep;
       continue;
     }
-    const value = coerceField(field, raw, ctx.manifest, ctx.collections);
+    const value = coerceField(field, raw, ctx.manifest, ctx.collections, ctx.maxRichText);
     if (value === undefined) {
       ctx.rejected.push(`${labelPrefix}${field.label}`);
       out[field.id] = keep;
@@ -209,15 +213,25 @@ export function readEditorForm(
   const asked = String(form.get('theme_id') ?? '');
   const themeId = Object.hasOwn(themes, asked) ? asked : existing.themeId;
   const manifest = (Object.hasOwn(themes, themeId) ? themes[themeId] : Object.values(themes)[0]).manifest;
-  const ctx: ReadContext = { form, manifest, collections, uploads, rejected };
+  const ctx: ReadContext = { form, manifest, collections, uploads, rejected, maxRichText: MAX_RICHTEXT };
 
   const rawName = String(form.get('name') ?? '').trim().slice(0, 60);
   const name = rawName || existing.name;
 
   const settings = readFields(ctx, manifest.settings_schema, existing.settings, settingName, '');
+  const sections = readSectionList(ctx, existing.sections, op);
 
-  // Sections: in the posted order, only types this theme declares, ids unique and well-formed.
-  const previousById = new Map(existing.sections.map((section) => [section.id, section]));
+  return { name, themeId, settings, sections, rejected };
+}
+
+/**
+ * The section list a posted form describes, with the op (add, remove, move) applied. In the posted order, only types
+ * the theme declares, ids unique and well-formed. Shared by the home page editor and the content page editor, so both
+ * accept exactly the same fields and apply exactly the same checks.
+ */
+function readSectionList(ctx: ReadContext, previous: SectionInstance[], op: EditorOp): SectionInstance[] {
+  const { form, manifest } = ctx;
+  const previousById = new Map(previous.map((section) => [section.id, section]));
   const seen = new Set<string>();
   let sections: SectionInstance[] = [];
   for (const raw of form.getAll('order')) {
@@ -245,6 +259,24 @@ export function readEditorForm(
     const j = op.dir === 'up' ? i - 1 : i + 1;
     if (i >= 0 && j >= 0 && j < sections.length) [sections[i], sections[j]] = [sections[j], sections[i]];
   }
+  return sections;
+}
 
-  return { name, themeId, settings, sections, rejected };
+/**
+ * A content page's section list from its edit form (Customization 7). Same fields, same validation and same ops as the
+ * home page editor; the differences are that there are no theme-wide settings (a page only has sections) and that a
+ * text block may hold a whole page body (`maxRichText`) rather than 5,000 characters.
+ */
+export function readPageSectionsForm(
+  form: FormData,
+  previous: SectionInstance[],
+  manifest: ThemeManifest,
+  collections: ReadonlySet<string>,
+  uploads: ReadonlyMap<string, string | null>,
+  op: EditorOp,
+  maxRichText: number,
+): { sections: SectionInstance[]; rejected: string[] } {
+  const rejected: string[] = [];
+  const ctx: ReadContext = { form, manifest, collections, uploads, rejected, maxRichText };
+  return { sections: readSectionList(ctx, previous, op), rejected };
 }

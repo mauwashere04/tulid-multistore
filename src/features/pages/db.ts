@@ -5,7 +5,13 @@ export interface Page {
   id: number;
   title: string;
   slug: string;
+  /**
+   * The page's text as Markdown, kept in step with the sections on every save (features/pages/sections.ts). Read it for
+   * excerpts and media usage; render and edit the page through `sections_json`.
+   */
   body_markdown: string;
+  /** The page's sections as JSON (migration 0009). '' = never saved as sections; read it with pageSections(). */
+  sections_json?: string;
   published: number;
   /** Layout preset key; see features/pages/layouts.ts. */
   layout: string;
@@ -46,6 +52,11 @@ export async function getPageByPublicId(db: TenantDb, publicId: string): Promise
     .prepare('SELECT * FROM pages WHERE tenant_id = :tenant AND public_id = ?')
     .bind(publicId)
     .first<Page>();
+}
+
+/** A page by slug, published or not. Only for the signed-in admin's draft preview. */
+export async function getPageBySlug(db: TenantDb, slug: string): Promise<Page | null> {
+  return db.prepare('SELECT * FROM pages WHERE tenant_id = :tenant AND slug = ?').bind(slug).first<Page>();
 }
 
 export async function getPublishedPageBySlug(

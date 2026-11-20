@@ -75,20 +75,24 @@ function parseJson(text: string): unknown {
 }
 
 /** Keep only well-formed keys and primitive values. Anything else is dropped, never repaired. */
-export function cleanSettings(raw: unknown): ThemeSettings {
+export function cleanSettings(raw: unknown, maxText: number = MAX_TEXT): ThemeSettings {
   const out: ThemeSettings = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     if (!SETTING_ID.test(key)) continue;
     if (value === null || typeof value === 'boolean') out[key] = value;
     else if (typeof value === 'number' && Number.isFinite(value)) out[key] = value;
-    else if (typeof value === 'string' && value.length <= MAX_TEXT) out[key] = value;
+    else if (typeof value === 'string' && value.length <= maxText) out[key] = value;
   }
   return out;
 }
 
-/** A well-formed section list, in order. Malformed entries and duplicate ids are dropped; the list is capped. */
-export function cleanSections(raw: unknown): SectionInstance[] {
+/**
+ * A well-formed section list, in order. Malformed entries and duplicate ids are dropped; the list is capped.
+ * `maxText` is the longest string a setting may hold: the home page keeps the default, a content page passes its own
+ * larger bound (a page body can be up to 100,000 characters).
+ */
+export function cleanSections(raw: unknown, maxText: number = MAX_TEXT): SectionInstance[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   const out: SectionInstance[] = [];
@@ -99,7 +103,7 @@ export function cleanSections(raw: unknown): SectionInstance[] {
     if (typeof id !== 'string' || !SECTION_ID.test(id) || seen.has(id)) continue;
     if (typeof type !== 'string' || !SECTION_TYPE.test(type)) continue;
     seen.add(id);
-    out.push({ id, type, settings: cleanSettings(settings) });
+    out.push({ id, type, settings: cleanSettings(settings, maxText) });
   }
   return out;
 }

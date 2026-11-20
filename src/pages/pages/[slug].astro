@@ -3,15 +3,25 @@ import { tenantDb } from '../../features/tenant/context';
 import Layout from '../../layouts/Layout.astro';
 import { themeFor } from '../../themes/resolve';
 import { getConfig } from '../../config';
-import { getPublishedPageBySlug } from '../../features/pages/db';
+import { getPageBySlug, getPublishedPageBySlug } from '../../features/pages/db';
 import { pageImageDimensions } from '../../features/media/db';
-import { renderMarkdown, markdownExcerpt, extractMediaKeys } from '../../features/pages/markdown';
+import { markdownExcerpt, extractMediaKeys } from '../../features/pages/markdown';
+import { pageSections, sectionsMarkdown } from '../../features/pages/sections';
+import { loadSections } from '../../features/theme/sections';
 import { mediaUrl } from '../../features/media/url';
 import { normalizePageLayout, pageLayoutStyle } from '../../features/pages/layouts';
 
-const ContentPage = themeFor(Astro.locals).components.ContentPage;
+const theme = themeFor(Astro.locals);
+const ContentPage = theme.components.ContentPage;
 const { slug } = Astro.params;
-const page = slug ? await getPublishedPageBySlug(tenantDb(), slug) : null;
+let page = slug ? await getPublishedPageBySlug(tenantDb(), slug) : null;
+
+// A signed-in admin previewing a page (?preview_page=<public id>, checked in the middleware) sees it even while it is an
+// unpublished draft. Everyone else — and a preview of a DIFFERENT page — gets the published page or a 404.
+if (slug && Astro.locals.pagePreview) {
+  const candidate = await getPageBySlug(tenantDb(), slug);
+  if (candidate && candidate.public_id === Astro.locals.pagePreview) page = candidate;
+}
 
 // Drafts are indistinguishable from missing pages here — the query filters on
 // published, so an unpublished slug is a 404 rather than a private preview.
@@ -28,14 +38,23 @@ if (!page) {
 // One indexed read, on an edge-cached route, so body images can carry their
 // intrinsic size and stop shifting the layout when they load.
 const dimensions = await pageImageDimensions(tenantDb(), page.id);
-const html = renderMarkdown(page.body_markdown, {
-  baseUrl: getConfig().images.baseUrl,
-  dimensions,
+// The page's content is its section list, rendered by the theme's own section components exactly as on the home page
+// (a text block's Markdown goes through the same sanitizing renderer: raw HTML is escaped, never parsed).
+const sections = pageSections(page);
+const rendered = await loadSections(theme, sections, {
+  db: tenantDb(),
+  imageBaseUrl: getConfig().images.baseUrl,
+  currency: getConfig().currency,
+  responseHeaders: Astro.response.headers,
+  delivery: Astro.locals.settings?.imageDelivery,
+  imageDimensions: dimensions,
 });
-const description = markdownExcerpt(page.body_markdown);
+const text = sectionsMarkdown(sections);
+const description = markdownExcerpt(text);
 const layout = normalizePageLayout(page.layout);
-// A page has no main image of its own; the first picture in its body stands in for one.
-const firstImageKey = extractMediaKeys(page.body_markdown, { baseUrl: getConfig().images.baseUrl })[0];
+const layoutStyle = pageLayoutStyle(layout);
+// A page has no main image of its own; the first picture in its text stands in for one.
+const firstImageKey = extractMediaKeys(text, { baseUrl: getConfig().images.baseUrl })[0];
 const mainImage = firstImageKey ? mediaUrl(firstImageKey, getConfig().images.baseUrl) : undefined;
 ---
 
@@ -49,7 +68,9 @@ const mainImage = firstImageKey ? mediaUrl(firstImageKey, getConfig().images.bas
     shareImageKey: page.share_image_key ?? '',
   }}
 >
-  <ContentPage
-    model={{ title: page.title, html, layout, layoutStyle: pageLayoutStyle(layout) }}
-  />
+  {/* The theme's frame supplies the title; the sections follow it under the same layout preset. */}
+  <ContentPage model={{ title: page.title, html: '', layout, layoutStyle }} />
+  <div data-page-sections data-page-layout={layout} style={layoutStyle}>
+    {rendered.map(({ Component, model }) => <Component model={model} />)}
+  </div>
 </Layout>

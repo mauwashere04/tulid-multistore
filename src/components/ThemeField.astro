@@ -16,9 +16,11 @@ interface Props {
   manifest: ThemeManifest;
   categories: { slug: string; name: string }[];
   imageBase: string;
+  /** Longest text for a `richtext` field. The home page keeps the default; a content page allows a whole page body. */
+  maxRichText?: number;
 }
 
-const { field, name, value, manifest, categories, imageBase } = Astro.props;
+const { field, name, value, manifest, categories, imageBase, maxRichText = 5000 } = Astro.props;
 const control = 'w-full rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal';
 const text = typeof value === 'string' ? value : '';
 const collectionOptions = [{ value: '', label: 'All products' }, ...categories.map((c) => ({ value: c.slug, label: c.name }))];
@@ -65,7 +67,7 @@ const collectionOptions = [{ value: '', label: 'All products' }, ...categories.m
         </span>
       )}
       {field.type === 'text' && <input type="text" name={name} value={text} maxlength="200" class={control} />}
-      {field.type === 'richtext' && <textarea name={name} rows="6" maxlength="5000" class={control}>{text}</textarea>}
+      {field.type === 'richtext' && <textarea name={name} rows="6" maxlength={maxRichText} data-richtext class={control}>{text}</textarea>}
       {field.type === 'select' && field.source === 'collections' && (
         <select name={name} class={control}>
           {collectionOptions.map((option) => (

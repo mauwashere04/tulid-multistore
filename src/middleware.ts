@@ -3,6 +3,7 @@ import type { APIContext, MiddlewareNext } from 'astro';
 import { env } from 'cloudflare:workers';
 import { resolveAdmin, SESSION_COOKIE } from './features/auth/adminSession';
 import { can, capabilityFor, isPublicAdminPath } from './features/auth/roles';
+import { parsePublicId } from './features/ids/publicId';
 import {
   getStoreSettings,
   parseStoreSettings,
@@ -139,6 +140,18 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
           context.locals.theme = draft;
           context.locals.themePreview = true;
         }
+      }
+    }
+
+    // Customization 7: ?preview_page=<page public id> lets a signed-in admin see that one page while it is still an
+    // unpublished draft. Same rules as the theme preview: other visitors get the parameter ignored, and the response is
+    // private and uncacheable. The page route itself checks the id against the page it is rendering.
+    const previewPage = parsePublicId(context.url.searchParams.get('preview_page'), 'page');
+    if (previewPage && !context.locals.themePreview) {
+      const previewer = await resolveAdmin(context.cookies.get(SESSION_COOKIE)?.value);
+      if (previewer && can(previewer.role, 'catalog')) {
+        context.locals.pagePreview = previewPage;
+        context.locals.themePreview = true;
       }
     }
   }

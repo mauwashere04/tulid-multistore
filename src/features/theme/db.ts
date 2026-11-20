@@ -136,6 +136,16 @@ export async function deleteDraft(db: TenantDb, id: string): Promise<boolean> {
   return (result.meta?.changes ?? 0) > 0;
 }
 
+/** The theme id of the live install, or null when the store has none. For admin screens, which have no storefront locals. */
+export async function liveThemeId(db: TenantDb): Promise<string | null> {
+  const row = await db
+    .prepare(
+      "SELECT theme_id FROM theme_installs WHERE tenant_id = :tenant AND role = 'live' ORDER BY updated_at DESC LIMIT 1",
+    )
+    .first<{ theme_id: string }>();
+  return row?.theme_id ?? null;
+}
+
 /** The id of the live install, or null when the store has none (it then renders its tenant-default theme). */
 export async function liveInstallId(db: TenantDb): Promise<string | null> {
   const row = await db

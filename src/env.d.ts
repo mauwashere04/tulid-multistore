@@ -60,6 +60,9 @@ declare namespace App {
     /** True when `theme` is a DRAFT shown through ?preview_install=<id> to a signed-in admin who may edit themes.
      *  The response is then private and uncacheable. Never set for customers. */
     themePreview?: boolean;
+    /** The page_ public id an admin is previewing through ?preview_page=<id> (Customization 7), unpublished or not.
+     *  Also sets themePreview, so the response is private and uncacheable. Never set for customers. */
+    pagePreview?: string;
     /** The tenant resolved from the Host header (src/features/tenant/registry.ts). Set for every request that
      *  reaches a page; unknown hosts are answered 404 before any handler runs. Read the tenant's database with
      *  tenantDb() from src/features/tenant/context.ts. */
