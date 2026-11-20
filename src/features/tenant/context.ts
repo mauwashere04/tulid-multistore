@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { env } from 'cloudflare:workers';
 import { DEFAULT_SHARD, poolDatabase, type TenantEntry } from './registry';
 import { PlatformDb, TenantDb } from './tenantDb';
+import { storesForAdminEmail } from './adminDirectory';
 
 /**
  * The per-request tenant. The middleware (and the cron loop) run all work inside `runWithTenant`, and everything
@@ -55,6 +56,11 @@ export function tenantDb(tenant?: Pick<TenantEntry, 'id' | 'shard'>): TenantDb {
 /** The tenant registry (tenants, tenant_hostnames). For platform code; it reaches no tenant table. */
 export function platformDb(): PlatformDb {
   return new PlatformDb(poolDatabase(DEFAULT_SHARD, 'platform', poolEnv()));
+}
+
+/** Store ids that an email administers (the platform sign-in page; see adminDirectory.ts). Never shown to a visitor. */
+export function findStoresForAdminEmail(email: string): Promise<string[]> {
+  return storesForAdminEmail(poolDatabase(DEFAULT_SHARD, 'platform', poolEnv()), email);
 }
 
 /** The current tenant's public origin (registry canonicalOrigin). */

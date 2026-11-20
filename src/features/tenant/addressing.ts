@@ -41,8 +41,12 @@ export type Address =
   | { kind: 'landing' }
   /** `/robots.txt` on the platform host. */
   | { kind: 'platform-robots' }
-  /** /app on the platform host with nothing to say which store: ask. */
-  | { kind: 'choose-store' }
+  /**
+   * /app/login on the platform host with no session: the generic, email-only sign-in. It never names a store and never
+   * asks for one. `invalidLink` is a /app/verify or /app/jump request whose token names no store this host can find:
+   * answered with the same "invalid link" page a real store gives for a bad link.
+   */
+  | { kind: 'platform-signin'; invalidLink?: boolean }
   /**
    * A redirect to a public path on this host, or to an absolute URL. The caller appends the query string.
    * Permanent (301, or 308 for a request with a body) unless `temporary`.
@@ -62,8 +66,8 @@ export interface AddressInput {
 
 const NOT_FOUND: Address = { kind: 'notfound' };
 
-/** Admin pages that create a session, so they are reachable (and must find their store) without one. */
-const ADMIN_ENTRY = new Set(['/app/login', '/app/verify', '/app/jump']);
+/** Admin pages that spend a signed token (so they are reachable without a session); the token's store hint says which store's key checks it. */
+const TOKEN_ENTRY = new Set(['/app/verify', '/app/jump']);
 
 /**
  * The tenant id inside a signed value (`base64url(JSON { s: <tenant id>, ... }) "." signature`): the admin session
@@ -82,15 +86,21 @@ export function tenantIdHint(value: string | null | undefined): string | null {
   }
 }
 
-/** Path mode: the store an /app request is for. `fromUrl` is true when the URL (not the session) named it. */
+/**
+ * Path mode: the store an /app request is for. `fromUrl` is true when the URL (not the session) named it.
+ *
+ * Only a signed token or a session can name the store. A `?store=<slug>` is NOT read: it used to pick the store (and, for
+ * a slug that did not exist, ask "which store?"), which told anyone which slugs exist. Sign-in on the platform host is
+ * the generic email-only page instead (see resolveAddress).
+ */
 async function adminTenant(
   input: AddressInput,
   inner: string,
   db: PlatformDb,
 ): Promise<{ tenant: TenantEntry; fromUrl: boolean } | null> {
-  if (ADMIN_ENTRY.has(inner.replace(/\/+$/, ''))) {
-    const named = await resolveSlug(input.searchParams.get('store'), db);
-    if (named && 'tenant' in named) return { tenant: named.tenant, fromUrl: true };
+  // Only the two pages that SPEND a token read its store hint. /app/login takes none: a forged hint there would otherwise
+  // show a real store's sign-in page and nothing for a store that does not exist.
+  if (TOKEN_ENTRY.has(inner.replace(/\/+$/, ''))) {
     const fromToken = await activeTenantById(tenantIdHint(input.searchParams.get('token')), db);
     if (fromToken) return { tenant: fromToken, fromUrl: true };
   }
@@ -169,9 +179,14 @@ export async function resolveAddress(input: AddressInput, db: PlatformDb): Promi
       const found = await adminTenant(input, route.preview ? '' : route.inner, db);
       if (!found) {
         if (route.preview) return NOT_FOUND;
-        // No session, but the link says which store: sign in there. Otherwise ask.
-        const named = await resolveSlug(input.searchParams.get('store'), db);
-        return named && 'tenant' in named ? { kind: 'redirect', to: `${ADDRESSING.adminPrefix}/login`, temporary: true } : { kind: 'choose-store' };
+        // No session and no signed link that names a store. There is no store picker: every such visitor gets the same
+        // answer whatever they typed, so nothing here depends on which stores exist.
+        const entry = route.inner.replace(/\/+$/, '');
+        if (entry === `${ADDRESSING.adminPrefix}/login`) return { kind: 'platform-signin' };
+        if ((entry === `${ADDRESSING.adminPrefix}/verify` || entry === `${ADDRESSING.adminPrefix}/jump`) && input.searchParams.has('token')) {
+          return { kind: 'platform-signin', invalidLink: true };
+        }
+        return { kind: 'redirect', to: `${ADDRESSING.adminPrefix}/login`, temporary: true };
       }
       const { tenant, fromUrl } = found;
       // The admin of a store with its own hostname lives on that hostname.

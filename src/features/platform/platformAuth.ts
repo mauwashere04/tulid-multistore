@@ -94,6 +94,19 @@ export async function issuePlatformLink(email: string): Promise<{ token: string;
   return { token, nonce: payload.n };
 }
 
+/**
+ * The cost of an operator sign-in request with nothing to issue: the cooldown read, one HMAC and the same two KV writes,
+ * to throwaway keys that expire at KV's minimum TTL. Run for an address that is not an operator (or is in its cooldown) so
+ * the answer does not come back faster than for a real operator. Approximate by design.
+ */
+export async function padPlatformLink(): Promise<void> {
+  await kv().get('plcool:pad@invalid.example');
+  const nonce = randomNonce();
+  await sign('plink', { k: 'plogin', s: PLATFORM_SLUG, e: 'pad@invalid.example', n: nonce, x: Math.floor(Date.now() / 1000) });
+  await kv().put(`plpad:${nonce}`, '1', { expirationTtl: 60 });
+  await kv().put('plpad:cool', '1', { expirationTtl: 60 });
+}
+
 /** Signature, expiry and allowlist, with no KV access: enough to show the confirmation page. */
 export async function readPlatformLink(token: string | null | undefined): Promise<{ email: string; nonce: string } | null> {
   const p = await open<LinkPayload>('plink', token);

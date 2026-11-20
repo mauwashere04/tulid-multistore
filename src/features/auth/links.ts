@@ -100,6 +100,20 @@ export async function issueLink(opts: {
   return { token, nonce: payload.n, expiresAt: sqlTime(x) };
 }
 
+/**
+ * The cost of issueLink() with nothing to issue: one HMAC and the same housekeeping write, plus a read in place of the
+ * insert. Run when a sign-in request names no account (or one in its cooldown), so the answer takes about as long as for an
+ * account that gets a link. Writes nothing that matters: the delete matches only links expired more than a day ago.
+ */
+export async function padIssue(): Promise<void> {
+  const db = tenantDb();
+  await signLink({ k: 'login', s: currentTenant().slug, e: 'pad@invalid.example', n: randomNonce(), x: Math.floor(Date.now() / 1000) });
+  await db.batch([
+    db.prepare("DELETE FROM auth_tokens WHERE tenant_id = :tenant AND expires_at < datetime('now', '-1 day')"),
+    db.prepare('SELECT 1 AS pad FROM auth_tokens WHERE tenant_id = :tenant LIMIT 1'),
+  ]);
+}
+
 /** Spend a link: valid signature for this store AND an unused, unrevoked, unexpired row. */
 export async function consumeLink(token: string | null | undefined, kind?: LinkKind): Promise<LinkPayload | null> {
   const payload = await readLink(token);

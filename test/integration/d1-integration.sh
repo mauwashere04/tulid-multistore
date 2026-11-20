@@ -748,11 +748,15 @@ assert_redirect platform GET /s/pathy/admin/orders 301 "/app/orders?store=pathy"
 assert_status platform /op/login 200
 assert_status store /op/login 404                             # the operator console exists on the platform host only
 assert_status store /app/login 200
-# /app on the shared host needs to know the store: a sign-in page names it, anything else asks which store.
-assert_redirect platform GET "/app/orders?store=pathy" 302 "/app/login?store=pathy"
+# /app on the shared host has no store picker (Task 4): with no session every /app page leads to the same generic,
+# email-only sign-in, and ?store= is not read, so a real slug and a made-up one get identical answers.
+assert_redirect platform GET "/app/orders?store=pathy" 302 "/app/login"
+assert_redirect platform GET "/app/orders?store=nosuchstore" 302 "/app/login"
 pathy_login="$(platform_curl --fail --silent --show-error "http://127.0.0.1:$test_port/app/login?store=pathy")"
-[[ "$pathy_login" == *'action="/app/login?store=pathy"'* ]] || fail "/app/login?store=pathy does not post back to its own store"
-[[ "$(platform_curl --fail --silent --show-error "http://127.0.0.1:$test_port/app")" == *"Sign in to your store"* ]] || fail "/app with no store did not ask which store"
+nosuch_login="$(platform_curl --fail --silent --show-error "http://127.0.0.1:$test_port/app/login?store=nosuchstore")"
+[[ "$pathy_login" == "$nosuch_login" ]] || fail "/app/login answers differently for a real and a made-up ?store="
+[[ "$pathy_login" == *'action="/app/login"'* && "$pathy_login" != *pathy* ]] || fail "/app/login is not the generic sign-in"
+[[ "$(platform_curl --fail --silent --show-error "http://127.0.0.1:$test_port/app/login")" != *"Store address"* ]] || fail "/app/login still asks which store"
 
 # 6. Webhooks: /hooks/<provider> on a store hostname, /hooks/<slug>/<provider> on the platform host. The route reaches the
 # store's own handler (an unconfigured provider answers its own 404), and a made-up store never gets that far.

@@ -111,8 +111,10 @@ const INVALID = /invalid, expired, or already used/;
     const x = await pget(path);
     check(`A8 platform host serves no storefront or store API: ${path} is 404`, x.status === 404, `${x.status}`);
   }
-  const noStore = await pget('/app');
-  check('A8b /app on the platform host (no session, no store named) only asks which store: no data, no cookie', noStore.status === 200 && /Sign in to your store/.test(noStore.body) && noStore.setCookie.length === 0, `${noStore.status}`);
+  const noStore = await pget('/app/login');
+  check('A8b /app/login on the platform host (no session) is the generic email-only sign-in: no store field, no data, no cookie', noStore.status === 200 && /name="email"/.test(noStore.body) && !/name="store"|Store address|Sign in to your store/.test(noStore.body) && noStore.setCookie.length === 0, `${noStore.status}`);
+  const noStoreA = await pget('/app/login?store=nosuchstore');
+  check('A8c /app/login ignores ?store=: a made-up store gets the same page', noStoreA.status === noStore.status && noStoreA.body === noStore.body, `${noStoreA.status}`);
   const cross = await req(base, '/op/login', { method: 'POST', host: PH, headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'http://evil.example' }, body: form({ email: OPERATOR }) });
   check('A9 cross-site POST to the platform host is 403', cross.status === 403, `${cross.status}`);
 }

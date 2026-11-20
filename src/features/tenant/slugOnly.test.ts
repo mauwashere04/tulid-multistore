@@ -135,14 +135,13 @@ describe('a store with no hostname is fully reachable at /s/<slug>', () => {
     }
   });
 
-  it('serves its admin through /app: by session, and by ?store=<slug> on the sign-in pages', async () => {
+  it('serves its admin through /app: by session, and by the token of an emailed link (never by ?store=<slug>)', async () => {
     const withSession = await resolve(PLATFORM_HOST, '/app/orders', { adminCookie: signedFor('mugs') });
     expect(withSession).toMatchObject({ kind: 'tenant', mode: 'path', area: 'admin', inner: '/app/orders' });
     expect(idOf(withSession)).toBe('mugs');
 
-    const login = await resolve(PLATFORM_HOST, '/app/login?store=mugs');
-    expect(login).toMatchObject({ kind: 'tenant', area: 'admin', inner: '/app/login', links: { adminQuery: 'store=mugs' } });
-    expect(idOf(login)).toBe('mugs');
+    // Sign-in on the platform host is the generic email-only page: naming the store does not reach the store.
+    expect(await resolve(PLATFORM_HOST, '/app/login?store=mugs')).toEqual({ kind: 'platform-signin' });
 
     // The emailed invite carries a token for the store plus ?store=, and lands on the same store.
     const verify = await resolve(PLATFORM_HOST, `/app/verify?token=${signedFor('mugs')}&store=mugs`);
@@ -194,11 +193,15 @@ describe('every link a slug-only store hands out is on the platform host', () =>
     expect(hooksUrl(t)).toBe(`${PLATFORM_ORIGIN}/hooks/mugs`);
   });
 
-  it('the platform robots.txt lists its sitemap, and keeps crawlers out of the admin and the console', async () => {
+  it('the platform robots.txt lists no store, and keeps crawlers out of the admin and the console', async () => {
     const all = await listTenants(platform);
-    const txt = platformRobotsTxt(PLATFORM_ORIGIN, all);
-    expect(txt).toContain(`Sitemap: ${PLATFORM_ORIGIN}/s/mugs/sitemap.xml`);
-    expect(txt).not.toContain('/s/alpha/sitemap.xml'); // alpha has a domain: its sitemap lives there
+    expect(all.length).toBeGreaterThan(1);
+    const txt = platformRobotsTxt(PLATFORM_ORIGIN);
+    expect(txt).not.toMatch(/sitemap/i);
+    for (const tenant of all) {
+      expect(txt, tenant.id).not.toContain(tenant.slug);
+      expect(txt, tenant.id).not.toContain(tenant.urlSlug);
+    }
     for (const line of ['Disallow: /app/', 'Disallow: /op/', 'Disallow: /api/', 'Disallow: /hooks/']) expect(txt).toContain(line);
     expect(classify('/robots.txt', 'platform')).toEqual({ kind: 'platform-robots' });
     expect(classify('/robots.txt', 'store')).toEqual({ kind: 'store', slug: null, inner: '/robots.txt' });
@@ -282,7 +285,7 @@ describe('adding, changing and clearing a domain later', () => {
     const back = await resolve(PLATFORM_HOST, '/s/rover/products/mug');
     expect(back).toMatchObject({ kind: 'tenant', mode: 'path', area: 'store', inner: '/products/mug', links: { storeBase: '/s/rover' } });
     expect(idOf(back)).toBe('rover');
-    expect(idOf(await resolve(PLATFORM_HOST, '/app/login?store=rover'))).toBe('rover');
+    expect(await resolve(PLATFORM_HOST, '/app/login?store=rover')).toEqual({ kind: 'platform-signin' });
     expect(storeBaseUrl(await entry('rover'))).toBe(`${PLATFORM_ORIGIN}/s/rover`);
   });
 

@@ -90,13 +90,11 @@ export function adminUrl(tenant: Addressed, path = '/', options: UrlOptions = {}
 /**
  * The platform host's /robots.txt. A crawler reads robots.txt only at a host's root, so a store served at
  * /s/<slug> cannot carry its own: this one covers them all. It keeps crawlers out of the admin, the operator console,
- * the API and the webhooks, and lists the sitemap of every active store that has no domain of its own (a store with a
- * domain publishes its sitemap there, and its /s/ address redirects to it).
+ * the API and the webhooks. It lists NO store: it used to name the sitemap of every active slug-only store, which handed
+ * an anonymous visitor the list of stores on the platform. A store's own sitemap is still at /s/<slug>/sitemap.xml for
+ * anyone who knows the address, and `origin` is kept so callers do not change.
  */
-export function platformRobotsTxt(origin: string, tenants: ReadonlyArray<Addressed & { status: string }>): string {
-  const sitemaps = tenants
-    .filter((t) => t.status === 'active' && !isHostMode(t))
-    .map((t) => `Sitemap: ${origin}${ADDRESSING.storePrefix}/${t.urlSlug}/sitemap.xml`);
+export function platformRobotsTxt(_origin: string): string {
   return [
     'User-agent: *',
     `Allow: ${ADDRESSING.storePrefix}/`,
@@ -104,7 +102,6 @@ export function platformRobotsTxt(origin: string, tenants: ReadonlyArray<Address
     `Disallow: ${ADDRESSING.operatorPrefix}/`,
     `Disallow: /api/`,
     `Disallow: ${ADDRESSING.hooksPrefix}/`,
-    ...sitemaps,
     '',
   ].join('\n');
 }

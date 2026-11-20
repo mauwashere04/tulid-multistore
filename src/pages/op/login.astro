@@ -4,7 +4,8 @@ import { env } from 'cloudflare:workers';
 import PlatformLayout from '../../layouts/PlatformLayout.astro';
 import { authConfigured } from '../../features/auth/derive';
 import { captureLink, devCapture } from '../../features/auth/delivery';
-import { PLATFORM_COOKIE, isPlatformAdmin, issuePlatformLink, recentPlatformLink, resolveOperator } from '../../features/platform/platformAuth';
+import { PLATFORM_COOKIE, isPlatformAdmin, issuePlatformLink, padPlatformLink, recentPlatformLink, resolveOperator } from '../../features/platform/platformAuth';
+import { SIGNIN_COPY } from '../../features/auth/signinPages';
 import { platformAudit } from '../../features/platform/actions';
 import { getPlatformEntry } from '../../features/tenant/registry';
 import { operatorPath } from '../../config/addressing';
@@ -21,9 +22,13 @@ if (Astro.request.method === 'POST' && !notConfigured) {
   const form = await Astro.request.formData();
   const email = String(form.get('email') ?? '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
-    error = 'Enter a valid email address.';
+    error = SIGNIN_COPY.badEmail;
   } else {
-    if (isPlatformAdmin(email) && !(await recentPlatformLink(email))) {
+    // Every other case (not an operator, or still in the one-a-minute cooldown) does the same kind of work and gets the
+    // same page, so the form cannot be used to learn who the operators are.
+    if (!isPlatformAdmin(email) || (await recentPlatformLink(email))) {
+      await padPlatformLink();
+    } else {
       const link = await issuePlatformLink(email);
       const origin = Astro.url?.origin || getPlatformEntry()?.canonicalOrigin;
       const url = `${origin}/op/verify?token=${encodeURIComponent(link.token)}`;
@@ -51,7 +56,7 @@ const providerNote = (env as unknown as { PLATFORM_ADMINS?: string }).PLATFORM_A
     {
       sent ? (
         <p class="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">
-          If that address is a platform operator, a sign-in link is on its way. It works once and expires in 10 minutes.
+          {SIGNIN_COPY.sent(10)}
         </p>
       ) : (
         <form method="POST" action={operatorPath('/login')} class="space-y-4">

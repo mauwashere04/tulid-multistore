@@ -7,13 +7,16 @@ import { getSecret } from '../../features/secrets/store';
 import Turnstile from '../../features/auth/Turnstile.astro';
 import { authConfigured } from '../../features/auth/derive';
 import { resolveAdmin, SESSION_COOKIE } from '../../features/auth/adminSession';
-import { isValidEmail, issueLink, normalizeEmail, recentLoginLink } from '../../features/auth/links';
-import { getUserByEmail, legacyResetPending } from '../../features/auth/users';
+import { issueLink, padIssue, recentLoginLink } from '../../features/auth/links';
+import { getUserByEmail, type AdminUser } from '../../features/auth/users';
 import { deliverAdminLink } from '../../features/auth/delivery';
+import { LOGIN_LINK_MINUTES, requestSignInLinks, type SignInDeps } from '../../features/auth/signin';
+import { SIGNIN_COPY } from '../../features/auth/signinPages';
 import { adminPath } from '../../config/addressing';
 
-// Admin sign-in is by emailed single-use link: no password exists or is checked (PBKDF2 does not fit the 10 ms CPU
-// limit). The form always answers the same way, so it cannot be used to find out which addresses are admins.
+// Admin sign-in on a store's own address is by emailed single-use link: no password exists or is checked. The form
+// answers every address the same way, in about the same time (features/auth/signin.ts), so it cannot be used to find
+// out which addresses are admins. The platform host's generic sign-in (middleware.ts) gives the same answers.
 
 // Already signed in -> straight to the admin.
 if (await resolveAdmin(Astro.cookies.get(SESSION_COOKIE)?.value)) return Astro.redirect(adminPath(), 303);
@@ -21,7 +24,6 @@ if (await resolveAdmin(Astro.cookies.get(SESSION_COOKIE)?.value)) return Astro.r
 let error = '';
 let sent = false;
 const notConfigured = !authConfigured();
-const legacyReset = !notConfigured && (await legacyResetPending());
 
 if (Astro.request.method === 'POST' && !notConfigured) {
   const form = await Astro.request.formData();
@@ -34,21 +36,27 @@ if (Astro.request.method === 'POST' && !notConfigured) {
     tsSecret,
     Astro.request.headers.get('CF-Connecting-IP'),
   );
-  const email = normalizeEmail(form.get('email')?.toString() ?? '');
 
   if (!tsOk) {
-    error = 'Verification failed — please try again.';
-  } else if (!isValidEmail(email)) {
-    error = 'Enter a valid email address.';
+    error = SIGNIN_COPY.botCheck;
   } else {
-    // Same answer whether or not the address belongs to an admin. A link goes out only for an active user, and at
-    // most one per minute per address (the rate limiter already throttles the client).
-    const user = await getUserByEmail(email);
-    if (user && user.status === 'active' && !(await recentLoginLink(email))) {
-      const link = await issueLink({ kind: 'login', email, issuedBy: 'self' });
-      await deliverAdminLink({ email, token: link.token, kind: 'login', origin: Astro.url.origin });
-    }
-    sent = true;
+    // A link goes out only for an active user, and at most one per minute per address (the rate limiter already
+    // throttles the client). Every other case does the same kind of work and gets the same page.
+    const deps: SignInDeps<AdminUser> = {
+      findAccounts: async (email) => {
+        const user = await getUserByEmail(email);
+        return user && user.status === 'active' ? [user] : [];
+      },
+      recentLink: (_user, email) => recentLoginLink(email),
+      issue: (_user, email) => issueLink({ kind: 'login', email, issuedBy: 'self' }),
+      deliver: (_user, email, token) => deliverAdminLink({ email, token, kind: 'login', origin: Astro.url.origin }),
+      pad: padIssue,
+      // The email goes out after the response, so a slow provider does not make an admin's address answer slower.
+      defer: (work) => Astro.locals.cfContext?.waitUntil?.(work),
+    };
+    const outcome = await requestSignInLinks(form.get('email')?.toString() ?? '', deps);
+    if (outcome === 'bad-email') error = SIGNIN_COPY.badEmail;
+    else sent = true;
   }
 }
 ---
@@ -66,15 +74,6 @@ if (Astro.request.method === 'POST' && !notConfigured) {
     }
 
     {
-      legacyReset && (
-        <p class="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          This store used a password sign-in that has been retired. Ask the platform administrator for an owner
-          invitation.
-        </p>
-      )
-    }
-
-    {
       error && (
         <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {error}
@@ -85,8 +84,7 @@ if (Astro.request.method === 'POST' && !notConfigured) {
     {
       sent ? (
         <p class="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">
-          If that address belongs to an admin of this store, a sign-in link is on its way. It works once and expires
-          in 15 minutes.
+          {SIGNIN_COPY.sent(LOGIN_LINK_MINUTES)}
         </p>
       ) : (
         <form method="POST" action={adminPath('/login')} class="space-y-4">

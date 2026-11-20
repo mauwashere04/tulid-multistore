@@ -148,19 +148,36 @@ describe('path mode: /app is shared, so the store comes from the session', () =>
     expect(a.kind === 'tenant' && a.links.adminQuery).toBeUndefined();
   });
 
-  it('asks which store when nothing says', async () => {
-    expect(await resolve(PLATFORM_HOST, '/app')).toEqual({ kind: 'choose-store' });
-    expect(await resolve(PLATFORM_HOST, '/app/login')).toEqual({ kind: 'choose-store' });
-    expect(await resolve(PLATFORM_HOST, '/app/orders', { adminCookie: signedFor('nosuchstore') })).toEqual({ kind: 'choose-store' });
+  it('has no store picker: with no session, /app is the generic email-only sign-in whatever the visitor typed', async () => {
+    expect(await resolve(PLATFORM_HOST, '/app/login')).toEqual({ kind: 'platform-signin' });
+    expect(await resolve(PLATFORM_HOST, '/app')).toEqual({ kind: 'redirect', to: '/app/login', temporary: true });
+    expect(await resolve(PLATFORM_HOST, '/app/orders', { adminCookie: signedFor('nosuchstore') })).toEqual({
+      kind: 'redirect',
+      to: '/app/login',
+      temporary: true,
+    });
   });
 
-  it('lets the sign-in pages name the store in the URL, by slug or by the link token', async () => {
-    const login = await resolve(PLATFORM_HOST, '/app/login?store=acme');
-    expect(login).toMatchObject({ kind: 'tenant', inner: '/app/login', links: { adminQuery: 'store=acme' } });
+  it('does not read ?store=: a store that exists and one that does not get the same answer, naming neither', async () => {
+    const real = await resolve(PLATFORM_HOST, '/app/login?store=acme');
+    const missing = await resolve(PLATFORM_HOST, '/app/login?store=nosuchstore');
+    expect(real).toEqual({ kind: 'platform-signin' });
+    expect(missing).toEqual(real);
+    expect(JSON.stringify(real)).not.toContain('acme');
+    const realRedirect = await resolve(PLATFORM_HOST, '/app/orders?store=acme');
+    const missingRedirect = await resolve(PLATFORM_HOST, '/app/orders?store=nosuchstore');
+    expect(realRedirect).toEqual({ kind: 'redirect', to: '/app/login', temporary: true });
+    expect(missingRedirect).toEqual(realRedirect);
+  });
+
+  it('finds the store of an emailed link by its token, and answers a token that names no store like any bad link', async () => {
     const verify = await resolve(PLATFORM_HOST, `/app/verify?token=${signedFor('beta')}`);
     expect(verify.kind === 'tenant' && verify.tenant.id).toBe('beta');
-    // A store named in the URL does not open any other admin page; it only leads to that store's sign-in.
-    expect(await resolve(PLATFORM_HOST, '/app/orders?store=acme')).toEqual({ kind: 'redirect', to: '/app/login', temporary: true });
+    const unknown = await resolve(PLATFORM_HOST, `/app/verify?token=${signedFor('nosuchstore')}`);
+    expect(unknown).toEqual({ kind: 'platform-signin', invalidLink: true });
+    expect(await resolve(PLATFORM_HOST, `/app/jump?token=${signedFor('nosuchstore')}`)).toEqual(unknown);
+    // A forged hint on the sign-in page itself finds nothing: it cannot be used to see whether a store exists.
+    expect(await resolve(PLATFORM_HOST, `/app/login?token=${signedFor('beta')}`)).toEqual({ kind: 'platform-signin' });
   });
 
   it('the URL cannot switch an existing session to another store outside the sign-in pages', async () => {

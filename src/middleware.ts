@@ -29,11 +29,17 @@ import {
 import { addCacheTags, responseCacheTags } from './features/cache/tags';
 import { normalizeSearchQuery } from './features/search/query';
 import { isForbiddenFormOrigin } from './features/auth/formOrigin';
-import { ensureDevInstrumentation, listTenants } from './features/tenant/registry';
+import { activeTenantById, ensureDevInstrumentation, type TenantEntry } from './features/tenant/registry';
 import { platformRobotsTxt } from './features/tenant/storeUrl';
 import { resolveAddress } from './features/tenant/addressing';
 import { ADDRESSING, getBaseOrigin, toPublicPath, toPublicSrcset, type LinkContext } from './config/addressing';
-import { platformDb, runWithTenant, tenantDb } from './features/tenant/context';
+import { findStoresForAdminEmail, platformDb, runWithTenant, tenantDb } from './features/tenant/context';
+import { authConfigured, deriveSecret } from './features/auth/derive';
+import { hmacHex } from './features/auth/hmac';
+import { issueLink, recentLoginLink } from './features/auth/links';
+import { deliverAdminLink } from './features/auth/delivery';
+import { platformSignInForm, platformSignInReply, type SignInDeps, type SignInReply } from './features/auth/signin';
+import { SIGNIN_HEADERS, invalidLinkBody, neutralDocument } from './features/auth/signinPages';
 import { PLATFORM_COOKIE, resolveOperator } from './features/platform/platformAuth';
 import { PLATFORM_HOST_DEV_PATHS } from './dev-routes/paths';
 import { THEME_LIVE_SQL, toThemeInstall, type ThemeInstallRow } from './features/theme/installs';
@@ -405,11 +411,82 @@ function redirectTo(context: APIContext, to: string, temporary = false): Respons
   return new Response(null, { status, headers: { location, 'cache-control': 'no-store' } });
 }
 
-/** /app on the shared platform host with no session and no store named: ask which store to sign in to. */
-function chooseStorePage(): Response {
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Sign in to your store</title></head><body style="font-family:system-ui,sans-serif;max-width:24rem;margin:15vh auto;padding:0 1rem"><h1 style="font-size:1.25rem">Sign in to your store</h1><form method="GET" action="${ADDRESSING.adminPrefix}/login"><label for="store">Store address</label><br><input id="store" name="store" required pattern="[a-z0-9-]{3,40}" autocomplete="off" style="width:100%;padding:.5rem;margin:.5rem 0;box-sizing:border-box"><button type="submit" style="padding:.5rem 1rem">Continue</button></form></body></html>`;
-  return new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+/**
+ * The cost of issuing a link, spent when there is no account to issue one for: an HMAC, a database read and a database
+ * write against the registry (a delete that matches no row). It keeps an unknown address from answering faster than a real
+ * one. Approximate by design; see features/auth/signin.ts.
+ */
+async function padPlatformSignIn(): Promise<void> {
+  await hmacHex(await deriveSecret('link', '_pad'), 'pad');
+  const db = platformDb();
+  await db.batch([db.prepare('DELETE FROM tenant_slug_history WHERE 0'), db.prepare('SELECT 1 FROM tenants LIMIT 1')]);
 }
+
+/**
+ * /app/login on the shared platform host with no session: the generic sign-in. The page asks for an email and nothing else
+ * (there is no store picker, and `?store=` is not read). The same answer comes back whether or not the address belongs to
+ * any store; when it does, one link per store it administers is emailed to it, each sent through that store's own
+ * provider, so a person with several stores sees only their own, in their own inbox.
+ */
+async function platformSignIn(context: APIContext, invalidLink: boolean): Promise<Response> {
+  const login = `${ADDRESSING.adminPrefix}/login`;
+  const respond = (reply: SignInReply) => new Response(reply.html, { status: reply.status, headers: reply.headers });
+
+  if (invalidLink) {
+    return respond({
+      status: 200,
+      headers: { ...SIGNIN_HEADERS },
+      html: neutralDocument('Sign in', invalidLinkBody('Sign in', login)),
+    });
+  }
+  if (context.request.method !== 'POST') return respond(platformSignInForm(login));
+
+  if (isForbiddenFormOrigin(context.request, context.url)) {
+    return new Response(`Cross-site ${context.request.method} form submissions are forbidden`, { status: 403 });
+  }
+  try {
+    if (!(await checkRateLimit(env.AUTH_RATE_LIMITER, context.request, login))) return rateLimitedResponse(login);
+  } catch (error) {
+    console.error(JSON.stringify({ event: 'rate_limit_error', bucket: 'auth', path: login, message: error instanceof Error ? error.message : String(error) }));
+  }
+
+  const form = await context.request.formData().catch(() => null);
+  const email = String(form?.get('email') ?? '');
+  // A server that cannot sign links answers like any other: nothing about the setup is shown to a visitor.
+  if (!authConfigured()) {
+    console.error(JSON.stringify({ event: 'platform_signin_unconfigured' }));
+    return respond(await platformSignInReply(email, NO_ACCOUNTS, login));
+  }
+  const deps: SignInDeps<TenantEntry> = {
+    findAccounts: async (address) => {
+      const stores: TenantEntry[] = [];
+      for (const id of await findStoresForAdminEmail(address)) {
+        const tenant = await activeTenantById(id, platformDb());
+        if (tenant) stores.push(tenant);
+      }
+      return stores;
+    },
+    recentLink: (tenant, address) => runWithTenant(tenant, () => recentLoginLink(address)),
+    issue: (tenant, address) => runWithTenant(tenant, () => issueLink({ kind: 'login', email: address, issuedBy: 'self' })),
+    deliver: (tenant, address, token) => runWithTenant(tenant, () => deliverAdminLink({ email: address, token, kind: 'login' })),
+    pad: padPlatformSignIn,
+    defer: (work) => {
+      const waitUntil = context.locals.cfContext?.waitUntil?.bind(context.locals.cfContext);
+      if (waitUntil) waitUntil(work);
+    },
+  };
+  return respond(await platformSignInReply(email, deps, login));
+}
+
+/** No accounts, no work: used only when the server cannot sign links, so the reply still has the same shape. */
+const NO_ACCOUNTS: SignInDeps<never> = {
+  findAccounts: async () => [],
+  recentLink: async () => false,
+  issue: async () => ({ token: '' }),
+  deliver: async () => undefined,
+  pad: async () => undefined,
+  defer: () => undefined,
+};
 
 interface RewriterElement {
   getAttribute(name: string): string | null;
@@ -504,10 +581,11 @@ const addressing = defineMiddleware(async (context, next) => {
     case 'landing':
       // There is no public landing page yet: the platform host's front door is the operator console.
       return withSecurityHeaders(redirectTo(context, ADDRESSING.operatorPrefix, true));
-    case 'choose-store':
-      return withSecurityHeaders(chooseStorePage());
+    case 'platform-signin':
+      return withSecurityHeaders(await platformSignIn(context, address.invalidLink === true));
     case 'platform-robots': {
-      const body = platformRobotsTxt(getBaseOrigin() || context.url.origin, await listTenants(platformDb()));
+      // Lists no store: the platform host does not tell an anonymous visitor which stores it serves.
+      const body = platformRobotsTxt(getBaseOrigin() || context.url.origin);
       return withSecurityHeaders(
         new Response(body, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=300' } }),
       );

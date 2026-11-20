@@ -4,6 +4,7 @@ import PlatformLayout from '../../layouts/PlatformLayout.astro';
 import { consumePlatformLink, readPlatformLink, startOperatorSession } from '../../features/platform/platformAuth';
 import { platformAudit } from '../../features/platform/actions';
 import { operatorPath } from '../../config/addressing';
+import { SIGNIN_COPY } from '../../features/auth/signinPages';
 
 // GET shows a confirmation button only (mail scanners fetch GET URLs); POST spends the link and starts the session.
 const secure = Astro.url.protocol === 'https:';
@@ -15,7 +16,7 @@ if (Astro.request.method === 'POST') {
   token = String(form.get('token') ?? '');
   const email = await consumePlatformLink(token);
   if (!email) {
-    failure = 'This link is invalid, expired, or already used. Request a new one.';
+    failure = SIGNIN_COPY.invalidLink;
   } else {
     await startOperatorSession(Astro.cookies, email, secure);
     await platformAudit(email, 'login', null);
@@ -32,7 +33,7 @@ const preview = failure ? null : await readPlatformLink(token);
       failure || !preview ? (
         <>
           <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            {failure || 'This link is invalid, expired, or already used. Request a new one.'}
+            {failure || SIGNIN_COPY.invalidLink}
           </p>
           <a href={operatorPath('/login')} class="text-sm underline">Back to sign in</a>
         </>
