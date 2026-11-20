@@ -11,7 +11,10 @@ vi.mock('../settings/db', () => ({ getStoreSettings: vi.fn() }));
 vi.mock('./orderConfirmation', () => ({
   orderConfirmationEmail: vi.fn(() => ({ to: 'c@x', subject: 'r', html: '', text: '' })),
   orderNotificationEmail: vi.fn(() => ({ to: 'o@x', subject: 'n', html: '', text: '' })),
+  orderShippedEmail: vi.fn(() => ({ to: 'c@x', subject: 's', html: '', text: '' })),
 }));
+// The store's own email wording (Admin → Emails) lives in D1; the state machine under test does not read it.
+vi.mock('./wordingStore', () => ({ loadEmailWording: vi.fn(async () => ({})) }));
 vi.mock('../orders/guestAccess.ts', () => ({
   guestOrderUrl: vi.fn(async () => null),
   getGuestAccess: vi.fn(async () => null),
@@ -21,6 +24,8 @@ import { deliverOrderNotifications } from './outbox';
 import { getEmailProvider } from './index';
 import { getOrder, listOrderItemsWithImages } from '../orders/db';
 import { getGuestAccess } from '../orders/guestAccess.ts';
+import { orderConfirmationEmail, orderNotificationEmail, orderShippedEmail } from './orderConfirmation';
+import { loadEmailWording } from './wordingStore';
 
 interface Row {
   order_id: number;
@@ -329,5 +334,55 @@ describe('deliverOrderNotifications', () => {
     rows[1].state = 'sent';
     await deliverOrderNotifications(fakeDb(rows), 7, 'https://x', SETTINGS);
     expect(rows[0].state).toBe('sent');
+  });
+
+  describe("the store's own email wording", () => {
+    const argsOf = (fn: unknown, call = 0) => (vi.mocked(fn as () => unknown).mock.calls[call] ?? []) as unknown[];
+
+    it('builds the customer receipt with it, once for the pass, and the owner notification without it', async () => {
+      const wording = { order_confirmation: { subject: 'Thanks {{customer_name}}' } };
+      vi.mocked(loadEmailWording).mockResolvedValueOnce(wording as never);
+      await deliverOrderNotifications(fakeDb(freshRows()), 7, 'https://x', SETTINGS);
+
+      expect(argsOf(orderConfirmationEmail)[6]).toBe(wording);
+      // (order, items, notifyTo, origin, storeName, adminLink, imageDelivery): the owner's email is not customer wording.
+      expect(argsOf(orderNotificationEmail)).toHaveLength(7);
+      expect(loadEmailWording).toHaveBeenCalledTimes(1);
+    });
+
+    it('is not read at all when only the owner is emailed', async () => {
+      vi.mocked(getOrder).mockResolvedValue({ ...ORDER, payment_method: 'demo' } as never);
+      await deliverOrderNotifications(fakeDb(freshRows()), 7, 'https://x', SETTINGS);
+      expect(loadEmailWording).not.toHaveBeenCalled();
+    });
+
+    it('builds the shipped notice and the new-link email with it', async () => {
+      const ordPublicId = 'ord_h5tm8qp3vn';
+      const wording = {
+        order_link_reissued: { subject: 'Fresh link from {{store_name}}' },
+        order_shipped: { subject: 'On its way' },
+      };
+      vi.mocked(loadEmailWording).mockResolvedValueOnce(wording as never);
+      vi.mocked(getOrder).mockResolvedValue({ ...ORDER, public_id: ordPublicId, fulfillment_status: 'fulfilled' } as never);
+      vi.mocked(getGuestAccess).mockResolvedValue({
+        order_public_id: ordPublicId,
+        access_token: 'otk_zZ11abCDefGHijKLmnpQ',
+        generation: 1,
+        created_at: '',
+        rotated_at: null,
+      } as never);
+      const rows: Row[] = [
+        { order_id: 7, kind: 'order-shipped', state: 'pending', attempts: 0, lease_expires_at: null, last_error: null },
+        { order_id: 7, kind: 'guest-link-reissue:1', state: 'pending', attempts: 0, lease_expires_at: null, last_error: null },
+      ];
+      await deliverOrderNotifications(fakeDb(rows), 7, 'https://x', SETTINGS);
+
+      expect(rows.map((r) => r.state)).toEqual(['sent', 'sent']);
+      expect(argsOf(orderShippedEmail)[3]).toBe(wording);
+      // The new-link email is built for real here: its subject is the store's, with the tag filled in.
+      const subjects = send.mock.calls.map(([message]) => message.subject);
+      expect(subjects).toContain('Fresh link from Test Shop');
+      expect(loadEmailWording).toHaveBeenCalledTimes(1);
+    });
   });
 });

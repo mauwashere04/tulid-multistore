@@ -3,6 +3,7 @@ import type { Order } from '../orders/db';
 import { orderReference } from '../orders/number';
 import type { EmailMessage } from './provider';
 import { PALETTE, emailShell, emailButton, escapeHtml } from './layout';
+import { customerNameOf, resolveWording, wordingHtml, type EmailWording } from './wording';
 
 /**
  * Build the guest-link reissue email. Sent when support rotates an order's
@@ -16,33 +17,43 @@ export function guestLinkReissueEmail(
   order: Order,
   storeName: string,
   guestOrderUrl: string,
+  /** The store's own wording (Admin → Emails). Absent or empty parts use the built-in text below. */
+  wording?: EmailWording | null,
 ): EmailMessage {
   const num = orderReference(order.public_id, order.id, getConfig().orderNumber);
+  const w = resolveWording(wording, 'order_link_reissued', {
+    store_name: storeName,
+    order_number: num,
+    customer_name: customerNameOf(order),
+    customer_email: order.email ?? '',
+  });
 
   const text = [
-    `Here is a fresh link to your ${storeName} order #${num}.`,
+    w.heading ?? `Here is a fresh link to your ${storeName} order #${num}.`,
+    ...(w.intro ? [``, w.intro] : []),
     ``,
     `Any links from earlier emails no longer work — use this one from now on:`,
     guestOrderUrl,
     ``,
-    `If you didn't ask for a new link, you can ignore this email; the new link`,
-    `still shows your order as usual.`,
+    ...(w.footerNote
+      ? [w.footerNote]
+      : [`If you didn't ask for a new link, you can ignore this email; the new link`, `still shows your order as usual.`]),
   ].join('\n');
 
   const html = emailShell({
     storeName,
-    heading: 'Your new order link',
-    subheading: `A fresh link for order #${escapeHtml(num)}.`,
+    heading: w.heading ?? 'Your new order link',
+    subheading: w.intro !== undefined ? wordingHtml(w.intro) : `A fresh link for order #${escapeHtml(num)}.`,
     body:
       `<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:${PALETTE.muted};">` +
       `Any links from earlier emails no longer work — use this one from now on.</p>` +
-      emailButton(guestOrderUrl, 'View your order'),
-    footer: `If you didn't ask for a new link, you can ignore this email.`,
+      emailButton(guestOrderUrl, w.buttonLabel ?? 'View your order'),
+    footer: w.footerNote !== undefined ? wordingHtml(w.footerNote) : `If you didn't ask for a new link, you can ignore this email.`,
   });
 
   return {
     to: order.email!,
-    subject: `Your new ${storeName} order link (#${num})`,
+    subject: w.subject ?? `Your new ${storeName} order link (#${num})`,
     html,
     text,
   };

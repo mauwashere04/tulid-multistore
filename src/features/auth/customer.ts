@@ -5,6 +5,7 @@ import { getConfig } from '../../config';
 import { getSetting } from '../settings/db';
 import { getEmailProvider } from '../email';
 import { loginLinkEmail } from '../email/loginLink';
+import { loadEmailWording } from '../email/wordingStore';
 import { signToken, verifyToken } from './token';
 import { authConfigured, deriveSecret } from './derive';
 
@@ -64,7 +65,8 @@ export async function requestLogin(email: string, _origin?: string): Promise<voi
   if (emailer) {
     try {
       const storeName = (await getSetting(tenantDb(), 'store_name')) || getConfig().storeName;
-      await emailer.send(loginLinkEmail(addr, link, storeName));
+      // This store's own wording for the sign-in email (Admin → Emails); never throws, falls back to the built-in text.
+      await emailer.send(loginLinkEmail(addr, link, storeName, await loadEmailWording(tenantDb())));
     } catch (err) {
       console.error('Login email failed:', err);
     }

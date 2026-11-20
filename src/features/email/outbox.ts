@@ -18,6 +18,8 @@ import { getOrder, listOrderItemsWithImages } from '../orders/db';
 import { getEmailProvider } from './index';
 import { orderConfirmationEmail, orderNotificationEmail, orderShippedEmail } from './orderConfirmation';
 import { guestLinkReissueEmail } from './guestLinkReissue';
+import { loadEmailWording } from './wordingStore';
+import type { EmailWording } from './wording';
 import { guestOrderUrl, getGuestAccess, sweepAbandonedGuestAccess } from '../orders/guestAccess.ts';
 import { shouldSendCustomerOrderEmail } from './orderPolicy';
 import { tryCurrentTenant } from '../tenant/context';
@@ -76,6 +78,9 @@ export async function deliverOrderNotifications(
   const s = settings ?? (await getStoreSettings(db));
   let order: Awaited<ReturnType<typeof getOrder>> | undefined;
   let items: Awaited<ReturnType<typeof listOrderItemsWithImages>> | undefined;
+  // This store's own wording for its customer emails (Admin → Emails), read once per pass and only if a customer email is
+  // built. loadEmailWording never throws: a store whose wording cannot be read sends the built-in text.
+  let wording: EmailWording | undefined;
 
   // The order's own undelivered rows, not the fixed kind list: reissue rows
   // carry versioned kinds (guest-link-reissue:<generation>) that a fixed list
@@ -131,7 +136,8 @@ export async function deliverOrderNotifications(
         }
         // Customer email is an allowlisted token position (the ONLY delivery
         // path for a reissued credential — admin output never shows it).
-        const msg = guestLinkReissueEmail(order, storeName, `${origin}/order/${access.access_token}`);
+        wording ??= await loadEmailWording(db);
+        const msg = guestLinkReissueEmail(order, storeName, `${origin}/order/${access.access_token}`, wording);
         await emailer.send({ ...msg, idempotencyKey: `${kind}/${order.public_id ?? orderId}` });
         await markSent(db, orderId, kind, attempts);
         continue;
@@ -149,7 +155,8 @@ export async function deliverOrderNotifications(
           await markSkipped(db, orderId, kind, attempts);
           continue;
         }
-        const msg = orderShippedEmail(order, storeName, await guestOrderUrl(db, order.public_id, origin));
+        wording ??= await loadEmailWording(db);
+        const msg = orderShippedEmail(order, storeName, await guestOrderUrl(db, order.public_id, origin), wording);
         await emailer.send({ ...msg, idempotencyKey: `${kind}/${order.public_id ?? orderId}` });
         await markSent(db, orderId, kind, attempts);
         continue;
@@ -164,6 +171,7 @@ export async function deliverOrderNotifications(
         continue;
       }
       items ??= await listOrderItemsWithImages(db, orderId);
+      if (kind === 'customer-receipt') wording ??= await loadEmailWording(db);
       const msg =
         kind === 'customer-receipt'
           ? orderConfirmationEmail(
@@ -175,6 +183,7 @@ export async function deliverOrderNotifications(
               // Tokenized guest link — customer email is an allowlisted token
               // position. The owner notification links to admin instead.
               await guestOrderUrl(db, order.public_id, origin),
+              wording,
             )
           : orderNotificationEmail(order, items, notifyTo!, origin, storeName, adminOrderLink(order.public_id ?? order.id), s.imageDelivery);
       // Keyed on public_id, not the row id: D1 ids restart per store, so two

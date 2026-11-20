@@ -1,0 +1,88 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import EmailWordingForm from '../../features/email/EmailWordingForm.astro';
+import { tenantDb } from '../../features/tenant/context';
+import { getConfig } from '../../config';
+import { adminApiPath, adminPath } from '../../config/addressing';
+import { getStoreSettings } from '../../features/settings/db';
+import { getEmailProvider } from '../../features/email';
+import { EMAIL_KINDS, EMAIL_SPECS, EMPTY_WORDING, type EmailKind, type WordingValues } from '../../features/email/wording';
+import { listEmailWording } from '../../features/email/wordingStore';
+import { takeEmailDraft } from '../../features/email/wordingDraft';
+
+/**
+ * Admin → Emails: the wording of every email the store sends to its customers (order confirmation, shipped, refunds, a new
+ * order link, the customer sign-in link). Each has five parts the owner can replace (subject, heading, intro, button label and
+ * footer note), with a live preview, merge tags and a reset per part. Empty means the built-in text, which is what the store
+ * has always sent. The From name and address are not here: they stay in Settings.
+ *
+ * The forms post to the Emails API, which checks everything before it writes anything. A refused save comes back here as a
+ * short-lived draft cookie (wordingDraft.ts) so the form shows what was typed with its errors; a success or a reset sets a
+ * one-time flash message. This page only reads.
+ */
+const tenant = tenantDb();
+const settings = Astro.locals.settings ?? (await getStoreSettings(tenant));
+const storeName = settings.storeName ?? getConfig().storeName;
+const saved = await listEmailWording(tenant);
+const draft = takeEmailDraft(Astro.cookies);
+const emailReady = (await getEmailProvider(settings)) !== null;
+
+const flash = Astro.cookies.get('flash')?.value ?? null;
+if (flash) Astro.cookies.delete('flash', { path: adminPath('/emails') });
+const refused = draft !== null && Object.keys(draft.errors).length > 0;
+
+const valuesFor = (kind: EmailKind): WordingValues =>
+  draft?.kind === kind ? draft.values : { ...EMPTY_WORDING, ...saved[kind] };
+// Written here because braces in the page text would be read as an expression.
+const tagExample = '{{order_number}}';
+---
+
+<AdminLayout title="Emails" active="emails">
+  <h1 class="mb-1 font-serif text-3xl tracking-tight">Emails</h1>
+  <p class="mb-2 max-w-3xl text-sm text-gray-500">
+    Change the wording of the emails your store sends to customers. Leave a part empty to keep the built-in text. Use tags such
+    as <code class="rounded bg-gray-100 px-1 py-0.5 text-gray-600">{tagExample}</code> to put the order number, your store name and
+    so on into the text. Your From name and address are not changed here.
+  </p>
+
+  {
+    !emailReady && (
+      <p class="mb-4 max-w-3xl rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        Email sending is not set up for this store yet, so none of these emails are sent. You can still prepare the wording.
+        Set up email in <a class="underline" href={adminPath('/settings')}>Settings</a>.
+      </p>
+    )
+  }
+  {
+    flash && (
+      <p data-flash role="status" class="mb-6 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700">
+        {flash}
+      </p>
+    )
+  }
+  {
+    refused && (
+      <p role="alert" class="mb-6 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        Nothing was saved. Fix the highlighted fields and save again.
+      </p>
+    )
+  }
+
+  <nav aria-label="Emails" class="mb-6 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+    {EMAIL_KINDS.map((kind) => <a class="text-gray-600 underline underline-offset-2 hover:text-brand" href={`#${kind}`}>{EMAIL_SPECS[kind].label}</a>)}
+  </nav>
+
+  <div class="space-y-8">
+    {
+      EMAIL_KINDS.map((kind) => (
+        <EmailWordingForm
+          spec={EMAIL_SPECS[kind]}
+          values={valuesFor(kind)}
+          errors={draft?.kind === kind ? draft.errors : {}}
+          storeName={storeName}
+          action={adminApiPath('/emails')}
+        />
+      ))
+    }
+  </div>
+</AdminLayout>

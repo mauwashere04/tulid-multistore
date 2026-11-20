@@ -7,6 +7,7 @@ import {
 } from '../products/image';
 import { carrierName, trackingUrl } from '../orders/tracking';
 import type { EmailMessage } from './provider';
+import { customerNameOf, resolveWording, wordingHtml, type EmailWording } from './wording';
 import {
   PALETTE,
   emailShell,
@@ -73,19 +74,29 @@ export function orderConfirmationEmail(
   imageDelivery: ImageDelivery = 'original',
   /** Tokenized guest link (allowlisted email position); null = omit the link. */
   guestOrderUrl?: string | null,
+  /** The store's own wording (Admin → Emails). Absent or empty parts use the built-in text below. */
+  wording?: EmailWording | null,
 ): EmailMessage {
   const cfg = getConfig();
   const num = orderReference(order.public_id, order.id, cfg.orderNumber);
   const money = (cents: number) => formatPrice(cents, order.currency);
   const orderUrl = guestOrderUrl ?? null;
   const hasDigital = items.some((item) => Boolean(item.file_key));
+  const w = resolveWording(wording, 'order_confirmation', {
+    store_name: storeName,
+    order_number: num,
+    customer_name: customerNameOf(order),
+    customer_email: order.email ?? '',
+    order_total: money(order.amount_total_cents),
+  });
 
   const rows = items.map(
     (it) => `${it.name} × ${it.quantity}: ${money(it.price_cents * it.quantity)}`,
   );
 
   const text = [
-    `Thanks for your order!`,
+    w.heading ?? `Thanks for your order!`,
+    ...(w.intro ? [``, w.intro] : []),
     ``,
     `Order #${num}, ${storeName}`,
     ``,
@@ -95,13 +106,15 @@ export function orderConfirmationEmail(
     ...(order.tax_cents > 0 ? [`Tax: ${money(order.tax_cents)}`] : []),
     `Total: ${money(order.amount_total_cents)}`,
     ...(hasDigital && orderUrl ? [``, `Your download is ready.`] : []),
-    ...(orderUrl ? [``, `View your order: ${orderUrl}`] : []),
+    ...(orderUrl ? [``, `${w.buttonLabel ?? 'View your order'}: ${orderUrl}`] : []),
+    ...(w.footerNote ? [``, w.footerNote] : []),
   ].join('\n');
 
   const html = emailShell({
     storeName,
-    heading: 'Thanks for your order',
-    subheading: `Order #${num} is confirmed. We'll email you again when it ships.`,
+    heading: w.heading ?? 'Thanks for your order',
+    subheading:
+      w.intro !== undefined ? wordingHtml(w.intro) : `Order #${num} is confirmed. We'll email you again when it ships.`,
     body:
       emailItemsTable(
         items.map((it) => ({
@@ -115,13 +128,13 @@ export function orderConfirmationEmail(
       (hasDigital && orderUrl
         ? `<p style="margin:20px 0 0;font-size:14px;">Your download is ready.</p>`
         : '') +
-      (orderUrl ? emailButton(orderUrl, 'View your order') : ''),
-    footer: `Questions about this order? Just reply to this email.`,
+      (orderUrl ? emailButton(orderUrl, w.buttonLabel ?? 'View your order') : ''),
+    footer: w.footerNote !== undefined ? wordingHtml(w.footerNote) : `Questions about this order? Just reply to this email.`,
   });
 
   return {
     to: order.email!,
-    subject: `Your ${storeName} order #${num}`,
+    subject: w.subject ?? `Your ${storeName} order #${num}`,
     html,
     text,
   };
@@ -207,23 +220,35 @@ export function orderShippedEmail(
   storeName: string,
   /** Tokenized guest link (allowlisted email position); null = omit the link. */
   guestOrderUrl?: string | null,
+  /** The store's own wording (Admin → Emails). Absent or empty parts use the built-in text below. */
+  wording?: EmailWording | null,
 ): EmailMessage {
   const cfg = getConfig();
   const num = orderReference(order.public_id, order.id, cfg.orderNumber);
   const url = trackingUrl(order.tracking_carrier, order.tracking_number);
   const orderUrl = guestOrderUrl ?? null;
+  const w = resolveWording(wording, 'order_shipped', {
+    store_name: storeName,
+    order_number: num,
+    customer_name: customerNameOf(order),
+    customer_email: order.email ?? '',
+    carrier: order.tracking_number ? carrierName(order.tracking_carrier) : '',
+    tracking_number: order.tracking_number ?? '',
+  });
 
   const text = [
-    `Your order #${num} has shipped!`,
+    w.heading ?? `Your order #${num} has shipped!`,
+    ...(w.intro ? [``, w.intro] : []),
     ...(order.tracking_number
       ? [
           ``,
           `Carrier: ${carrierName(order.tracking_carrier)}`,
           `Tracking: ${order.tracking_number}`,
-          ...(url ? [`Track it: ${url}`] : []),
+          ...(url ? [`${w.buttonLabel ?? 'Track it'}: ${url}`] : []),
         ]
       : []),
-    ...(orderUrl ? [``, `View your order: ${orderUrl}`] : []),
+    ...(orderUrl ? [``, `${w.buttonLabel ?? 'View your order'}: ${orderUrl}`] : []),
+    ...(w.footerNote ? [``, w.footerNote] : []),
   ].join('\n');
 
   const trackingHtml = order.tracking_number
@@ -240,21 +265,26 @@ export function orderShippedEmail(
 
   const html = emailShell({
     storeName,
-    heading: 'Your order is on its way',
-    subheading: `Order #${num} shipped.`,
+    heading: w.heading ?? 'Your order is on its way',
+    subheading: w.intro !== undefined ? wordingHtml(w.intro) : `Order #${num} shipped.`,
     body:
       trackingHtml +
       (url
-        ? emailButton(url, 'Track your package')
+        ? emailButton(url, w.buttonLabel ?? 'Track your package')
         : orderUrl
-          ? emailButton(orderUrl, 'View your order')
+          ? emailButton(orderUrl, w.buttonLabel ?? 'View your order')
           : ''),
-    footer: orderUrl && url ? `Order details: <a href="${orderUrl}" style="color:${PALETTE.muted};">${orderUrl}</a>` : undefined,
+    footer:
+      w.footerNote !== undefined
+        ? wordingHtml(w.footerNote)
+        : orderUrl && url
+          ? `Order details: <a href="${orderUrl}" style="color:${PALETTE.muted};">${orderUrl}</a>`
+          : undefined,
   });
 
   return {
     to: order.email!,
-    subject: `Your ${storeName} order #${num} has shipped`,
+    subject: w.subject ?? `Your ${storeName} order #${num} has shipped`,
     html,
     text,
   };
@@ -275,6 +305,8 @@ export function orderRefundedEmail(
   storeName: string,
   /** Tokenized guest link (allowlisted email position); null = omit the link. */
   guestOrderUrl?: string | null,
+  /** The store's own wording (Admin → Emails). Absent or empty parts use the built-in text below. */
+  wording?: EmailWording | null,
 ): EmailMessage {
   const cfg = getConfig();
   const num = orderReference(order.public_id, order.id, cfg.orderNumber);
@@ -297,15 +329,27 @@ export function orderRefundedEmail(
   const priorLine =
     refundedCents > refundCents ? `Total refunded so far: ${money(refundedCents)}` : null;
 
+  // A whole-order refund and a partial one are two emails with their own wording.
+  const w = resolveWording(wording, full ? 'refund_full' : 'refund_partial', {
+    store_name: storeName,
+    order_number: num,
+    customer_name: customerNameOf(order),
+    customer_email: order.email ?? '',
+    refund_amount: money(refundCents),
+    total_refunded: money(refundedCents),
+  });
+
   const text = [
-    full ? `Your order #${num} has been refunded.` : `A refund was issued for order #${num}.`,
+    w.heading ?? (full ? `Your order #${num} has been refunded.` : `A refund was issued for order #${num}.`),
+    ...(w.intro ? [``, w.intro] : []),
     ``,
     `Refunded: ${money(refundCents)}`,
     ...(priorLine ? [priorLine] : []),
     ...(full ? [] : [`Still paid: ${money(remaining)}`]),
     ``,
     timing,
-    ...(orderUrl ? [``, `View your order: ${orderUrl}`] : []),
+    ...(orderUrl ? [``, `${w.buttonLabel ?? 'View your order'}: ${orderUrl}`] : []),
+    ...(w.footerNote ? [``, w.footerNote] : []),
   ].join('\n');
 
   const rows: TotalRow[] = [
@@ -316,8 +360,8 @@ export function orderRefundedEmail(
 
   const html = emailShell({
     storeName,
-    heading: full ? 'Your order has been refunded' : 'A refund is on its way',
-    subheading: `Order #${num}`,
+    heading: w.heading ?? (full ? 'Your order has been refunded' : 'A refund is on its way'),
+    subheading: w.intro !== undefined ? wordingHtml(w.intro) : `Order #${num}`,
     body:
       emailLabel('Refund') +
       `<table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px;">${rows
@@ -328,14 +372,17 @@ export function orderRefundedEmail(
         )
         .join('')}</table>` +
       `<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:${PALETTE.muted};">${escapeHtml(timing)}</p>` +
-      (orderUrl ? emailButton(orderUrl, 'View your order') : ''),
+      (orderUrl ? emailButton(orderUrl, w.buttonLabel ?? 'View your order') : ''),
+    footer: w.footerNote !== undefined ? wordingHtml(w.footerNote) : undefined,
   });
 
   return {
     to: order.email!,
-    subject: full
-      ? `Your ${storeName} order #${num} has been refunded`
-      : `A refund for your ${storeName} order #${num}`,
+    subject:
+      w.subject ??
+      (full
+        ? `Your ${storeName} order #${num} has been refunded`
+        : `A refund for your ${storeName} order #${num}`),
     html,
     text,
   };

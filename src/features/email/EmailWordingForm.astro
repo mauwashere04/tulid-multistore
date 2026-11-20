@@ -1,0 +1,231 @@
+---
+import {
+  FIELD_RULES,
+  FORM_FIELDS,
+  WORDING_FIELDS,
+  previewWording,
+  sampleTags,
+  type EmailSpec,
+  type WordingErrors,
+  type WordingValues,
+} from './wording';
+
+/**
+ * One email's editor on Admin → Emails: its five replaceable parts, the merge tags it has, a "Reset to default" button per
+ * part and a live preview with sample values. It posts to the Emails API (src/pages/app/api/emails.ts), which cleans and
+ * checks the fields BEFORE writing anything and, when it refuses, hands back what was typed with its errors (wordingDraft.ts).
+ *
+ * Without JavaScript it is a plain form: Save posts every part, "Reset to default" posts that one part, and the preview shows
+ * what is saved. With it, the preview follows what is typed, the counters and length errors update as you type, a tag can be
+ * clicked to insert it, and a value the server would refuse is not posted. The cleaning and the preview are the same functions
+ * the server and the message builders use (wording.ts), so what the preview says is what the email says.
+ */
+interface Props {
+  spec: EmailSpec;
+  values: WordingValues;
+  errors?: WordingErrors;
+  storeName: string;
+  action: string;
+}
+
+const { spec, values, errors = {}, storeName, action } = Astro.props;
+
+// Tag and template text contains braces, which Astro would read as an expression: build it here.
+const tagText = (name: string) => '{{' + name + '}}';
+const preview = previewWording(spec, values, sampleTags(spec, storeName));
+const input = 'w-full rounded-md border px-3 py-2 text-sm text-gray-900 focus:border-brand focus:outline-none';
+const border = (field: keyof WordingValues) => (errors[field] ? 'border-red-400' : 'border-gray-300');
+const labelClass = 'text-xs uppercase tracking-widest text-gray-400';
+const defaultLine = (field: keyof WordingValues) =>
+  spec.defaults[field] === '' ? 'None of its own.' : spec.defaults[field];
+---
+
+<section id={spec.kind} class="rounded-lg border border-gray-200 bg-white p-4 sm:p-6">
+  <h2 class="font-serif text-xl tracking-tight">{spec.label}</h2>
+  <p class="mb-4 text-sm text-gray-500">{spec.when}</p>
+
+  <form
+    method="POST"
+    action={action}
+    novalidate
+    data-email-form
+    data-kind={spec.kind}
+    data-store-name={storeName}
+    class="grid gap-6 lg:grid-cols-2"
+  >
+    <input type="hidden" name="kind" value={spec.kind} />
+    {/* Pressing Enter in a field submits the FIRST submit button in the form. That must be Save, never a reset. */}
+    <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>
+
+    <div class="space-y-5">
+      {
+        WORDING_FIELDS.map((field) => {
+          const rule = FIELD_RULES[field];
+          const name = FORM_FIELDS[field];
+          const id = `${spec.kind}-${name}`;
+          const value = values[field];
+          return (
+            <div data-field-block={field}>
+              <div class="flex items-center justify-between gap-3">
+                <label for={id} class={labelClass}>{rule.label}</label>
+                <button
+                  type="submit"
+                  name="_reset"
+                  value={field}
+                  formnovalidate
+                  data-reset={field}
+                  class="text-xs text-gray-500 underline underline-offset-2 hover:text-brand"
+                >
+                  Reset to default
+                </button>
+              </div>
+              {rule.multiline ? (
+                <textarea
+                  id={id}
+                  name={name}
+                  rows="3"
+                  data-field={field}
+                  placeholder={spec.defaults[field]}
+                  aria-invalid={errors[field] ? 'true' : undefined}
+                  aria-describedby={`${id}-help`}
+                  class={`${input} ${border(field)} mt-1`}>{value}</textarea>
+              ) : (
+                <input
+                  id={id}
+                  name={name}
+                  type="text"
+                  value={value}
+                  data-field={field}
+                  placeholder={spec.defaults[field]}
+                  autocomplete="off"
+                  aria-invalid={errors[field] ? 'true' : undefined}
+                  aria-describedby={`${id}-help`}
+                  class={`${input} ${border(field)} mt-1`}
+                />
+              )}
+              <p id={`${id}-help`} class="mt-1 flex justify-between gap-3 text-xs text-gray-400">
+                <span>
+                  Built-in: <span class="font-mono">{defaultLine(field)}</span>
+                  {spec.notes[field] && <span> {spec.notes[field]}</span>}
+                </span>
+                <span data-count={field} class="shrink-0">{value.length}/{rule.max}</span>
+              </p>
+              <p data-error-for={field} role="alert" class="mt-1 text-xs text-red-700" hidden={!errors[field]}>{errors[field] ?? ''}</p>
+              <p class="mt-1 text-xs text-gray-400">
+                Tags:
+                {spec.tags.map((tag) => (
+                  <code data-tag={tagText(tag.name)} title={tag.description} class="mr-1 rounded bg-gray-100 px-1 py-0.5 text-gray-600">{tagText(tag.name)}</code>
+                ))}
+              </p>
+            </div>
+          );
+        })
+      }
+      <p class="text-xs text-gray-400">
+        Plain text; line breaks are kept in the intro and the note. A tag that is not in this list is shown as you typed it.
+      </p>
+      <button
+        type="submit"
+        aria-label={`Save the ${spec.label} wording`}
+        class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover"
+      >
+        Save
+      </button>
+    </div>
+
+    <aside aria-label={`Preview of the ${spec.label} email`} class="self-start rounded-md bg-gray-100 p-3">
+      <h3 class="mb-2 text-xs uppercase tracking-widest text-gray-400">Preview, with sample values</h3>
+      <p class="text-xs text-gray-500">Subject</p>
+      <p data-preview="subject" class="mb-3 text-sm font-medium text-gray-900">{preview.subject}</p>
+      <div class="rounded border border-gray-300 bg-white p-4">
+        <p class="mb-3 font-serif text-sm text-gray-500">{storeName}</p>
+        <p data-preview="heading" class="font-serif text-xl leading-snug text-gray-900">{preview.heading}</p>
+        <p data-preview="intro" class="mt-2 whitespace-pre-line text-sm text-gray-500" hidden={preview.intro === ''}>{preview.intro}</p>
+        <p class="mt-4" data-preview-button-row hidden={preview.buttonLabel === ''}>
+          <span data-preview="buttonLabel" class="inline-block rounded bg-gray-900 px-4 py-2 text-sm font-semibold text-white">{preview.buttonLabel}</span>
+        </p>
+      </div>
+      <p data-preview="footerNote" class="mt-3 whitespace-pre-line text-xs text-gray-500" hidden={preview.footerNote === ''}>{preview.footerNote}</p>
+    </aside>
+  </form>
+</section>
+
+<script>
+  // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
+  // Progressive enhancement only: the forms post, validate and reset without it. It keeps the preview, the counters and the
+  // length errors in step with what is typed, inserts a clicked tag, and refuses to post what the server would refuse.
+  import { EMAIL_SPECS, FIELD_RULES, FORM_FIELDS, WORDING_FIELDS, parseWording, previewWording, sampleTags } from './wording';
+
+  for (const form of document.querySelectorAll('[data-email-form]')) {
+    const spec = EMAIL_SPECS[form.dataset.kind];
+    if (!spec) continue;
+    const tags = sampleTags(spec, form.dataset.storeName);
+    const field = (name) => form.querySelector(`[name="${FORM_FIELDS[name]}"]`);
+
+    const render = () => {
+      const typed = {};
+      for (const name of WORDING_FIELDS) typed[name] = field(name).value;
+      const parsed = parseWording(typed);
+      const cleaned = parsed.ok ? parsed.value : parsed.values;
+      const errors = parsed.ok ? {} : parsed.errors;
+      const preview = previewWording(spec, cleaned, tags);
+
+      for (const name of WORDING_FIELDS) {
+        const el = form.querySelector(`[data-preview="${name}"]`);
+        el.textContent = preview[name];
+        el.hidden = preview[name] === '';
+        const count = form.querySelector(`[data-count="${name}"]`);
+        if (count) count.textContent = `${cleaned[name].length}/${FIELD_RULES[name].max}`;
+        const message = form.querySelector(`[data-error-for="${name}"]`);
+        message.textContent = errors[name] ?? '';
+        message.hidden = !errors[name];
+        field(name).setAttribute('aria-invalid', errors[name] ? 'true' : 'false');
+        field(name).classList.toggle('border-red-400', !!errors[name]);
+        field(name).classList.toggle('border-gray-300', !errors[name]);
+      }
+      // The button row has no content of its own to hide: it follows the label.
+      form.querySelector('[data-preview-button-row]').hidden = preview.buttonLabel === '';
+      return parsed.ok;
+    };
+
+    form.addEventListener('input', render);
+
+    // A tag is inserted where the cursor is in the part it was clicked under.
+    const insert = (tagEl) => {
+      const target = field(tagEl.closest('[data-field-block]').dataset.fieldBlock);
+      const start = target.selectionStart ?? target.value.length;
+      const end = target.selectionEnd ?? target.value.length;
+      target.setRangeText(tagEl.dataset.tag, start, end, 'end');
+      target.focus();
+      render();
+    };
+    for (const tagEl of form.querySelectorAll('[data-tag]')) {
+      tagEl.setAttribute('role', 'button');
+      tagEl.setAttribute('tabindex', '0');
+      tagEl.classList.add('cursor-pointer', 'hover:bg-gray-200');
+      tagEl.addEventListener('click', () => insert(tagEl));
+      tagEl.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          insert(tagEl);
+        }
+      });
+    }
+
+    form.addEventListener('submit', (event) => {
+      // "Reset to default" posts a reset and needs nothing to be valid.
+      if (event.submitter?.name === '_reset') return;
+      if (!render()) {
+        event.preventDefault();
+        for (const name of WORDING_FIELDS) {
+          if (field(name).getAttribute('aria-invalid') === 'true') {
+            field(name).focus();
+            break;
+          }
+        }
+      }
+    });
+
+    render();
+  }
+</script>

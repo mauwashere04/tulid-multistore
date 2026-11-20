@@ -74,7 +74,7 @@ export function capabilityFor(pathname: string): Capability {
   if (
     under(p, '/app/settings') || under(p, '/app/shipping') || under(p, '/app/announcement') ||
     under(p, '/app/popups') || under(p, '/app/api/popups') || under(p, '/app/seo') || under(p, '/app/footer') ||
-    under(p, '/app/api/email')
+    under(p, '/app/api/email') || under(p, '/app/emails') || under(p, '/app/api/emails')
   ) {
     return 'settings';
   }

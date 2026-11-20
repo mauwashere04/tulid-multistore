@@ -40,6 +40,8 @@ export const TENANT_TABLES: ReadonlySet<string> = new Set([
   'popups',
   'popup_signups',
   'popup_signup_limits',
+  // Editable customer-email wording (migration 0008).
+  'email_wording',
 ]);
 
 /**

@@ -2,6 +2,7 @@ import { tenantDb } from '../tenant/context';
 import { getOrder } from '../orders/db';
 import { getEmailProvider } from '../email';
 import { orderRefundedEmail } from '../email/orderConfirmation';
+import { loadEmailWording } from '../email/wordingStore';
 import { guestOrderUrl } from '../orders/guestAccess.ts';
 import { shouldSendCustomerOrderEmail } from '../email/orderPolicy';
 import { getConfig } from '../../config';
@@ -39,7 +40,9 @@ export async function sendRefundNotice(
     const storeName = (await getSetting(tenantDb(), 'store_name')) || getConfig().storeName;
     await emailer.send(
       orderRefundedEmail(order, deltaCents, order.refunded_cents, storeName,
-        await guestOrderUrl(tenantDb(), order.public_id, origin)),
+        await guestOrderUrl(tenantDb(), order.public_id, origin),
+        // This store's own wording for the refund email (Admin → Emails); never throws, falls back to the built-in text.
+        await loadEmailWording(tenantDb())),
     );
   } catch (err) {
     console.error('Refund email failed:', err);
