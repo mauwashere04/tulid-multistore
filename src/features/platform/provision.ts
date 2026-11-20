@@ -194,10 +194,9 @@ export async function runJob(job: Job, deps: EngineDeps, opts: { acknowledge?: b
         expiresAt: inv.expiresAt,
       });
       job.result.inviteNonce = inv.nonce;
-      // /app is shared by every slug-only store on the platform host, so its link also names the store (the same
-      // shape as adminUrl() in features/tenant/storeUrl.ts, which this pure module cannot import).
-      const store = hostname ? '' : `&store=${encodeURIComponent(input.slug)}`;
-      job.result.inviteUrl = `${origin}/app/verify?token=${encodeURIComponent(inv.token)}${store}`;
+      // The same shape as adminUrl() in features/tenant/storeUrl.ts, which this pure module cannot import. No store name
+      // in the URL in either mode: the signed token names the store, and the platform host does not read ?store=.
+      job.result.inviteUrl = `${origin}/app/verify?token=${encodeURIComponent(inv.token)}`;
       step.detail = { email: input.ownerEmail, expiresAt: inv.expiresAt };
     },
   };

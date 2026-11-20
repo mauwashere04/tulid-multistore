@@ -205,7 +205,9 @@ export function parseStoreSettings(
   const map = new Map((results ?? []).map((r) => [r.key, r.value]));
   return {
     setupComplete: map.get('setup_complete') === '1',
-    storeName: map.get('store_name') ?? null,
+    // A blank or whitespace-only name is "not set", so every `settings.storeName ?? defaultName` falls back to the default
+    // instead of rendering an empty brand, "Shop ." or a dangling " | " in a title.
+    storeName: map.get('store_name')?.trim() || null,
     timeZone: normalizeTimeZone(map.get('time_zone')),
     stripeWebhookSecret: map.get('stripe_webhook_secret') ?? null,
     disabledPaymentMethods: (map.get('payment_methods_disabled') ?? '')

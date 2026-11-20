@@ -772,6 +772,7 @@ platform_bogus="$(platform_curl --silent --show-error "http://127.0.0.1:$test_po
 # The platform host's robots.txt lists no store; a store on its own hostname lists only its own sitemap.
 platform_robots="$(platform_curl --fail --silent --show-error "http://127.0.0.1:$test_port/robots.txt")"
 [[ "$platform_robots" != *pathy* && "$platform_robots" != *moved* && "$platform_robots" != *demo* && "$platform_robots" != *[Ss]itemap* ]] || fail "the platform robots.txt names a store or a sitemap: $platform_robots"
+assert_status platform /s/pathy/robots.txt 404              # crawlers read only the host root: no per-slug robots.txt
 store_robots="$(store_curl --fail --silent --show-error "http://127.0.0.1:$test_port/robots.txt")"
 [[ "$store_robots" == *"Sitemap: https://canonical.example/sitemap.xml"* && "$store_robots" != *pathy* ]] || fail "the custom-domain store robots.txt is not its own sitemap only: $store_robots"
 [[ "$(store_curl --fail --silent --show-error "http://127.0.0.1:$test_port/")" != *'rel="sitemap"'* ]] || fail "a custom-domain store's head carries a sitemap link (its robots.txt names it instead)"

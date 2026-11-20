@@ -26,21 +26,23 @@ export interface CategoryContentFieldsProps {
 
 /**
  * The image and description block's props for a category's edit page: the saved fields, or what the owner typed in a save
- * that was refused (the draft cookie, contentDraft.ts) with its errors, plus the chosen image and its warnings.
+ * that was refused (the draft cookie, contentDraft.ts) with its errors, plus the chosen image and its warnings. The New
+ * category page passes `category: null`: the block starts empty (banner on once an image is chosen), and a refused create
+ * comes back the same way as a refused edit.
  */
 export async function categoryContentProps(input: {
   db: TenantDb;
   cookies: AstroCookies;
-  category: Category;
+  category: Category | null;
   imageBaseUrl: string;
 }): Promise<CategoryContentFieldsProps> {
   const { category } = input;
   const draft = takeCategoryDraft(input.cookies);
   const saved = {
-    image: category.image_key ?? '',
-    alt: category.image_alt ?? '',
-    description: category.description ?? '',
-    banner: (category.show_banner ?? 1) !== 0,
+    image: category?.image_key ?? '',
+    alt: category?.image_alt ?? '',
+    description: category?.description ?? '',
+    banner: (category?.show_banner ?? 1) !== 0,
   };
   const values = draft?.values ?? saved;
 
@@ -57,7 +59,7 @@ export async function categoryContentProps(input: {
     showBanner: values.banner,
     errors: draft?.errors ?? {},
     imageWarnings: checked?.warnings ?? [],
-    categoryName: category.name,
+    categoryName: category?.name ?? '',
     nameSelector: '#name',
     idPrefix: 'cat',
   };

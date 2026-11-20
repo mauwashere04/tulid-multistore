@@ -26,6 +26,8 @@ import { addCacheTags, productCacheTags } from '../../features/cache/tags';
 import { getMediaByKey } from '../../features/media/db';
 import { buildCategoryIntro, categorySeoFallbacks } from '../../features/storefront/categoryIntro';
 import CategoryIntro from '../../features/storefront/controls/CategoryIntro.astro';
+import CategoryTile from '../../features/storefront/controls/CategoryTile.astro';
+import { buildCategoryTile } from '../../features/storefront/categoryTile';
 
 const ProductCard = themeFor(Astro.locals).components.ProductCard;
 const { slug } = Astro.params;
@@ -70,6 +72,17 @@ const seoFallbacks = categorySeoFallbacks({
   baseUrl: getConfig().images.baseUrl,
 });
 const subcats = childrenOf(categories, category.id);
+// Sub-category tiles: each one's own image (when its file is still in this store's library) and description. A
+// sub-category with no image costs no read; one read per sub-category that has one.
+const tileMedia = await Promise.all(
+  subcats.map((c) => (c.image_key ? getMediaByKey(tenantDb(), c.image_key) : Promise.resolve(null))),
+);
+const tiles = subcats.map((c, i) =>
+  buildCategoryTile(
+    { name: c.name, slug: c.slug, imageKey: tileMedia[i]?.image_key ?? null, imageAlt: c.image_alt, description: c.description },
+    { href: `/categories/${c.slug}`, baseUrl: getConfig().images.baseUrl, delivery: Astro.locals.settings?.imageDelivery },
+  ),
+);
 const { page, offset, totalPages } = paginate(
   Astro.url.searchParams,
   total,
@@ -132,17 +145,12 @@ const shopHref = catalogPath(
   <CategoryIntro intro={intro} />
 
   {
-    subcats.length > 0 && (
-      <div class="mb-12 flex flex-wrap gap-x-6 gap-y-2 text-xs uppercase tracking-widest text-muted">
-        {subcats.map((c) => (
-          <a
-            href={`/categories/${c.slug}`}
-            class="border-b border-transparent pb-0.5 hover:border-brand hover:text-brand"
-          >
-            {c.name}
-          </a>
+    tiles.length > 0 && (
+      <ul class="mb-12 grid grid-cols-2 gap-4 lg:grid-cols-3" data-category-tiles>
+        {tiles.map((tile) => (
+          <CategoryTile tile={tile} />
         ))}
-      </div>
+      </ul>
     )
   }
 

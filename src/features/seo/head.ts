@@ -1,4 +1,4 @@
-import { clampText, DESCRIPTION_MAX, formatTitle, iconMimeType, type ItemSeo, type SeoSettings } from './seo';
+import { clampText, defaultSiteDescription, DESCRIPTION_MAX, formatTitle, iconMimeType, type ItemSeo, type SeoSettings } from './seo';
 
 /**
  * What a storefront page puts in its <head> for search and sharing, decided in one place. Pure: the Layout supplies the
@@ -111,7 +111,7 @@ export function buildHead(page: PageSeoInput, ctx: HeadContext): HeadModel {
   else title = seo.homeTitle || storeName;
 
   const description = clampText(
-    item?.metaDescription || page.description || seo.homeDescription || `Shop ${storeName}.`,
+    item?.metaDescription || page.description || seo.homeDescription || defaultSiteDescription(ctx.storeName),
     DESCRIPTION_MAX,
   );
 

@@ -45,7 +45,7 @@ describe('validateSlug', () => {
         Object.keys(import.meta.glob('../pages/**/*.{ts,astro}'))
           .map((key) => key.slice('../pages/'.length).split('/')[0])
           .filter((f) => !f.includes('.test.') && !f.startsWith('404') && !f.startsWith('index'))
-          .map((f) => f.replace(/\.(astro|ts)$/, '').replace(/\.(txt|xml)$/, '')),
+          .map((f) => f.replace(/\.(astro|ts)$/, '').replace(/\.(txt|xml|ico)$/, '')),
       ),
     ];
     expect(names.length).toBeGreaterThan(10);

@@ -99,10 +99,12 @@ describe('adminUrl', () => {
     }
   });
 
-  it('an absolute link names the store in path mode, where /app is shared', () => {
-    expect(adminUrl(pathStore, '/verify?token=abc', { absolute: true })).toBe(`${PLATFORM_ORIGIN}/app/verify?token=abc&store=acme-mugs`);
-    expect(adminUrl(pathStore, '/', { absolute: true })).toBe(`${PLATFORM_ORIGIN}/app?store=acme-mugs`);
+  it('an absolute link carries no store name in either mode (?store= is not read; a token names its store)', () => {
+    expect(adminUrl(pathStore, '/verify?token=abc', { absolute: true })).toBe(`${PLATFORM_ORIGIN}/app/verify?token=abc`);
+    expect(adminUrl(pathStore, '/', { absolute: true })).toBe(`${PLATFORM_ORIGIN}/app`);
+    expect(adminUrl(pathStore, '/orders/5?tab=items', { absolute: true })).toBe(`${PLATFORM_ORIGIN}/app/orders/5?tab=items`);
     expect(adminUrl(hostStore, '/verify?token=abc', { absolute: true })).toBe('https://shop.alpha.example/app/verify?token=abc');
+    for (const t of [pathStore, hostStore]) expect(adminUrl(t, '/x', { absolute: true })).not.toContain('store=');
   });
 });
 

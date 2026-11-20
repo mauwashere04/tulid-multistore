@@ -88,7 +88,7 @@ const addressUrl = `${origin}/s/${fresh.urlSlug}`;
     {
       hasDomain
         ? `With a domain, ${addressUrl} and its pages redirect (301) to the domain; the store admin and sign-in links move to the domain too.`
-        : `Without a domain the store is served at ${addressUrl}, and its admin at ${origin}/app?store=${fresh.urlSlug}.`
+        : `Without a domain the store is served at ${addressUrl}, and its owner signs in at ${origin}/app/login with their email.`
     }
     Other servers can take up to a minute to notice a change.
   </p>

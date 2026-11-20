@@ -313,7 +313,9 @@ cache-tag: catalog,shell
 </main>
 <footer class="border-t border-line">
 <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-10 text-xs uppercase tracking-widest text-muted">
-<span>&copy; My Shop</span>
+<div data-footer-info class="flex w-full flex-col gap-4 normal-case tracking-normal">
+<p data-footer-copyright class="text-xs">© <year> My Shop</p>
+</div>
 </div>
 </footer>
 <div data-cart-drawer class="invisible pointer-events-none fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label="Cart">

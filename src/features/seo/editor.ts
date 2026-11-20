@@ -7,7 +7,7 @@ import { markdownExcerpt } from '../pages/markdown';
 import { storeUrl } from '../tenant/storeUrl';
 import { checkItemShareImage } from './store';
 import { takeSeoDraft } from './draft';
-import { ITEM_SEO_FIELDS, clampText, DESCRIPTION_MAX, type ItemSeoErrors } from './seo';
+import { ITEM_SEO_FIELDS, clampText, defaultSiteDescription, DESCRIPTION_MAX, type ItemSeoErrors } from './seo';
 
 /** The props SeoFields.astro takes. Declared here so the page that builds them and the component agree. */
 export interface SeoFieldsProps {
@@ -62,7 +62,7 @@ export async function seoEditorProps(input: SeoEditorInput): Promise<SeoFieldsPr
   // A key that is no longer in the library is not shown as a picture.
   const showable = checked?.media ? imageKey : '';
   const storeName = input.settings?.storeName ?? input.defaultStoreName;
-  const storeDescription = input.settings?.seo.homeDescription || `Shop ${storeName}.`;
+  const storeDescription = input.settings?.seo.homeDescription || defaultSiteDescription(storeName);
 
   return {
     title,

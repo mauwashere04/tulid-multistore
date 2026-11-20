@@ -115,16 +115,18 @@ async function run(input: StoreInput, over: Partial<EngineDeps> = {}): Promise<{
 }
 
 describe('the create-a-store engine', () => {
-  it('creates a slug-only store: no hostname is registered, the platform origin is canonical, the invite names the store', async () => {
+  it('creates a slug-only store: no hostname is registered, the platform origin is canonical, the invite link carries no store name', async () => {
     const { job, registered } = await run(base);
     expect(job.status).toBe('done');
     expect(job.steps.map((s) => s.status)).toEqual(STEPS.map(() => 'ok'));
     expect(registered).toHaveLength(1);
     expect(registered[0]).toMatchObject({ slug: 'acme-mugs', hostname: undefined, origin: PLATFORM_ORIGIN });
-    expect(job.result.inviteUrl).toBe(`${PLATFORM_ORIGIN}/app/verify?token=tok.en&store=acme-mugs`);
+    // The signed token names the store; the URL does not (the platform host ignores ?store=).
+    expect(job.result.inviteUrl).toBe(`${PLATFORM_ORIGIN}/app/verify?token=tok.en`);
+    expect(job.result.inviteUrl).not.toContain('acme-mugs');
   });
 
-  it('creates a store with a domain the way it always did: its own origin, no ?store= on the invite', async () => {
+  it('creates a store with a domain the way it always did: its own origin, and no ?store= on the invite either', async () => {
     const { job, registered } = await run({ ...base, hostname: 'shop.example.com', canonicalOrigin: undefined });
     expect(job.status).toBe('done');
     expect(registered[0]).toMatchObject({ hostname: 'shop.example.com', origin: 'https://shop.example.com' });

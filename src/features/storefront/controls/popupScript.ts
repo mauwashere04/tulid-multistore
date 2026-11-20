@@ -222,6 +222,21 @@ export const POPUP_SCRIPT = `(function () {
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     onScroll();
+    // A page too short to scroll can never reach the percentage, so the popup would silently never show. Such a page
+    // gets it after a short delay instead (re-checked when the delay is up: images may have made the page tall enough
+    // to scroll, in which case the scroll trigger above stays in charge).
+    var cannotScroll = function () {
+      var root = document.documentElement;
+      return (root.scrollHeight || 0) - (window.innerHeight || 0) <= 0;
+    };
+    if (cannotScroll()) {
+      window.setTimeout(function () {
+        if (cannotScroll()) {
+          window.removeEventListener('scroll', onScroll);
+          fire(0);
+        }
+      }, 3000);
+    }
   } else if (type === 'exit') {
     var onOut = function (e) {
       if (!e.relatedTarget && e.clientY <= 0) {

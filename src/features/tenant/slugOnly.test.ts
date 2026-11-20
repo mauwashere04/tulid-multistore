@@ -132,11 +132,19 @@ describe('slug and hostname are unique across stores', () => {
 
 describe('a store with no hostname is fully reachable at /s/<slug>', () => {
   it('serves the storefront, cart, checkout and account', async () => {
-    for (const path of ['/', '/products/mug', '/categories/cups', '/cart', '/checkout', '/account', '/account/login', '/order/abc', '/sitemap.xml', '/robots.txt']) {
+    for (const path of ['/', '/products/mug', '/categories/cups', '/cart', '/checkout', '/account', '/account/login', '/order/abc', '/sitemap.xml', '/favicon.ico']) {
       const a = await resolve(PLATFORM_HOST, `/s/mugs${path === '/' ? '' : path}`);
       expect(a, path).toMatchObject({ kind: 'tenant', mode: 'path', area: 'store', inner: path, links: { storeBase: '/s/mugs' } });
       expect(idOf(a), path).toBe('mugs');
     }
+  });
+
+  it('has no robots.txt of its own: crawlers read only the host root, so /s/<slug>/robots.txt is a 404', async () => {
+    expect(classify('/s/mugs/robots.txt', 'platform')).toEqual({ kind: 'notfound' });
+    expect(await resolve(PLATFORM_HOST, '/s/mugs/robots.txt')).toEqual({ kind: 'notfound' });
+    // ...while its sitemap still works, and a store on its own hostname still serves its robots.txt at the root.
+    expect(classify('/s/mugs/sitemap.xml', 'platform')).toEqual({ kind: 'store', slug: 'mugs', inner: '/sitemap.xml' });
+    expect(classify('/robots.txt', 'store')).toEqual({ kind: 'store', slug: null, inner: '/robots.txt' });
   });
 
   it('serves its admin through /app: by session, and by the token of an emailed link (never by ?store=<slug>)', async () => {
@@ -184,10 +192,10 @@ describe('every link a slug-only store hands out is on the platform host', () =>
     expect(storeUrl(t, '/', { absolute: true })).toBe(`${PLATFORM_ORIGIN}/s/mugs`);
   });
 
-  it('emails link to the admin with ?store= and to the order page under /s/<slug>', async () => {
+  it('emails link to the admin with no store name in the URL and to the order page under /s/<slug>', async () => {
     const t = await entry('mugs');
-    expect(adminUrl(t, '/verify?token=abc', { absolute: true })).toBe(`${PLATFORM_ORIGIN}/app/verify?token=abc&store=mugs`);
-    expect(adminUrl(t, '/orders/5', { absolute: true })).toBe(`${PLATFORM_ORIGIN}/app/orders/5?store=mugs`);
+    expect(adminUrl(t, '/verify?token=abc', { absolute: true })).toBe(`${PLATFORM_ORIGIN}/app/verify?token=abc`);
+    expect(adminUrl(t, '/orders/5', { absolute: true })).toBe(`${PLATFORM_ORIGIN}/app/orders/5`);
     expect(`${storeBaseUrl(t)}/order/tok`).toBe(`${PLATFORM_ORIGIN}/s/mugs/order/tok`);
   });
 

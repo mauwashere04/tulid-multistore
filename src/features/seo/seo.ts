@@ -78,8 +78,17 @@ export function titleFormatError(format: string): string | null {
 /** `{page} | {store}` + ("Blue Mug", "Acme") -> "Blue Mug | Acme". One pass, so a name can never be re-expanded. */
 export function formatTitle(format: string, page: string, store: string): string {
   const pattern = titleFormatError(format) === null && format !== '' ? format : DEFAULT_TITLE_FORMAT;
-  const out = pattern.replace(/\{(page|store)\}/g, (_match, name: string) => (name === 'page' ? page : store)).replace(/\s+/g, ' ').trim();
-  return out === '' ? page : out;
+  let out = pattern.replace(/\{(page|store)\}/g, (_match, name: string) => (name === 'page' ? page : store)).replace(/\s+/g, ' ').trim();
+  // A blank name must not leave its separator behind ("Blue Mug |", "| Acme"). Only when a part is blank: a deliberate
+  // format around real names is left exactly as typed.
+  if (page.trim() === '' || store.trim() === '') out = out.replace(/^[\s|\-–—·:,/]+|[\s|\-–—·:,/]+$/g, '');
+  return out === '' ? page.trim() || store.trim() : out;
+}
+
+/** The description a page falls back to when nothing else is set. A blank store name gets a sentence with no dangling "Shop .". */
+export function defaultSiteDescription(storeName: string): string {
+  const name = storeName.trim();
+  return name === '' ? 'Browse our products.' : `Shop ${name}.`;
 }
 
 /** Plain text, one line, at most `max` characters, cut on a word boundary with an ellipsis. */

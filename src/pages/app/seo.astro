@@ -303,7 +303,7 @@ const legend = 'mb-1 text-xs uppercase tracking-widest text-gray-400';
       const title = field('[data-home-title]').value.trim();
       const description = field('[data-home-description]').value.trim();
       field('[data-home-preview-title]').textContent = title || store;
-      field('[data-home-preview-description]').textContent = clamp(description || `Shop ${store}.`, Number(form.dataset.descriptionMax));
+      field('[data-home-preview-description]').textContent = clamp(description || (store.trim() ? `Shop ${store.trim()}.` : 'Browse our products.'), Number(form.dataset.descriptionMax));
       field('[data-count="home_title"]').textContent = `${field('[data-home-title]').value.length}/${form.dataset.titleMax}`;
       field('[data-count="home_description"]').textContent = `${field('[data-home-description]').value.length}/${form.dataset.descriptionMax}`;
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildHead, DEFAULT_ICONS, stripQueryAndHash, type HeadContext, type PageSeoInput } from './head';
-import { DEFAULT_SEO, EMPTY_ITEM_SEO, type ItemSeo, type SeoSettings } from './seo';
+import { DEFAULT_SEO, EMPTY_ITEM_SEO, defaultSiteDescription, formatTitle, type ItemSeo, type SeoSettings } from './seo';
 import { categorySeoFallbacks } from '../storefront/categoryIntro';
 
 const ORIGIN = 'https://shop.example';
@@ -112,6 +112,36 @@ describe('canonical URL', () => {
   it('uses the store address function, so a path-mode store keeps its /s/<slug> prefix', () => {
     const h = head({}, {}, { pathname: '/products/mug', absoluteUrl: (p) => `https://platform.example/s/acme${p}` });
     expect(h.canonical).toBe('https://platform.example/s/acme/products/mug');
+  });
+});
+
+describe('a blank store name never leaves "Shop ." or a dangling separator', () => {
+  it('the description falls back to a sentence with no store name', () => {
+    expect(head({ title: 'Blue Mug' }, {}, { storeName: '   ' }).description).toBe('Browse our products.');
+    expect(head({ title: 'Blue Mug' }, {}, { storeName: '' }).description).not.toMatch(/Shop \.|Shop\s*$/);
+    expect(head({ title: 'Blue Mug' }).description).toBe('Shop Acme.');
+    expect(defaultSiteDescription('  Acme  ')).toBe('Shop Acme.');
+  });
+  it('formatTitle drops the separator of a blank part, and leaves a real format alone', () => {
+    expect(formatTitle('{page} | {store}', 'Blue Mug', '')).toBe('Blue Mug');
+    expect(formatTitle('{page} | {store}', 'Blue Mug', '   ')).toBe('Blue Mug');
+    expect(formatTitle('{store} - {page}', '', 'Acme')).toBe('Acme');
+    expect(formatTitle('{page} | {store}', 'Blue Mug', 'Acme')).toBe('Blue Mug | Acme');
+    expect(formatTitle('{page} -', 'Blue Mug', 'Acme')).toBe('Blue Mug -');
+  });
+  it('the title never ends in a separator even when the store name is blank', () => {
+    expect(head({ title: 'Blue Mug' }, {}, { storeName: '' }).title).toBe('Blue Mug | Store');
+  });
+});
+
+describe('the sitemap link (slug-only stores)', () => {
+  it('is the address the layout passes, and absent otherwise', () => {
+    expect(head({}, {}, { sitemapHref: '/s/acme/sitemap.xml' }).sitemap).toBe('/s/acme/sitemap.xml');
+    expect(head({}).sitemap).toBeNull();
+    expect(head({}, {}, { sitemapHref: null }).sitemap).toBeNull();
+  });
+  it('is dropped when the owner has switched indexing off (the sitemap is empty then)', () => {
+    expect(head({}, { indexing: false }, { sitemapHref: '/s/acme/sitemap.xml' }).sitemap).toBeNull();
   });
 });
 

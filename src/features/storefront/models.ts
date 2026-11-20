@@ -130,6 +130,16 @@ export interface StorefrontFooterInfo {
   copyright: string;
 }
 
+/** What <CategoryTile> draws, built by features/storefront/categoryTile.ts. */
+export interface StorefrontCategoryTile {
+  href: string;
+  name: string;
+  /** The category's own image; null when it has none (the tile is then a plain bordered box with the name). */
+  image: StorefrontImage | null;
+  /** Plain text, whitespace collapsed; '' = none. The template clamps it to two lines. */
+  description: string;
+}
+
 /**
  * A category's banner image and description under its title, already decided: the image resolved to final URLs with its
  * size (so the page does not shift as it loads), the description cleaned. A page renders it with

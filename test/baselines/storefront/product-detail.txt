@@ -12,17 +12,17 @@ cache-tag: catalog,product:prod_<id>,product:prod_<id>,product:prod_<id>,product
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-<title>Sample Tee — My Shop</title>
+<title>Sample Tee | My Shop</title>
 <meta name="description" content="A comfy cotton t-shirt.">
 <link rel="canonical" href="https://canonical.example/products/sample-tee">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="My Shop">
-<meta property="og:title" content="Sample Tee — My Shop">
+<meta property="og:title" content="Sample Tee | My Shop">
 <meta property="og:description" content="A comfy cotton t-shirt.">
 <meta property="og:url" content="https://canonical.example/products/sample-tee">
 <meta property="og:image" content="https://canonical.example/placeholder.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Sample Tee — My Shop">
+<meta name="twitter:title" content="Sample Tee | My Shop">
 <meta name="twitter:description" content="A comfy cotton t-shirt.">
 <meta name="twitter:image" content="https://canonical.example/placeholder.png">
 <link rel="stylesheet" href="/_themes/essentials/1.0.0/theme.css">
@@ -213,7 +213,9 @@ cache-tag: catalog,product:prod_<id>,product:prod_<id>,product:prod_<id>,product
 </main>
 <footer class="border-t border-line">
 <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-10 text-xs uppercase tracking-widest text-muted">
-<span>&copy; My Shop</span>
+<div data-footer-info class="flex w-full flex-col gap-4 normal-case tracking-normal">
+<p data-footer-copyright class="text-xs">© <year> My Shop</p>
+</div>
 </div>
 </footer>
 <div data-cart-drawer class="invisible pointer-events-none fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label="Cart">

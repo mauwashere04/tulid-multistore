@@ -12,16 +12,16 @@ cache-tag: catalog,shell
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-<title>Search: zzzznomatch — My Shop</title>
+<title>Search: zzzznomatch | My Shop</title>
 <meta name="description" content="Shop My Shop.">
 <link rel="canonical" href="https://canonical.example/search">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="My Shop">
-<meta property="og:title" content="Search: zzzznomatch — My Shop">
+<meta property="og:title" content="Search: zzzznomatch | My Shop">
 <meta property="og:description" content="Shop My Shop.">
 <meta property="og:url" content="https://canonical.example/search">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="Search: zzzznomatch — My Shop">
+<meta name="twitter:title" content="Search: zzzznomatch | My Shop">
 <meta name="twitter:description" content="Shop My Shop.">
 <link rel="stylesheet" href="/_themes/essentials/1.0.0/theme.css">
 <script>
@@ -85,7 +85,9 @@ cache-tag: catalog,shell
 </main>
 <footer class="border-t border-line">
 <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-10 text-xs uppercase tracking-widest text-muted">
-<span>&copy; My Shop</span>
+<div data-footer-info class="flex w-full flex-col gap-4 normal-case tracking-normal">
+<p data-footer-copyright class="text-xs">© <year> My Shop</p>
+</div>
 </div>
 </footer>
 <div data-cart-drawer class="invisible pointer-events-none fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label="Cart">

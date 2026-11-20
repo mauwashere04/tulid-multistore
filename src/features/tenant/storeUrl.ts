@@ -76,14 +76,11 @@ export function storeBaseUrl(tenant: Addressed): string {
 
 /**
  * A store-admin link. `path` is relative to the admin root (`/`, `/orders/12`, `/verify?token=...`).
- * In path mode an absolute link also names the store (`?store=<slug>`), because /app is shared by every store and a
- * link opened from an email arrives with no session cookie to say which one it is for.
+ * It carries no store name, in either mode: the platform host does not read `?store=` (sign-in must not reveal which stores
+ * exist), and a link from an email names its store inside the signed token instead (features/auth/links.ts).
  */
 export function adminUrl(tenant: Addressed, path = '/', options: UrlOptions = {}): string {
-  let relative = adminPath(normalize(path));
-  if (options.absolute && !isHostMode(tenant)) {
-    relative += `${relative.includes('?') ? '&' : '?'}store=${encodeURIComponent(tenant.urlSlug)}`;
-  }
+  const relative = adminPath(normalize(path));
   return options.absolute ? storeOrigin(tenant) + relative : relative;
 }
 

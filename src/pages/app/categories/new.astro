@@ -4,7 +4,16 @@ import AdminLayout from '../../../layouts/AdminLayout.astro';
 import CategoryForm from '../../../features/categories/CategoryForm.astro';
 import { listCategories, buildTree, flattenTree } from '../../../features/categories/db';
 import { adminApiPath, adminPath } from '../../../config/addressing';
+import { getConfig } from '../../../config';
+import { categoryContentProps } from '../../../features/categories/contentEditor';
 
+// "Image & description" on create too: empty to start, or what was typed in a create that was refused for them.
+const contentFields = await categoryContentProps({
+  db: tenantDb(),
+  cookies: Astro.cookies,
+  category: null,
+  imageBaseUrl: getConfig().images.baseUrl,
+});
 const parentOptions = flattenTree(buildTree(await listCategories(tenantDb())));
 const error = Astro.url.searchParams.get('error');
 ---
@@ -15,6 +24,7 @@ const error = Astro.url.searchParams.get('error');
   <CategoryForm
     action={adminApiPath('/categories')}
     submitLabel="Create category"
+    contentFields={contentFields}
     parentOptions={parentOptions}
     error={error}
   />

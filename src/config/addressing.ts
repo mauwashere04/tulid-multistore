@@ -198,6 +198,10 @@ export function classify(pathname: string, host: HostKind): Route {
     const [slug, tail] = splitSegment(rest(pathname, A.storePrefix) || '/');
     if (!slug) return NOT_FOUND;
     const inner = tail || '/';
+    // Crawlers read robots.txt only at a host's root, so a path-mode store has none of its own: /s/<slug>/robots.txt is a
+    // 404. (A store on its own hostname serves its robots.txt at that host's root; a slug-only store's sitemap is linked
+    // from its pages' <head> instead.)
+    if (inner === '/robots.txt') return NOT_FOUND;
     // A store path never reaches the admin, operator or another store through its own prefix.
     // (Order emails link to `<store base>/admin/orders/...`.) /app is shared, so the redirect names the store.
     if (under(inner, RETIRED.admin)) return { kind: 'redirect', to: `${A.adminPrefix}${rest(inner, RETIRED.admin)}?store=${slug}` };

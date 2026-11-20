@@ -1,0 +1,55 @@
+---
+import type { StorefrontCategoryTile } from '../models';
+
+/**
+ * One category tile: the category's image filling the top of the tile (object-fit: cover, fixed 4:3 so tiles line up), its
+ * name, and its description clamped to two lines. Shared by every theme; the model (features/storefront/categoryTile.ts)
+ * has already decided the fallbacks:
+ *   - no image  -> no <img> and no placeholder picture: a plain bordered tile with the name, which stays a tidy size;
+ *   - no description -> no paragraph, so nothing dangles under the name.
+ * The clamp is inline CSS (-webkit-line-clamp) so it does not depend on which utility classes a theme's stylesheet ships.
+ */
+interface Props {
+  tile: StorefrontCategoryTile;
+}
+
+const { tile } = Astro.props;
+const image = tile.image;
+---
+
+<li data-category-tile>
+  <a href={tile.href} class="group block h-full overflow-hidden rounded-md border border-line bg-surface hover:border-brand">
+    {
+      image && (
+        <div class="aspect-[4/3] w-full overflow-hidden bg-surface">
+          <img
+            src={image.src}
+            srcset={image.srcset}
+            sizes={image.sizes}
+            alt={image.alt}
+            width="600"
+            height="450"
+            loading="lazy"
+            decoding="async"
+            data-category-tile-image
+            class="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+          />
+        </div>
+      )
+    }
+    <div class="p-4">
+      <h2 class="text-sm font-medium tracking-tight">{tile.name}</h2>
+      {
+        tile.description !== '' && (
+          <p
+            data-category-tile-description
+            class="mt-1 text-sm text-muted"
+            style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden"
+          >
+            {tile.description}
+          </p>
+        )
+      }
+    </div>
+  </a>
+</li>

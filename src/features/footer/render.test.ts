@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { footerInfoHtml } from './render';
 import { SOCIAL_ICONS, socialIconSvg } from './icons';
-import { DEFAULT_FOOTER, NETWORK_IDS, buildFooterInfo, type FooterSettings } from './footer';
+import { DEFAULT_FOOTER, NETWORK_IDS, buildFooterInfo, currentYear, renderCopyright, type FooterSettings } from './footer';
 import type { StorefrontFooterInfo } from '../storefront/models';
 
 const info = (o: Partial<StorefrontFooterInfo> = {}): StorefrontFooterInfo => ({ about: '', contact: [], socials: [], copyright: '© 2026 Acme', ...o });
@@ -100,6 +100,45 @@ describe('social links', () => {
     }
     expect(html).toContain(SOCIAL_ICONS.instagram);
     expect(html).toContain(SOCIAL_ICONS.whatsapp);
+  });
+
+  it('draw every brand in currentColor at one size, with no colour of their own', () => {
+    for (const id of NETWORK_IDS) {
+      const svg = socialIconSvg(id);
+      expect(svg, id).toContain('viewBox="0 0 24 24"');
+      expect(svg, id).toContain('width="20" height="20"');
+      expect(svg, id).toContain('fill="currentColor"');
+      // Never a hard-coded colour: a theme (and its hover state) owns the colour.
+      expect(svg, id).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|hsl\(/i);
+      expect(svg, id).toContain('aria-hidden="true"');
+      expect(SOCIAL_ICONS[id].length, id).toBeGreaterThan(40);
+    }
+  });
+
+  it('are real brand marks for the networks that have one (not the old generic glyphs)', () => {
+    // The old Feather-style placeholders used a stroked "music note" for TikTok and two crossed lines for X.
+    expect(SOCIAL_ICONS.tiktok).not.toContain('<circle');
+    expect(SOCIAL_ICONS.x).not.toContain('<line');
+    expect(SOCIAL_ICONS.x).toContain('M18.901 1.153');
+  });
+
+  it('keep the link labelled "<Store> on <Network>" while the picture stays hidden', () => {
+    expect(html).toMatch(/<a [^>]*aria-label="[^"]+ on (Facebook|Instagram|TikTok|X|YouTube|LinkedIn|Pinterest|WhatsApp|Shopee|Lazada)"/);
+  });
+});
+
+describe('the default copyright line', () => {
+  it('is "© <year> <store>" when the footer text is empty, with the year taken from the clock at render time', () => {
+    expect(renderCopyright('', { year: 2031, store: 'Acme' })).toBe('© 2031 Acme');
+    expect(renderCopyright('   ', { year: 2031, store: 'Acme' })).toBe('© 2031 Acme');
+    // The year is the store's calendar year at the moment of rendering, not a constant baked into the build.
+    expect(currentYear(new Date('2026-12-31T20:00:00Z'), 'Asia/Manila')).toBe(2027);
+    expect(currentYear(new Date('2026-12-31T20:00:00Z'), 'UTC')).toBe(2026);
+    expect(currentYear(new Date('2030-06-01T00:00:00Z'), 'Not/AZone')).toBe(2030);
+  });
+
+  it('leaves no trailing space or dot when the store name is blank', () => {
+    expect(renderCopyright('', { year: 2031, store: '' })).toBe('© 2031');
   });
 });
 

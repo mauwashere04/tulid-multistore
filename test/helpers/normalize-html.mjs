@@ -22,10 +22,14 @@ const ASSET_HASH = /\/_astro\/([A-Za-z0-9_.-]+?)\.[A-Za-z0-9_-]{8}\.(css|js)/g;
  *  (a lost scoped style is a real regression); the hash itself is not. */
 const ASTRO_CID = /data-astro-cid-[a-z0-9]+/g;
 
+/** The default copyright line is "© <year> <store>" with the year computed at render time, so it changes every January. */
+const COPYRIGHT_YEAR = /©\s*\d{4}\b/g;
+
 export function normalizeHtml(html) {
   return (
     html
       .replace(PUBLIC_ID, (_match, prefix) => `${prefix}_<id>`)
+      .replace(COPYRIGHT_YEAR, '© <year>')
       .replace(ASSET_HASH, '/_astro/$1.<hash>.$2')
       .replace(ASTRO_CID, 'data-astro-cid-<hash>')
       // One tag per line. The build minifies the document onto a single line,
