@@ -88,7 +88,8 @@ src/
   config.ts              SCHEMA + DEFAULTS (upstream-owned). getConfig() = source of truth.
   store.config.ts        build-time shop overrides, deep-merged on top
   styles/overrides.css   post-theme override layer (normally empty; theme tokens live in themes/<theme>/tokens.css)
-  middleware.ts          admin auth gate (fail-closed)
+  middleware.ts          addressing (host → store, /s/<slug>), the admin gate (fail-closed), rate limits, generic platform sign-in
+  config/addressing.ts   the ONE definition of the public layout (/s, /app, /op, /api/v1, /hooks) and the retired-path redirects
   env.d.ts               Cloudflare.Env binding/secret types
   layouts/               Layout.astro (storefront), AdminLayout.astro
   features/
@@ -99,17 +100,22 @@ src/
     shipping/  calculator (zones + ShippingCalculator port)
     storage/   provider (port) · r2 · index (factory)
     email/     provider (port) · resend · cloudflare · index (factory) · orderConfirmation
-    auth/      access (CF Access JWT) · session (admin login cookie) · turnstile · Turnstile.astro
+    auth/      links (signed single-use sign-in/invite links) · signin (the generic request flow) · signinPages (neutral
+               pages + the one sign-in wording) · adminSession · rateLimit · turnstile · Turnstile.astro · access (CF Access JWT)
+    tenant/    context (tenantDb/platformDb) · addressing (host/path → Address) · storeUrl · adminDirectory (email → own stores)
+    blog/ theme/ seo/ navigation/ popups/ settings/ secrets/ platform/
     catalog/   serialize · http  (public API shapes for /api/products)
     cart/ categories/ customers/ media/ pages/
   pages/
-    index, products/[slug], categories/[slug], pages/[slug], search, cart, checkout
+    index, products/[slug], categories/[slug], pages/[slug], blog/ + blog/[slug], search, cart, checkout
     product/[slug], category/[slug] — 301s to the plural URLs; keep indefinitely
-    pay/[publicId] (Lightning invoice page), order/[token] (confirmation)
-    admin/ (CRUD UI, login, logout)
-    api/ (cart, webhook, admin/*; checkout — form OR JSON {items} → checkout_url;
+    pay/[publicId] (Lightning invoice page), order/[token] (confirmation), account/ (customer magic-link sign-in)
+    app/ (the store admin, served at /app: CRUD UI, login, verify, logout; app/api/* is its API at /app/api/*)
+    op/ (the operator console, served at /op), s/[store]/[...path] (path-mode entry), hooks/, api/v1/
+    api/ (cart, webhook, checkout — form OR JSON {items} → checkout_url;
           products, products/[slug] — public machine-readable catalog)
     images/[...key] (serves R2), sitemap.xml, robots.txt
+    (no pages/admin, pages/platform or pages/api/admin: /admin, /api/admin and /platform only redirect, see config/addressing.ts)
 ```
 
 **Ports & adapters (the seams).** Routes depend on interfaces, never on a vendor.
@@ -149,7 +155,8 @@ reached through `getStorage()`, which prefixes every key with the store (`t/<slu
 5. **Admin is fail-closed.** In production, if nothing is configured the admin is
    blocked. Don't add an open admin path. Don't make `/app` (the store admin) a "secret" path
    (security-through-obscurity) — the auth gate is the protection.
-6. **Migrations are additive.** Numbered files in `migrations/`, `CREATE TABLE IF
+6. **Migrations are additive.** Numbered files in `migrations-pool/` (the pooled database; the old
+   `migrations/` folder is the retired per-store set, read only by `scripts/migrate-to-pool.mjs`), `CREATE TABLE IF
    NOT EXISTS` / `ALTER TABLE ADD COLUMN`. Never edit an applied migration; never
    `DROP` destructively.
 7. **Money is integer minor units** (cents) end to end; format only at the edge
@@ -180,8 +187,19 @@ reached through `getStorage()`, which prefixes every key with the store (`t/<slu
     platform host, so a hand-written `/products/x` or `${request.origin}/order/..` is wrong in path mode. Build links
     with `storeUrl()` / `adminUrl()` / `hooksUrl()` (`src/features/tenant/storeUrl.ts`); the public layout (`/s`,
     `/app`, `/op`, `/api/v1`, `/hooks`) is defined only in `src/config/addressing.ts`. The page tree under `src/pages`
-    keeps its own paths (`/admin/...`, `/platform/...`); the first middleware maps them. HTML `href`/`action`/`src` are
+    is the public tree (`src/pages/app`, `src/pages/op`); `/s/<slug>/...` and a store's own hostname are mapped onto it
+    by the first middleware. The old `/admin`, `/api/admin` and `/platform` prefixes only redirect (301, or 308 for a
+    request with a body) to `/app`, `/app/api` and `/op`; never add a page under them. HTML `href`/`action`/`src` are
     rewritten as a safety net, but JSON, emails and inline script are not. Cookies are path-scoped the same way.
+
+13. **Sign-in never discloses.** Nothing before sign-in names a store, a hostname, a slug or an account, and there is no
+    store picker or `?store=` lookup (the platform `/app/login` is one email-only page; the platform `robots.txt` lists
+    no store). Every sign-in request answers the same sentence ("If that account exists, we sent a link.") with the same
+    status whether or not the address or store exists; every failed link shows one neutral page; the 429 from
+    `rateLimitedResponse` is generic. All the wording is `SIGNIN_COPY` in `features/auth/signinPages.ts`: reuse it, do not
+    write new messages. Unknown addresses run `pad()` instead of issuing a link, and email delivery runs after the response
+    (`waitUntil`), so timing does not tell a real account apart. The one cross-store read is `storesForAdminEmail`
+    (`features/tenant/adminDirectory.ts`); it returns ids only.
 
 ## Recipes — how to add X
 
@@ -248,10 +266,14 @@ These cost afternoons. Most are in the README "Gotchas" section too.
   `Origin` automatically; `curl` needs `-H "Origin: http://localhost:4321"` +
   `-H "Content-Type: application/x-www-form-urlencoded"`.
 - **The admin gate is always on.** There is no admin password and no dev bypass: admins
-  sign in with an emailed single-use link (`/app/login`) and a store's first owner is
-  created by an invitation. Locally (`BENCH_ENABLED=1` in `.dev.vars`) links are captured
-  instead of emailed: `node tools/issue-invite.mjs --slug alpha --email you@example.com`
+  sign in with an emailed single-use link (`/app/login`; spending it is `POST /app/verify`, rate-limited with the sign-in
+  routes) and a store's first owner is created by an invitation. Locally (`BENCH_ENABLED=1` in `.dev.vars`) links are
+  captured instead of emailed: `node tools/issue-invite.mjs --slug alpha --email you@example.com`
   (or `scripts/admin-reset.sh`) prints one.
+- **Test commands.** `npm test` (Vitest, unit + pooled-D1 tests), `npm run check` (theme sync, legacy-DB ban, `astro check`),
+  `npm run build`, and `npm run milestone` (all three, then a local commit from `.milestone-msg`; it never pushes).
+  `npm run verify` adds the bash integration scripts (`test/integration/d1-integration.sh`) and the MCP and scaffold checks.
+  The `tools/*-check.mjs` scripts (`platform-check`, `auth-check`, `isolation-check`) need a running dev server and are not part of any gate.
 - **Lightning settlement = re-poll the node.** The webhook is an untrusted nudge;
   authority is `backend.getIncoming()`. Don't trust a webhook to mark paid.
 - **Webhooks need `constructEventAsync`** (Stripe) — the sync verifier uses Node

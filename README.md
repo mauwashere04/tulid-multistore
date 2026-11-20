@@ -40,8 +40,9 @@ One Worker serves everything. [`src/config/addressing.ts`](src/config/addressing
 |---|---|---|
 | `/s/<store>/…` | A store's pages | Path mode, on the shared platform host |
 | `/…` | A store's pages | Host mode, on the store's own hostname |
-| `/app/…` | Store admin | `/app/api/…` is its API. In path mode the store comes from the admin session (or `?store=<slug>` on the sign-in pages) |
+| `/app/…` | Store admin | `/app/api/…` is its API. On a store's hostname the store is the host. On the platform host it comes from the admin session cookie; `?store=` is not read, and there is no store picker (see [Sign-in](#sign-in)) |
 | `/op/…` | Operator console | Platform host only |
+| `/blog`, `/blog/<slug>` | A store's blog | Per store, like the rest of its pages; the admin side is `/app/blog` |
 | `/api/v1/…` | Public API | Host mode: `/api/v1/products`. Path mode: `/api/v1/stores/<store>/products` |
 | `/hooks/…` | Payment webhooks | Host mode: `/hooks/<provider>`. Path mode: `/hooks/<store>/<provider>` |
 | `/admin/…`, `/platform/…` | Retired | 301 to `/app/…` and `/op/…`, keeping subpath and query (308 for requests with a body) |
@@ -52,7 +53,18 @@ Rules worth knowing:
 - **Build links with `storeUrl()`** ([`src/features/tenant/storeUrl.ts`](src/features/tenant/storeUrl.ts)), or `adminUrl()` / `hooksUrl()`, never by hand. The middleware also rewrites `href`, `action` and `src` in HTML responses as a safety net; JSON, emails and client-side script get no such net.
 - **Cookies are scoped by path** so stores sharing one origin cannot see each other's: the cart and customer session use `/s/<store>` (or `/` on a custom hostname), the admin session `/app`, the operator session `/op`. None sets a `Domain`.
 - **Slugs** are 3–40 characters of `a-z`, `0-9` and `-` (no leading or trailing dash), unique across stores (including renamed stores' old addresses while they still redirect), and cannot be `app`, `op`, `api`, `hooks`, `s`, `admin`, `platform`, `www`, `stores`, `products`… (the full list is `RESERVED_SLUGS` in [`src/config/slugs.ts`](src/config/slugs.ts); a test fails if a new top-level page is not on it).
-- **A domain is optional.** `/op` → *Add store* needs only a slug; the store is then served at `/s/<slug>` and its admin at `/app?store=<slug>`. Its page in `/op` (`/op/stores/<slug>`) adds, changes or clears the domain later. Once a store has a domain, its `/s/<slug>` pages and its admin redirect there (301); the public API and webhooks keep answering at their `/s/` paths. The platform host's `/robots.txt` lists the sitemap of every slug-only store.
+- **A domain is optional.** `/op` → *Add store* needs only a slug; the store is then served at `/s/<slug>`, and its owner signs in at the platform host's `/app/login` with their email. Its page in `/op` (`/op/stores/<slug>`) adds, changes or clears the domain later. Once a store has a domain, its `/s/<slug>` pages and its admin redirect there (301); the public API and webhooks keep answering at their `/s/` paths.
+- **robots.txt and sitemaps.** The platform host's `/robots.txt` lists no store (no slug, no hostname, no sitemap) and only keeps crawlers out of `/app`, `/op`, `/api/` and `/hooks/`. A store on its own hostname serves its own root `/robots.txt` with `Sitemap: https://<its domain>/sitemap.xml` and nothing about any other store. A slug-only store keeps `/s/<slug>/sitemap.xml` working and links it from every storefront page's `<head>` (`<link rel="sitemap" type="application/xml" href="/s/<slug>/sitemap.xml">`); crawlers only read a host's root `robots.txt`, so there is no per-slug one.
+
+## Sign-in
+
+There are no passwords. Admins and operators sign in with an emailed, single-use, HMAC-signed link, and the answer never depends on whether the address or the store exists.
+
+- **Store admin (`/app/login`).** On a store's own hostname the page belongs to that store (with Turnstile when it is configured). On the platform host it is one email-only page for every path-mode store: it asks for an email, looks up which stores that address administers, and emails one link per own store through that store's mail provider. The visitor only ever sees "If that account exists, we sent a link." Nothing before sign-in lists stores, and `?store=` is ignored.
+- **Spending a link (`/app/verify`).** A GET shows a confirm button only (mail scanners fetch GETs). The POST spends the link and starts a host-only session cookie at `Path=/app`. Every failure (forged, expired, used, wrong store, disabled account) shows the same neutral "invalid, expired, or already used" page, with no store name.
+- **Operator (`/op/login`).** Same wording and padding, against `PLATFORM_ADMINS`; the session cookie is at `Path=/op`.
+- **Rate limit.** `POST /app/login`, `/app/verify`, `/account/login`, `/op/login` and `/op/verify` share the `auth` limiter (`AUTH_RATE_LIMITER`); a refusal is the same plain 429, "Too many requests. Try again shortly.", whatever was asked.
+- **Timing.** Unknown addresses (and ones inside the one-a-minute cooldown) run `pad()` in place of issuing a link: the same kinds of work (an HMAC, a read, a write), and delivery of real links runs after the response (`waitUntil`).
 
 ## Local setup
 
@@ -71,9 +83,11 @@ npm run dev
 The sample stores answer on `alpha.localhost`, `beta.localhost` and `gamma.localhost` (host mode), and the operator console on `platform.localhost`, using the port `astro dev` prints. A store with no hostname row is reached at `/s/<store>` on the platform host.
 
 ```sh
-npm test            # unit + integration tests (about 1,000 tests; run from PowerShell or cmd.exe)
+npm test            # unit + pooled-D1 tests (about 2,000; run from PowerShell or cmd.exe)
 npm run check       # theme sync, legacy-DB ban, and astro check (types)
-npm run verify      # the full gate, including build and integration scripts
+npm run build       # production build into dist/
+npm run milestone   # test + check + build, then commit with the message in .milestone-msg (local only, never pushes)
+npm run verify      # the full gate, including the integration scripts (needs bash)
 ```
 
 `AGENTS.md` has the architecture, invariants and recipes for working in the code.
@@ -92,8 +106,9 @@ Everything below runs from the repo root. The shell scripts (`*.sh`) need bash; 
 | `npm run build` / `npm run preview` | Production build into `dist/`, then run it under local workerd. The `postbuild` step copies `.dev.vars` into `dist/server/` and runs the Worker bundle-size guard |
 | `npm test` | Theme sync, then Vitest (unit and pooled-D1 tests, including the isolation suite) |
 | `npm run check` | Theme sync, the legacy-DB ban (`tools/check-no-legacy-db.mjs`), and `astro check` |
+| `npm run milestone` | `scripts/milestone.mjs`: runs `npm test`, `npm run check` and `npm run build`, and only if all pass commits with the message in `.milestone-msg`. Local commit only; it never pushes |
 | `npm run verify` | The full gate: tests, types, theme boundary, build, built-CSS check, integration scripts, Stripe country check, MCP check, scaffold check |
-| `npm run test:integration` | The `test/integration/*.mjs` checks plus `d1-integration.sh`, which runs a built Worker over `DB_POOL` and asserts `/s/<slug>`, `/app`, `/op`, `/api/v1`, `/hooks` and the `/admin`, `/platform` redirects |
+| `npm run test:integration` | The `test/integration/*.mjs` checks plus `d1-integration.sh`, which runs a built Worker over `DB_POOL` and asserts `/s/<slug>`, `/app` (generic sign-in, no store picker), `/op`, `/api/v1`, `/hooks`, the robots.txt and sitemap-link rules, and the `/admin`, `/platform` redirects |
 | `npm run test:d1` | `astro build`, then `test:integration` |
 | `npm run test:storefront-equivalence` / `test:storefront-contract` | Storefront markup baselines (`test/baselines/storefront`) and the storefront contract tests |
 
@@ -152,5 +167,5 @@ Limits to expect: the free plan allows 100,000 Worker requests a day for the who
 
 ## More
 
-- [docs/minshop-readme.md](docs/minshop-readme.md): the original minshop README (payments, caching, search, MCP, agent API, admin settings). Read it for the store features, bearing in mind that its `/admin` paths are now `/app` and it assumes one database per store.
+- [docs/minshop-readme.md](docs/minshop-readme.md): the original minshop README (payments, caching, search, MCP, agent API, admin settings). Read it for the store features, bearing in mind that its `/admin` paths are now `/app`, its admin password is gone (see [Sign-in](#sign-in)), and it assumes one database per store. It is kept as written and is not updated.
 - [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [CUSTOMIZING.md](CUSTOMIZING.md).

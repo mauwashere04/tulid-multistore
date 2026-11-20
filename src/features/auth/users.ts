@@ -94,14 +94,3 @@ export async function bumpCredentialVersion(id: number, db: TenantDb = tenantDb(
     .bind(id)
     .run();
 }
-
-/** True while the store still carries a retired password hash and has no owner yet. */
-export async function legacyResetPending(db: TenantDb = tenantDb()): Promise<boolean> {
-  const row = await db
-    .prepare(
-      `SELECT (SELECT value FROM settings WHERE tenant_id = :tenant AND key = 'admin_legacy_reset') AS flag,
-              (SELECT COUNT(*) FROM admin_users WHERE tenant_id = :tenant AND role = 'owner') AS owners`,
-    )
-    .first<{ flag: string | null; owners: number }>();
-  return !!row?.flag && row.owners === 0;
-}

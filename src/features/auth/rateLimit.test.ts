@@ -7,8 +7,21 @@ import {
 } from './rateLimit';
 
 describe('rateLimitBucket', () => {
-  it.each(['/app/login', '/account/login', '/op/login', '/op/verify'])('limits auth POST %s', (path) => {
+  it.each(['/app/login', '/app/verify', '/account/login', '/op/login', '/op/verify'])('limits auth POST %s', (path) => {
     expect(rateLimitBucket('POST', path)).toBe('auth');
+  });
+
+  it('GET /app/verify (the confirm page) is not limited: it spends nothing', () => {
+    expect(rateLimitBucket('GET', '/app/verify')).toBeNull();
+  });
+
+  it('the /app/verify 429 is the same generic text as the sign-in one', async () => {
+    const verify = rateLimitedResponse('/app/verify');
+    const login = rateLimitedResponse('/app/login');
+    expect(verify.status).toBe(429);
+    expect(await verify.text()).toBe('Too many requests. Try again shortly.');
+    expect(await login.text()).toBe('Too many requests. Try again shortly.');
+    expect([...verify.headers]).toEqual([...login.headers]);
   });
 
   it.each(['/api/checkout', '/checkout', '/pay/order-token'])('limits checkout POST %s', (path) => {

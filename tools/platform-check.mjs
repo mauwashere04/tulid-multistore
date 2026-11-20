@@ -115,6 +115,13 @@ const INVALID = /invalid, expired, or already used/;
   check('A8b /app/login on the platform host (no session) is the generic email-only sign-in: no store field, no data, no cookie', noStore.status === 200 && /name="email"/.test(noStore.body) && !/name="store"|Store address|Sign in to your store/.test(noStore.body) && noStore.setCookie.length === 0, `${noStore.status}`);
   const noStoreA = await pget('/app/login?store=nosuchstore');
   check('A8c /app/login ignores ?store=: a made-up store gets the same page', noStoreA.status === noStore.status && noStoreA.body === noStore.body, `${noStoreA.status}`);
+  const pbogus = await pget('/app/verify?token=bogus');
+  const sbogus = await sget('alpha', '/app/verify?token=bogus');
+  check('A8d /app/verify with a token that names no store is the neutral invalid-link page (same status as a store host, no store name)', pbogus.status === 200 && sbogus.status === 200 && INVALID.test(pbogus.body) && INVALID.test(sbogus.body) && !/alpha|beta|gamma/i.test(pbogus.body), `${pbogus.status} / ${sbogus.status}`);
+  const probots = await pget('/robots.txt');
+  check('A8e the platform robots.txt names no store, hostname or sitemap, and keeps crawlers out of /app and /op', probots.status === 200 && !/alpha|beta|gamma|localhost|sitemap/i.test(probots.body) && /Disallow: \/app\//.test(probots.body) && /Disallow: \/op\//.test(probots.body), `${probots.status}`);
+  const arobots = await sget('alpha', '/robots.txt');
+  check('A8f a store on its own hostname lists only its own sitemap in its robots.txt', arobots.status === 200 && /^Sitemap: https?:\/\/alpha\.[^\s]*\/sitemap\.xml$/m.test(arobots.body) && !/beta|gamma/i.test(arobots.body) && (arobots.body.match(/^Sitemap:/gm) ?? []).length === 1, `${arobots.status}`);
   const cross = await req(base, '/op/login', { method: 'POST', host: PH, headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'http://evil.example' }, body: form({ email: OPERATOR }) });
   check('A9 cross-site POST to the platform host is 403', cross.status === 403, `${cross.status}`);
 }

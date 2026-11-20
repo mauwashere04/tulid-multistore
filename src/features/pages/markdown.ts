@@ -3,10 +3,8 @@ import type { MarkdownIt as MarkdownItInstance, Token } from 'markdown-it';
 import { mediaUrl } from '../media/url.ts';
 
 /**
- * Server-only Markdown renderer, shared by the storefront route and the admin
- * preview endpoint so the two cannot drift. It is never bundled for the browser:
- * the editor's Preview tab posts to /app/api/pages/preview and renders what
- * this returns.
+ * Server-only Markdown renderer for page and product bodies, shared by the storefront routes and the section renderer
+ * (features/theme/sections.ts) so the editor preview and the live page cannot drift. It is never bundled for the browser.
  *
  * `html: false` is the whole safety model. Raw HTML in a page body is escaped
  * rather than parsed, so an admin cannot inject a <script>, an iframe, or an

@@ -1,5 +1,9 @@
-﻿import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+﻿import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { D1Database } from '@cloudflare/workers-types';
+import { buildHead } from '../seo/head';
+import { DEFAULT_SEO } from '../seo/seo';
+import { robotsTxt } from '../seo/crawl';
 import { openPoolDb } from '../../../test/helpers/pool-db';
 import { b64urlEncode } from '../auth/hmac';
 import { classify } from '../../config/addressing';
@@ -14,7 +18,7 @@ import {
   type NewTenant,
 } from './provision';
 import { invalidateRegistryCache, listTenants, resolveHost, type TenantEntry } from './registry';
-import { adminUrl, hooksUrl, platformRobotsTxt, storeBaseUrl, storeBasePath, storeOrigin, storeUrl } from './storeUrl';
+import { adminUrl, hooksUrl, isHostMode, platformRobotsTxt, storeBaseUrl, storeBasePath, storeOrigin, storeUrl } from './storeUrl';
 import { PlatformDb, TenantDb } from './tenantDb';
 
 /**
@@ -201,10 +205,50 @@ describe('every link a slug-only store hands out is on the platform host', () =>
     for (const tenant of all) {
       expect(txt, tenant.id).not.toContain(tenant.slug);
       expect(txt, tenant.id).not.toContain(tenant.urlSlug);
+      for (const hostname of tenant.hostnames) expect(txt, `${tenant.id} ${hostname}`).not.toContain(hostname);
     }
     for (const line of ['Disallow: /app/', 'Disallow: /op/', 'Disallow: /api/', 'Disallow: /hooks/']) expect(txt).toContain(line);
     expect(classify('/robots.txt', 'platform')).toEqual({ kind: 'platform-robots' });
     expect(classify('/robots.txt', 'store')).toEqual({ kind: 'store', slug: null, inner: '/robots.txt' });
+  });
+
+  it("a custom-domain store's own robots.txt lists its own sitemap and nothing about another store", async () => {
+    const alpha = await entry('alpha');
+    const txt = robotsTxt({ origin: storeBaseUrl(alpha), indexing: true, adminPrefix: '/app' });
+    expect(txt.match(/^Sitemap:/gm)).toHaveLength(1);
+    expect(txt).toContain('Sitemap: https://alpha.example.com/sitemap.xml');
+    for (const other of (await listTenants(platform)).filter((t) => t.id !== 'alpha')) {
+      expect(txt, other.id).not.toContain(other.slug);
+      expect(txt, other.id).not.toContain(other.urlSlug);
+      for (const hostname of other.hostnames) expect(txt, other.id).not.toContain(hostname);
+    }
+    expect(txt).not.toContain(PLATFORM_HOST);
+  });
+
+  it("a slug-only storefront's head links its sitemap; a custom-domain store's does not (its robots.txt does)", async () => {
+    const sitemapFor = async (id: string) => {
+      const t = await entry(id);
+      return buildHead(
+        {},
+        {
+          storeName: id,
+          seo: DEFAULT_SEO,
+          pathname: '/',
+          absoluteUrl: (p) => storeUrl(t, p, { absolute: true }),
+          mediaUrl: (k) => `/images/${k}`,
+          assetHref: (u) => u,
+          sitemapHref: isHostMode(t) ? null : storeUrl(t, '/sitemap.xml'),
+        },
+      ).sitemap;
+    };
+    expect(await sitemapFor('mugs')).toBe('/s/mugs/sitemap.xml');
+    expect(await sitemapFor('alpha')).toBeNull();
+    // The element SeoHead.astro writes, as a source check (components are not rendered in unit tests).
+    const seoHead = readFileSync(new URL('../seo/SeoHead.astro', import.meta.url), 'utf8');
+    expect(seoHead).toContain('<link rel="sitemap" type="application/xml" href={head.sitemap} />');
+    // Layout hands the head the slug-only sitemap path through storeUrl, never a hand-written /s/ path.
+    const layout = readFileSync(new URL('../../layouts/Layout.astro', import.meta.url), 'utf8');
+    expect(layout).toContain("sitemapHref: isHostMode(tenant) ? null : storeUrl(tenant, '/sitemap.xml')");
   });
 
   it('a store with a domain still uses it for every link', async () => {

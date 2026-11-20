@@ -53,6 +53,12 @@ export interface HeadContext {
   mediaUrl: (imageKey: string) => string;
   /** A root-relative store path or absolute URL -> an href a browser on this store can load (storeUrl, or as is). */
   assetHref: (pathOrUrl: string) => string;
+  /**
+   * Where this store's sitemap is, for a store crawlers cannot reach through a robots.txt of its own: a slug-only store
+   * (`/s/<slug>/sitemap.xml`; the platform host's robots.txt lists no store). Absent for a store on its own hostname,
+   * whose root /robots.txt already names its sitemap.
+   */
+  sitemapHref?: string | null;
 }
 
 export interface HeadIcon {
@@ -73,6 +79,8 @@ export interface HeadModel {
   /** Absolute URL, or null (no image tags). */
   image: string | null;
   icons: HeadIcon[];
+  /** The sitemap `<link rel="sitemap">` href for a slug-only store; null (no tag) otherwise, and when indexing is off. */
+  sitemap: string | null;
 }
 
 /** The icons the platform ships. Used until the store chooses its own. */
@@ -134,5 +142,7 @@ export function buildHead(page: PageSeoInput, ctx: HeadContext): HeadModel {
     siteName: storeName,
     image,
     icons,
+    // With indexing off the sitemap is empty, so pointing crawlers at it would only invite them in.
+    sitemap: seo.indexing ? (ctx.sitemapHref ?? null) : null,
   };
 }

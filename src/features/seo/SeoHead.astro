@@ -26,6 +26,7 @@ const { head } = Astro.props;
 {head.description && <meta name="description" content={head.description} />}
 {head.canonical && <link rel="canonical" href={head.canonical} />}
 {head.robots && <meta name="robots" content={head.robots} />}
+{head.sitemap && <link rel="sitemap" type="application/xml" href={head.sitemap} />}
 
 <meta property="og:type" content={head.ogType} />
 {head.siteName && <meta property="og:site_name" content={head.siteName} />}

@@ -2,8 +2,9 @@
 # production set each value with `wrangler secret put <NAME>`.
 #
 # Nothing here is REQUIRED to boot — the store runs with the always-on demo
-# checkout, and the ADMIN PASSWORD is set in the first-run setup wizard
-# (/admin/setup), stored hashed in D1.
+# checkout. There is no admin password: admins sign in with an emailed single-use
+# link (/app/login), and a store's first owner is created by an invitation (see
+# AGENTS.md; locally, node tools/issue-invite.mjs prints one).
 #
 # There are only TWO Worker secrets. EVERY provider key (Stripe, OpenNode,
 # Lightning, Resend, Turnstile) and its config (default rail, Lightning node URLs,

@@ -691,6 +691,11 @@ pathy_home="$(platform_curl --fail --silent --show-error "http://127.0.0.1:$test
 if grep -q 'href="/cart"' <<<"$pathy_home" || grep -q 'href="/products' <<<"$pathy_home"; then fail "/s/pathy/ still has a bare, un-prefixed store link"; fi
 [[ "$pathy_home" == *"rel=\"canonical\" href=\"$platform_origin/s/pathy\""* ]] || fail "/s/pathy/ canonical is not the store's path-mode URL"
 assert_status platform /s/pathy/products/pathy-tee 200
+# A slug-only store has no robots.txt of its own (crawlers read only the host root), so its head points at its sitemap.
+[[ "$pathy_home" == *'<link rel="sitemap" type="application/xml" href="/s/pathy/sitemap.xml">'* ]] || fail "/s/pathy/ head has no sitemap link"
+# No blog link in the nav until the store has a public post (the store has none).
+[[ "$pathy_home" != *'href="/s/pathy/blog"'* ]] || fail "/s/pathy/ shows a Blog link although the store has no public post"
+assert_status platform /s/pathy/blog 200
 pathy_sitemap="$(platform_curl --fail --silent --show-error "http://127.0.0.1:$test_port/s/pathy/sitemap.xml")"
 [[ "$pathy_sitemap" == *"$platform_origin/s/pathy/products/pathy-tee"* ]] || fail "/s/pathy/sitemap.xml does not list /s/pathy product URLs"
 [[ "$pathy_sitemap" != *"sample-tee"* ]] || fail "/s/pathy/sitemap.xml leaked another store"
@@ -757,6 +762,19 @@ nosuch_login="$(platform_curl --fail --silent --show-error "http://127.0.0.1:$te
 [[ "$pathy_login" == "$nosuch_login" ]] || fail "/app/login answers differently for a real and a made-up ?store="
 [[ "$pathy_login" == *'action="/app/login"'* && "$pathy_login" != *pathy* ]] || fail "/app/login is not the generic sign-in"
 [[ "$(platform_curl --fail --silent --show-error "http://127.0.0.1:$test_port/app/login")" != *"Store address"* ]] || fail "/app/login still asks which store"
+# An emailed link that names no store (or a store that does not exist) gets the same neutral "invalid link" page as a
+# forged link on a real store's own host: no store name, no menu, and the same status.
+assert_status platform "/app/verify?token=bogus" 200
+assert_status store "/app/verify?token=bogus" 200
+platform_bogus="$(platform_curl --silent --show-error "http://127.0.0.1:$test_port/app/verify?token=bogus")"
+[[ "$platform_bogus" == *"invalid, expired, or already used"* && "$platform_bogus" != *"Pathy"* && "$platform_bogus" != *"pathy"* ]] || fail "/app/verify on the platform host is not the neutral invalid-link page"
+
+# The platform host's robots.txt lists no store; a store on its own hostname lists only its own sitemap.
+platform_robots="$(platform_curl --fail --silent --show-error "http://127.0.0.1:$test_port/robots.txt")"
+[[ "$platform_robots" != *pathy* && "$platform_robots" != *moved* && "$platform_robots" != *demo* && "$platform_robots" != *[Ss]itemap* ]] || fail "the platform robots.txt names a store or a sitemap: $platform_robots"
+store_robots="$(store_curl --fail --silent --show-error "http://127.0.0.1:$test_port/robots.txt")"
+[[ "$store_robots" == *"Sitemap: https://canonical.example/sitemap.xml"* && "$store_robots" != *pathy* ]] || fail "the custom-domain store robots.txt is not its own sitemap only: $store_robots"
+[[ "$(store_curl --fail --silent --show-error "http://127.0.0.1:$test_port/")" != *'rel="sitemap"'* ]] || fail "a custom-domain store's head carries a sitemap link (its robots.txt names it instead)"
 
 # 6. Webhooks: /hooks/<provider> on a store hostname, /hooks/<slug>/<provider> on the platform host. The route reaches the
 # store's own handler (an unconfigured provider answers its own 404), and a made-up store never gets that far.

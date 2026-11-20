@@ -13,12 +13,12 @@ cache-control: private, no-store
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <title>Admin sign in — My Shop</title>
 <meta name="description" content="Shop My Shop.">
-<link rel="canonical" href="https://canonical.example/admin/login">
+<link rel="canonical" href="https://canonical.example/app/login">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="My Shop">
 <meta property="og:title" content="Admin sign in — My Shop">
 <meta property="og:description" content="Shop My Shop.">
-<meta property="og:url" content="https://canonical.example/admin/login">
+<meta property="og:url" content="https://canonical.example/app/login">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="Admin sign in — My Shop">
 <meta name="twitter:description" content="Shop My Shop.">

@@ -161,6 +161,10 @@ const where = input.hostname
   ? `http://${input.hostname}:8787/  (and /s/${slug} on the platform host redirects there)`
   : `${platformOrigin()}/s/${slug}/  (slug-only: no hostname)`;
 console.log(`\nStore "${slug}" is in the local pooled database. Open it at ${where}`);
-console.log(`Admin: /app (the sign-in is /app/login${input.hostname ? '' : `?store=${slug}`}).`);
+console.log(
+  input.hostname
+    ? 'Admin: /app on the store\'s own hostname (sign in at /app/login).'
+    : `Admin: sign in with the owner's email at ${platformOrigin()}/app/login (one email-only page for every store; the link arrives by email).`,
+);
 if (inviteUrl) console.log(`\nOwner invitation (shown once; single use):\n${inviteUrl}`);
 console.log('\nNext: start the Worker (npm run preview, or npm run dev) and open the address above.');

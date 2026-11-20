@@ -86,7 +86,9 @@ for (const slug of ['alpha', 'beta']) {
 
 // ── legacy password hash: flagged, never accepted ──────────────────────────────────────────────────────────────
 const legacyPage = await get('beta', '/app/login');
-check('beta: retired password hash shows the "needs an owner invitation" notice', legacyPage.body.includes('retired'));
+// Sign-in says nothing about the store's history: the old "retired password" notice is gone, so a store that still
+// holds a hash looks exactly like one that never did.
+check('beta: a retired password hash shows no notice on the sign-in page', !/retired/i.test(legacyPage.body), legacyPage.status);
 const legacyTry = await post('beta', '/app/login', { password: 'anything-at-all' });
 check('beta: a password POST signs nobody in (no session cookie)', !sessionCookie(legacyTry) && legacyTry.status !== 303, `${legacyTry.status}`);
 
@@ -124,10 +126,12 @@ for (const path of ['/app/users', '/app/products', '/app/stock', '/app/orders', 
 
 // ── sign in again by emailed link (the reset path) ─────────────────────────────────────────────────────────────
 const unknown = await post('alpha', '/app/login', { email: 'nobody@alpha.test' });
-check('alpha: sign-in form answers the same for an unknown address', unknown.status === 200 && unknown.body.includes('on its way'));
+const SENT = 'If that account exists, we sent a link.'; // SIGNIN_COPY.sent in src/features/auth/signinPages.ts
+check('alpha: sign-in form answers the same for an unknown address', unknown.status === 200 && unknown.body.includes(SENT));
 check('alpha: ... and no link exists for it', (await links('alpha', 'nobody@alpha.test', 'login')).length === 0);
 const ask = await post('alpha', '/app/login', { email: owner.alpha.email.toUpperCase() });
-check('alpha: sign-in form accepts the owner address (any case)', ask.status === 200 && ask.body.includes('on its way'));
+check('alpha: sign-in form accepts the owner address (any case)', ask.status === 200 && ask.body.includes(SENT));
+check('alpha: a known and an unknown address get the same status and the same sentence', ask.status === unknown.status && ask.body.includes(SENT) && unknown.body.includes(SENT));
 const login = await links('alpha', owner.alpha.email, 'login');
 check('alpha: exactly one sign-in link was issued (captured, no email provider called)', login.length === 1, `${login.length}`);
 await post('alpha', '/app/login', { email: owner.alpha.email });

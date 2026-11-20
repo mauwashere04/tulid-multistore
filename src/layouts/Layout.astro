@@ -1,6 +1,6 @@
 ---
 import { currentTenant, tenantDb } from '../features/tenant/context';
-import { storeBasePath, storeOrigin, storeUrl } from '../features/tenant/storeUrl';
+import { isHostMode, storeBasePath, storeOrigin, storeUrl } from '../features/tenant/storeUrl';
 import { env } from 'cloudflare:workers';
 import { getConfig } from '../config';
 import { normalizeSearchQuery } from '../features/search/query';
@@ -133,6 +133,9 @@ const head = buildHead(
     absoluteUrl: (path) => (path.startsWith('/_') ? storeOrigin(tenant) + path : storeUrl(tenant, path, { absolute: true })),
     mediaUrl: (imageKey) => mediaUrl(imageKey, config.images.baseUrl),
     assetHref: (pathOrUrl) => (isHttp(pathOrUrl) ? pathOrUrl : storeUrl(tenant, pathOrUrl)),
+    // A slug-only store has no robots.txt of its own (crawlers read only the host root, and the platform's lists no
+    // store), so its head points at its sitemap. A store on its own hostname names it in its /robots.txt instead.
+    sitemapHref: isHostMode(tenant) ? null : storeUrl(tenant, '/sitemap.xml'),
   },
 );
 // '' on the store's own hostname, '/s/<slug>' in path mode. The cart drawer script reads it for its requests.
