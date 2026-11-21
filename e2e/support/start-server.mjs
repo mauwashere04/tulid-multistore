@@ -32,8 +32,14 @@ if (!new RegExp(`^PLATFORM_ADMINS=.*${OPERATOR.replace('.', '\\.')}`, 'm').test(
 if (!/^STOREPIER_BASE_ORIGIN=http:\/\/platform\.localhost:8787\s*$/m.test(vars)) fail('.dev.vars needs STOREPIER_BASE_ORIGIN=http://platform.localhost:8787.');
 
 // 2. fresh database ----------------------------------------------------------------------------------------------
+function secondsSince(started) {
+  return ((Date.now() - started) / 1000).toFixed(1);
+}
+
 console.log('[e2e] resetting the local database (tools/reset-local-db.mjs) ...');
+const resetStarted = Date.now();
 const reset = spawnSync(process.execPath, [join(root, 'tools', 'reset-local-db.mjs')], { cwd: root, stdio: 'inherit', timeout: 900_000 });
+console.log(`[e2e] reset-local-db ${secondsSince(resetStarted)}s`);
 if (reset.status !== 0) fail('tools/reset-local-db.mjs failed; see its output above.');
 
 console.log('[e2e] loading the e2e stores ...');
@@ -41,12 +47,14 @@ const tmp = join(root, '.wrangler', 'tmp');
 mkdirSync(tmp, { recursive: true });
 const seedFile = join(tmp, 'e2e-seed.sql');
 writeFileSync(seedFile, `${seedSql()}\n`);
+const e2eSeedStarted = Date.now();
 try {
   const seeded = spawnSync(process.execPath, [join(root, 'tools', 'wr.mjs'), 'd1', 'execute', 'DB_POOL', '--local', `--file=${seedFile}`], {
     cwd: root,
     stdio: 'inherit',
     timeout: 300_000,
   });
+  console.log(`[e2e] e2e stores ${secondsSince(e2eSeedStarted)}s`);
   if (seeded.status !== 0) fail('Loading the e2e seed failed; see the wrangler output above.');
 } finally {
   rmSync(seedFile, { force: true });

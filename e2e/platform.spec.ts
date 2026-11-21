@@ -21,14 +21,14 @@ test('the dashboard lists the stores with their address, status and currency', a
 });
 
 test('adding a store with no domain serves it at /s/<slug> at once, and it has a detail page', async ({ page, request }, testInfo) => {
-  const slug = `e2e-new-${unique()}`;
+  const slug = `e2e-new-${unique(testInfo)}`;
   await page.goto(`${PLATFORM_ORIGIN}/op`);
 
   const form = page.locator('#create-form');
-  await form.getByLabel('Slug (required)').fill(slug);
-  await form.getByLabel('Store name').fill(`New Shop ${slug}`);
-  await form.getByLabel('Owner email').fill(`owner-${slug}@e2e.test`);
-  await form.getByLabel('Currency').fill('usd');
+  await form.getByRole('textbox', { name: /^Slug/ }).fill(slug);
+  await form.getByLabel('Store name', { exact: true }).fill(`New Shop ${slug}`);
+  await form.getByLabel('Owner email', { exact: true }).fill(`owner-${slug}@e2e.test`);
+  await form.getByLabel('Currency', { exact: true }).fill('usd');
   // Domain left empty on purpose: the store starts on /s/<slug>.
   await form.getByRole('button', { name: 'Create store' }).click();
 

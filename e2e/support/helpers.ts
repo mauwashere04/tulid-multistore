@@ -1,9 +1,10 @@
 import { expect, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
 import { deflateSync } from 'node:zlib';
 import { join } from 'node:path';
+import { signSession } from '../../tools/lib/links.mjs';
 import { PLATFORM_ORIGIN, STORE_A, STORE_B } from './fixtures.mjs';
 
-export { BOTH_OWNER, OPERATOR, PLATFORM_ORIGIN, STORE_A, STORE_B, authAccount } from './fixtures.mjs';
+export { B_IDS, BOTH_OWNER, OPERATOR, PLATFORM_ORIGIN, STORE_A, STORE_B, authAccount } from './fixtures.mjs';
 
 export interface Store {
   slug: string;
@@ -11,13 +12,55 @@ export interface Store {
   host: string | null;
   origin: string;
   owner: string;
+  userId: number;
 }
 export const A: Store = STORE_A;
 export const B: Store = STORE_B;
 
-/** Signed-in browser sessions made once by global-setup.ts (through the real emailed-link flow). */
+/** The writer spec's store, set by e2e/support/test.ts for the duration of each test. One test runs per worker. */
+export interface E2EScope {
+  store: Store;
+  project: string;
+  workerIndex: number;
+}
+let currentScope: E2EScope | undefined;
+export function beginScope(scope: E2EScope): void {
+  currentScope = scope;
+}
+export function endScope(): void {
+  currentScope = undefined;
+}
+export function activeStore(): Store {
+  if (!currentScope) throw new Error('activeStore() called outside a writer spec');
+  return currentScope.store;
+}
+
+/** Signed-in browser sessions made once by global-setup.ts (the operator, through the real emailed-link flow). */
 export const AUTH_DIR = join(process.cwd(), 'e2e', '.auth');
-export const authFile = (persona: 'operator' | 'owner-a' | 'owner-b') => join(AUTH_DIR, `${persona}.json`);
+export const authFile = (persona: 'operator') => join(AUTH_DIR, `${persona}.json`);
+
+const SESSION_TTL = 7 * 24 * 60 * 60;
+
+/** Host-only admin_session cookie (path /app). A slug-only store's cookie is on the platform host. */
+export function sessionFor(store: Store, ttlSeconds = SESSION_TTL) {
+  const value = signSession({ slug: store.slug, userId: store.userId, role: 'owner', version: 1, ttlSeconds });
+  const domain = store.host ? store.host.replace(/:\d+$/, '') : 'platform.localhost';
+  return {
+    cookies: [
+      {
+        name: 'admin_session',
+        value,
+        domain,
+        path: '/app',
+        httpOnly: true,
+        secure: false,
+        sameSite: 'Lax' as const,
+        expires: Math.floor(Date.now() / 1000) + ttlSeconds,
+      },
+    ],
+    origins: [] as [],
+  };
+}
 
 /** Where a store's public pages live: its own host, or /s/<slug> on the platform host for a slug-only store. */
 export const storeBase = (s: Store): string => (s.host ? s.origin : `${PLATFORM_ORIGIN}/s/${s.slug}`);
@@ -49,6 +92,11 @@ export async function capturedLinks(
   return ((await res.json()) as { links: CapturedLink[] }).links;
 }
 
+/** The sign-in email box. Store forms label it "Email"; the operator form labels it "Operator email". Exact, so a store name cannot match. */
+export function emailField(page: Page) {
+  return page.getByLabel('Email', { exact: true }).or(page.getByLabel('Operator email', { exact: true }));
+}
+
 /**
  * Submit the sign-in form at `loginUrl` for `email` and return the link the app "emailed" (captured, not sent).
  * Delivery runs after the response, so this waits for the new link instead of assuming it is there.
@@ -60,7 +108,7 @@ export async function requestLink(
 ): Promise<string> {
   const known = new Set((await capturedLinks(request, opts.who, opts.linksEmail ?? opts.email)).map((l) => l.url));
   await page.goto(opts.loginUrl);
-  await page.getByLabel('Email').fill(opts.email);
+  await emailField(page).fill(opts.email);
   await page.getByRole('button', { name: /sign-in link/i }).click();
   await expect(page.getByText('If that account exists, we sent a link.')).toBeVisible();
   let fresh: CapturedLink | undefined;
@@ -81,31 +129,17 @@ export async function requestLink(
 export async function spendLink(page: Page, url: string): Promise<void> {
   await page.goto(url);
   // Scoped to the form: `astro dev` adds its own toolbar buttons to every page.
-  await page.locator('form button[type="submit"]').click();
-}
-
-/**
- * WORKAROUND for a known app bug (see the BUG note in auth.spec.ts): on the platform host, the confirm form of a slug-only
- * store's link posts the token in the body only, and the address resolver reads it from the query string only, so the
- * button just redirects back to the sign-in page. This sends the SAME real, signed, single-use token the way the resolver
- * wants it (in the URL as well). It is still the emailed link being spent; no cookie is made by hand.
- */
-export async function spendLinkPathMode(page: Page, url: string): Promise<void> {
-  const parsed = new URL(url);
-  const res = await page.request.post(url, { form: { token: parsed.searchParams.get('token')! }, headers: { origin: parsed.origin }, maxRedirects: 0 });
-  expect(res.status(), 'spending the link').toBe(303);
-  await page.goto(`${parsed.origin}/app`);
+  await page.getByRole('button', { name: 'Continue' }).click();
 }
 
 /** Full real sign-in: request the link, open it, confirm. Leaves the page signed in. */
 export async function signIn(
   page: Page,
   request: APIRequestContext,
-  opts: { loginUrl: string; who: Store | 'operator'; email: string; landing: RegExp; pathModeWorkaround?: boolean },
+  opts: { loginUrl: string; who: Store | 'operator'; email: string; landing: RegExp },
 ): Promise<void> {
   const url = await requestLink(page, request, opts);
-  if (opts.pathModeWorkaround) await spendLinkPathMode(page, url);
-  else await spendLink(page, url);
+  await spendLink(page, url);
   await expect(page).toHaveURL(opts.landing);
 }
 
@@ -184,5 +218,11 @@ export function localInput(minutesFromNow: number): string {
   return new Date(Date.now() + minutesFromNow * 60_000).toISOString().slice(0, 16);
 }
 
-/** Unique-per-run suffix for records a spec creates, so a re-run never trips a unique slug. */
-export const unique = (): string => Date.now().toString(36).slice(-6);
+/** Unique across projects and workers: `<project>-<workerIndex>-<6 base36 chars>`. */
+export function unique(info?: { project: { name: string }; workerIndex: number }): string {
+  const project = info?.project.name ?? currentScope?.project ?? 'na';
+  const workerIndex = info?.workerIndex ?? currentScope?.workerIndex ?? 0;
+  let token = '';
+  while (token.length < 6) token += Math.random().toString(36).slice(2);
+  return `${project}-${workerIndex}-${token.slice(0, 6)}`;
+}

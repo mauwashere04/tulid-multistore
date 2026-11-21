@@ -239,9 +239,12 @@ const legend = 'mb-1 text-xs uppercase tracking-widest text-gray-400';
       </p>
     </fieldset>
 
+    {/* Both keys sit before either media picker's file input, so a save cannot keep the share image and drop the favicon. */}
+    <input type="hidden" name="share_image" value={form.share_image ?? ''} data-image-key="share" />
+    <input type="hidden" name="favicon" value={form.favicon ?? ''} data-image-key="favicon" />
+
     <fieldset class="space-y-2">
       <legend class={legend}>Default share image</legend>
-      <input type="hidden" name="share_image" value={form.share_image ?? ''} data-image-key="share" />
       <div class="flex flex-wrap items-center gap-3">
         <img data-image-thumb="share" src={shareUrl ?? undefined} alt="" class="h-16 w-28 rounded border border-gray-200 object-cover" hidden={!shareUrl} />
         <MediaPicker id="seo-share" label="Choose from Media" />
@@ -259,7 +262,6 @@ const legend = 'mb-1 text-xs uppercase tracking-widest text-gray-400';
 
     <fieldset class="space-y-2">
       <legend class={legend}>Favicon</legend>
-      <input type="hidden" name="favicon" value={form.favicon ?? ''} data-image-key="favicon" />
       <div class="flex flex-wrap items-center gap-3">
         <img data-image-thumb="favicon" src={faviconUrl ?? undefined} alt="" class="size-12 rounded border border-gray-200 object-contain" hidden={!faviconUrl} />
         <MediaPicker id="seo-favicon" label="Choose from Media" />

@@ -24,6 +24,8 @@ describe('capabilityFor', () => {
     ['/app/media', 'catalog'],
     ['/app/api/media/med_1', 'catalog'],
     ['/app/pages/page_1/edit', 'catalog'],
+    ['/app/preview/page/page_abcdefghjk', 'catalog'],
+    ['/app/preview/post/post_abcdefghjk', 'catalog'],
     ['/app/api/pages/page_1', 'catalog'],
     ['/app/navigation', 'catalog'],
     ['/app/api/search/reindex', 'catalog'],

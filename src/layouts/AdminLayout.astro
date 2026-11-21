@@ -217,6 +217,8 @@ const currentLabel = nav.find((n) => n.key === active)?.label ?? 'Menu';
           )
         }
         <slot />
+        <!-- File inputs in MediaPicker point here so they are not controls of the page's own form. -->
+        <form id="media-picker-files" hidden></form>
       </main>
     </div>
   </body>

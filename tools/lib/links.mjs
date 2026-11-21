@@ -42,6 +42,16 @@ export function signPlatformCookie({ role = 'platform', email = 'operator@tulid.
   return `${body}.${sign(derive(secret, 'psession', '_platform'), body)}`;
 }
 
+/**
+ * Mirror of src/features/auth/adminSession.ts signSession. Payload key order is s, u, r, v, x.
+ * The key is derive(AUTH_SECRET, 'session', slug): hex(HMAC-SHA256(AUTH_SECRET, `session:${slug}`)), then HMAC-SHA256
+ * of that hex string (UTF-8) over the base64url body.
+ */
+export function signSession({ slug, userId, role, version, ttlSeconds, secret = devAuthSecret() }) {
+  const body = enc({ s: slug, u: userId, r: role, v: version, x: Math.floor(Date.now() / 1000) + ttlSeconds });
+  return `${body}.${sign(derive(secret, 'session', slug), body)}`;
+}
+
 /** Mirror of src/features/platform/jump.ts signJump, for forging expired or foreign tokens in checks. */
 export function signJumpToken({ slug, email = 'operator@tulid.test', ttlSeconds = 60, secret = devAuthSecret() }) {
   const body = enc({ k: 'jump', s: slug, e: email, n: randomBytes(16).toString('base64url'), x: Math.floor(Date.now() / 1000) + ttlSeconds });

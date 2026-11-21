@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { D1Database } from '@cloudflare/workers-types';
 import { openPoolDb } from '../../../test/helpers/pool-db';
 import { b64urlEncode } from '../auth/hmac';
-import { resolveAddress, tenantIdHint, type Address, type AddressInput } from './addressing';
+import { resolveAddress, postedToken, tenantIdHint, type Address, type AddressInput } from './addressing';
 import { provisionStatements, renameStoreSlug, validateNewTenant, type NewTenant } from './provision';
 import { invalidateRegistryCache, resolveSlug } from './registry';
 import { PlatformDb, TenantDb } from './tenantDb';
@@ -99,6 +99,14 @@ describe('host mode: a store on its own hostname', () => {
     expect(await resolve('alpha.example.com', '/s/alpha/products/mug')).toEqual({ kind: 'redirect', to: '/products/mug' });
   });
 
+  it('a draft preview with no session is a 404, and a session still reaches this store', async () => {
+    expect(await resolve('alpha.example.com', '/app/preview/page/page_abcdefghjk')).toEqual({ kind: 'notfound' });
+    expect(await resolve('alpha.example.com', '/app/preview/post/post_abcdefghjk')).toEqual({ kind: 'notfound' });
+    const owned = await resolve('alpha.example.com', '/app/preview/post/post_abcdefghjk', { adminCookie: signedFor('alpha') });
+    expect(owned).toMatchObject({ kind: 'tenant', mode: 'host', area: 'admin', inner: '/app/preview/post/post_abcdefghjk' });
+    expect(owned.kind === 'tenant' && owned.tenant.id).toBe('alpha');
+  });
+
   it('never serves the operator console', async () => {
     expect(await resolve('alpha.example.com', '/op')).toEqual({ kind: 'notfound' });
     expect(await resolve('alpha.example.com', '/platform')).toEqual({ kind: 'redirect', to: '/op' });
@@ -178,6 +186,51 @@ describe('path mode: /app is shared, so the store comes from the session', () =>
     expect(await resolve(PLATFORM_HOST, `/app/jump?token=${signedFor('nosuchstore')}`)).toEqual(unknown);
     // A forged hint on the sign-in page itself finds nothing: it cannot be used to see whether a store exists.
     expect(await resolve(PLATFORM_HOST, `/app/login?token=${signedFor('beta')}`)).toEqual({ kind: 'platform-signin' });
+  });
+
+  it('reads the same token from a POST body when the URL does not carry it', async () => {
+    const verify = await resolve(PLATFORM_HOST, '/app/verify', { bodyToken: signedFor('beta') });
+    expect(verify.kind === 'tenant' && verify.tenant.id).toBe('beta');
+    // A body token that names no store is the same neutral failure as a query token that names no store.
+    const unknown = await resolve(PLATFORM_HOST, '/app/verify', { bodyToken: signedFor('nosuchstore') });
+    expect(unknown).toEqual({ kind: 'platform-signin', invalidLink: true });
+    expect(await resolve(PLATFORM_HOST, '/app/verify', { bodyToken: 'not-a-token' })).toEqual(unknown);
+    expect(await resolve(PLATFORM_HOST, '/app/jump', { bodyToken: '' })).toEqual(unknown);
+    // No token at all still sends the visitor to sign in, rather than the invalid-link page.
+    expect(await resolve(PLATFORM_HOST, '/app/verify')).toEqual({ kind: 'redirect', to: '/app/login', temporary: true });
+    expect(await resolve(PLATFORM_HOST, '/app/verify', { bodyToken: null })).toEqual({
+      kind: 'redirect',
+      to: '/app/login',
+      temporary: true,
+    });
+  });
+
+  it('lifts the token out of a verify POST and ignores every other request', async () => {
+    const token = signedFor('acme');
+    const post = new Request('https://storepier.example.workers.dev/app/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token }),
+    });
+    expect(await postedToken(post, '/app/verify')).toBe(token);
+    // Reading it must not consume the body the page still has to spend.
+    expect(await post.formData().then((form) => form.get('token'))).toBe(token);
+    const get = new Request('https://storepier.example.workers.dev/app/verify?token=abc');
+    expect(await postedToken(get, '/app/verify')).toBeNull();
+    const login = new Request('https://storepier.example.workers.dev/app/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token, email: 'a@b.co' }),
+    });
+    expect(await postedToken(login, '/app/login')).toBeNull();
+  });
+
+  it('a draft preview with no session is a 404, and a session names its own store', async () => {
+    expect(await resolve(PLATFORM_HOST, '/app/preview/page/page_abcdefghjk')).toEqual({ kind: 'notfound' });
+    expect(await resolve(PLATFORM_HOST, '/app/preview/post/post_abcdefghjk')).toEqual({ kind: 'notfound' });
+    const owned = await resolve(PLATFORM_HOST, '/app/preview/page/page_abcdefghjk', { adminCookie: signedFor('acme') });
+    expect(owned).toMatchObject({ kind: 'tenant', mode: 'path', area: 'admin', inner: '/app/preview/page/page_abcdefghjk' });
+    expect(owned.kind === 'tenant' && owned.tenant.id).toBe('acme');
   });
 
   it('the URL cannot switch an existing session to another store outside the sign-in pages', async () => {

@@ -1,0 +1,53 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { themeFor } from '../../themes/resolve';
+import { getConfig } from '../../config';
+import { tenantDb } from '../tenant/context';
+import { pageImageDimensions } from '../media/db';
+import { markdownExcerpt, extractMediaKeys } from './markdown';
+import { pageSections, sectionsMarkdown } from './sections';
+import { loadSections } from '../theme/sections';
+import { mediaUrl } from '../media/url';
+import { normalizePageLayout, pageLayoutStyle } from './layouts';
+import type { Page } from './db';
+
+interface Props {
+  page: Page;
+}
+
+const { page } = Astro.props;
+const theme = themeFor(Astro.locals);
+const ContentPage = theme.components.ContentPage;
+const dimensions = await pageImageDimensions(tenantDb(), page.id);
+const sections = pageSections(page);
+const rendered = await loadSections(theme, sections, {
+  db: tenantDb(),
+  imageBaseUrl: getConfig().images.baseUrl,
+  currency: getConfig().currency,
+  responseHeaders: Astro.response.headers,
+  delivery: Astro.locals.settings?.imageDelivery,
+  imageDimensions: dimensions,
+});
+const text = sectionsMarkdown(sections);
+const description = markdownExcerpt(text);
+const layout = normalizePageLayout(page.layout);
+const layoutStyle = pageLayoutStyle(layout);
+const firstImageKey = extractMediaKeys(text, { baseUrl: getConfig().images.baseUrl })[0];
+const mainImage = firstImageKey ? mediaUrl(firstImageKey, getConfig().images.baseUrl) : undefined;
+---
+
+<Layout
+  title={page.title}
+  description={description}
+  image={mainImage}
+  seo={{
+    metaTitle: page.meta_title ?? '',
+    metaDescription: page.meta_description ?? '',
+    shareImageKey: page.share_image_key ?? '',
+  }}
+>
+  <ContentPage model={{ title: page.title, html: '', layout, layoutStyle }} />
+  <div data-page-sections data-page-layout={layout} style={layoutStyle}>
+    {rendered.map(({ Component, model }) => <Component model={model} />)}
+  </div>
+</Layout>

@@ -40,7 +40,8 @@
     "theme:fork": "node scripts/theme-fork.mjs",
     "db:seed:storefront-states": "bash scripts/seed-storefront-states.sh",
     "e2e:setup": "npm install --no-audit --no-fund && playwright install chromium",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "e2e:smoke": "set E2E_SMOKE=1&& playwright test --project=desktop --grep @smoke"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^14.1.7",

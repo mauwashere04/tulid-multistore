@@ -183,9 +183,13 @@ describe('one shared head for all five themes', () => {
       string,
       string
     >;
-    for (const file of ['/src/pages/products/[slug].astro', '/src/pages/categories/[slug].astro', '/src/pages/pages/[slug].astro']) {
+    for (const file of ['/src/pages/products/[slug].astro', '/src/pages/categories/[slug].astro']) {
       expect(pages[file], file).toMatch(/\sseo=\{/);
     }
+    // The page route renders the same document the draft preview uses, and that document passes the item's SEO fields.
+    expect(pages['/src/pages/pages/[slug].astro']).toContain('<PageDocument');
+    const docs = import.meta.glob('/src/features/pages/PageDocument.astro', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>;
+    expect(docs['/src/features/pages/PageDocument.astro']).toMatch(/\sseo=\{/);
     expect(pages['/src/pages/products/[slug].astro']).toContain('ogType="product"');
   });
 });

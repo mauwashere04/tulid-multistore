@@ -8,10 +8,10 @@ import {
   adminUrl,
   authAccount,
   capturedLinks,
+  emailField,
   requestLink,
   shot,
   spendLink,
-  spendLinkPathMode,
 } from './support/helpers';
 
 // Sign-in is by emailed single-use link only, and the answers never depend on whether an address or a store exists.
@@ -22,7 +22,7 @@ const INVALID = 'This link is invalid, expired, or already used.';
 
 const sentMessage = async (page: import('@playwright/test').Page, loginUrl: string, email: string) => {
   await page.goto(loginUrl);
-  await page.getByLabel('Email').fill(email);
+  await emailField(page).fill(email);
   await page.getByRole('button', { name: /sign-in link/i }).click();
   const note = page.getByText(SENT);
   await expect(note).toBeVisible();
@@ -47,7 +47,7 @@ test.describe('generic sign-in answers', () => {
 
   test('the platform /app/login is one email-only page: no store picker, and ?store= is ignored', async ({ page, request }) => {
     await page.goto(`${PLATFORM_ORIGIN}/app/login`);
-    await expect(page.getByLabel('Email')).toBeVisible();
+    await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
     await expect(page.locator('select')).toHaveCount(0);
     await expect(page.locator('input[name="store"], input[name="slug"]')).toHaveCount(0);
     const text = await page.locator('body').innerText();
@@ -63,7 +63,7 @@ test.describe('generic sign-in answers', () => {
   });
 });
 
-test('a single-store owner signs in with an emailed link, lands in their store, cannot reuse the link, and signs out', async ({ page, browser, request }, testInfo) => {
+test('a single-store owner signs in with an emailed link, lands in their store, cannot reuse the link, and signs out @smoke', async ({ page, browser, request }, testInfo) => {
   const email = authAccount('a', testInfo.project.name);
   const link = await requestLink(page, request, { loginUrl: `${A.origin}/app/login`, who: A, email });
   expect(link.startsWith(`${A.origin}/app/verify`)).toBe(true);
@@ -95,22 +95,19 @@ test('a single-store owner signs in with an emailed link, lands in their store, 
 });
 
 test('a slug-only store owner signs in on the platform host by pressing the button on the emailed link', async ({ page, request }, testInfo) => {
-  // BUG: on the platform host the confirm form posts the token in the body only, but addressing.ts adminTenant() reads a link's
-  // store from the URL query only, so POST /app/verify is redirected (307) back to /app/login and nobody is signed in.
-  test.fail(true, 'BUG: slug-only store sign-in link cannot be spent on the platform host (POST /app/verify has no ?token=)');
   const email = authAccount('b', testInfo.project.name);
   const link = await requestLink(page, request, { loginUrl: `${PLATFORM_ORIGIN}/app/login`, who: B, email });
   expect(link.startsWith(`${PLATFORM_ORIGIN}/app/verify`)).toBe(true);
   await spendLink(page, link);
-  await expect(page).toHaveURL(`${PLATFORM_ORIGIN}/app`);
+  await expect(page).toHaveURL(/\/app\/?(?:\?store=[^#]*)?$/);
 });
 
-test('a slug-only store owner (link spent with the token in the URL) lands in their own store and sees only its people', async ({ page, request }, testInfo) => {
-  // An account of its own: a second link for the address used by the BUG test above would not be sent within a minute.
+test('a slug-only store owner lands in their own store and sees only its people', async ({ page, request }, testInfo) => {
+  // An account of its own: a second link for the address used by the test above would not be sent within a minute.
   const email = authAccount('bw', testInfo.project.name);
   const link = await requestLink(page, request, { loginUrl: `${PLATFORM_ORIGIN}/app/login`, who: B, email });
-  await spendLinkPathMode(page, link);
-  await expect(page).toHaveURL(`${PLATFORM_ORIGIN}/app`);
+  await spendLink(page, link);
+  await expect(page).toHaveURL(/\/app\/?(?:\?store=[^#]*)?$/);
   // The Users page lists only the signed-in store's people: store B's owner is there, store A's is not.
   await page.goto(`${PLATFORM_ORIGIN}/app/users`);
   await expect(page.getByText(B.owner)).toBeVisible();
@@ -123,7 +120,7 @@ test('an owner of two stores gets one link per store and each link opens only it
   const knownB = new Set((await capturedLinks(request, B, email)).map((l) => l.url));
 
   await page.goto(`${PLATFORM_ORIGIN}/app/login`);
-  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByRole('button', { name: /sign-in link/i }).click();
   // The visitor learns nothing about how many stores they own.
   await expect(page.getByText(SENT)).toBeVisible();

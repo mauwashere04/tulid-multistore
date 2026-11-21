@@ -7,6 +7,7 @@ import { loadSections, type SectionContext } from '../theme/sections';
 import { MAX_SECTIONS, type SectionInstance } from '../theme/installs';
 import { coerceField, parseOp, readPageSectionsForm } from '../theme/editor';
 import { getPageByPublicId, getPublishedPageBySlug, type Page } from './db';
+import { draftPreviewId } from '../storefront/draftPreview';
 import { renderMarkdown } from './markdown';
 import { savePageBody } from './save';
 import {
@@ -244,6 +245,22 @@ describe('tenants cannot reach each other\'s page sections', () => {
     expect(await getPageByPublicId(alpha, page.public_id!)).not.toBeNull();
     expect(await getPageByPublicId(beta, page.public_id!)).toBeNull();
     expect(await getPublishedPageBySlug(beta, page.slug)).toBeNull();
+  });
+
+  it('store B\'s admin cannot preview store A\'s draft: the id is only looked up in the signed-in store', async () => {
+    const publicId = 'page_abcdefghjk';
+    await pool.d1
+      .prepare('INSERT INTO pages (tenant_id, title, slug, body_markdown, published, public_id) VALUES (?, ?, ?, ?, 0, ?)')
+      .bind('alpha', 'Hidden draft', 'hidden-draft-preview', 'Secret draft body', publicId)
+      .run();
+    // An owner is allowed to ask. The row exists only in alpha, so beta's preview route 404s.
+    expect(draftPreviewId(publicId, 'page', { role: 'owner' })).toBe(publicId);
+    expect(await getPageByPublicId(alpha, publicId)).not.toBeNull();
+    expect((await getPageByPublicId(alpha, publicId))!.published).toBe(0);
+    expect(await getPageByPublicId(beta, publicId)).toBeNull();
+    // No session, and a role that cannot edit the catalog, are refused before any lookup.
+    expect(draftPreviewId(publicId, 'page', null)).toBeNull();
+    expect(draftPreviewId(publicId, 'page', { role: 'staff' })).toBeNull();
   });
 
   it('beta cannot write alpha\'s page: a save through beta changes nothing of alpha\'s', async () => {

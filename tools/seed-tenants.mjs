@@ -29,6 +29,13 @@ function run(...a) {
   }
 }
 
+/** One line per step: name, then seconds. Wrangler startup dominates, so each step is one process. */
+function timed(name, fn) {
+  const started = Date.now();
+  fn();
+  console.log(`${name} ${((Date.now() - started) / 1000).toFixed(1)}s`);
+}
+
 const sample = JSON.parse(readFileSync(join(root, 'tools', 'sample-tenants.json'), 'utf8'));
 const POOL = sample.pool.binding;
 const tenants = sample.tenants.filter((t) => t.status !== 'suspended' && (!only || t.slug === only));
@@ -85,32 +92,29 @@ function categoryStatements(tenantId, rows) {
   return sql;
 }
 
-run('d1', 'migrations', 'apply', POOL, '--local');
-console.log(`${POOL}: migrations applied`);
+timed('migrations', () => run('d1', 'migrations', 'apply', POOL, '--local'));
 
 const tmp = join(root, '.wrangler', 'tmp');
 mkdirSync(tmp, { recursive: true });
 
+// Registry, seed-<slug>.sql and categories are one file and one `d1 execute --file`.
+// A separate execute per category statement was a fresh Wrangler process each time, and gamma's
+// seven of those ran past the 10 minute reset limit. This path uploads no R2 objects.
 for (const t of tenants) {
   if (migrateOnly) continue;
-  const registryFile = join(tmp, `seed-registry-${t.slug}.sql`);
-  writeFileSync(registryFile, registrySql(t));
-  try {
-    run('d1', 'execute', POOL, '--local', `--file=${registryFile}`);
-  } finally {
-    rmSync(registryFile, { force: true });
-  }
-  console.log(`${POOL} (${t.slug}): registry rows written`);
-
-  const seed = `seed-${t.slug}.sql`;
-  if (existsSync(join(root, seed))) {
-    run('d1', 'execute', POOL, '--local', `--file=./${seed}`);
-    console.log(`${POOL} (${t.slug}): ${seed} loaded`);
-  }
-  if (CATEGORIES[t.slug]) {
-    for (const sql of categoryStatements(t.slug, CATEGORIES[t.slug])) {
-      run('d1', 'execute', POOL, '--local', '--command', sql);
+  timed(`seed ${t.slug}`, () => {
+    const parts = [registrySql(t)];
+    const seedName = `seed-${t.slug}.sql`;
+    const seedPath = join(root, seedName);
+    if (existsSync(seedPath)) parts.push(readFileSync(seedPath, 'utf8'));
+    const categories = CATEGORIES[t.slug];
+    if (categories) parts.push(categoryStatements(t.slug, categories).map((sql) => (sql.endsWith(';') ? sql : `${sql};`)).join('\n'));
+    const file = join(tmp, `seed-tenant-${t.slug}.sql`);
+    writeFileSync(file, `${parts.join('\n')}\n`);
+    try {
+      run('d1', 'execute', POOL, '--local', `--file=${file}`);
+    } finally {
+      rmSync(file, { force: true });
     }
-    console.log(`${POOL} (${t.slug}): categories seeded`);
-  }
+  });
 }

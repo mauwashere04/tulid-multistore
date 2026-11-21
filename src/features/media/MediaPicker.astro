@@ -5,8 +5,11 @@ import { adminApiPath, adminPath } from '../../config/addressing';
  *
  * Deliberately contains NO <form>: it is embedded inside product, page, and
  * settings forms, and a nested form is invalid HTML that browsers silently
- * restructure. Everything here — paging and uploading — goes through fetch()
- * against /app/api/media, which the admin middleware already protects.
+ * restructure. The file input belongs to the empty form #media-picker-files in
+ * AdminLayout, which sits outside every host form. A file control inside the host
+ * form was dropping the fields that follow it, including the favicon. Everything
+ * here — paging and uploading — goes through fetch() against /app/api/media, which
+ * the admin middleware already protects.
  *
  * On selection it dispatches a `media:selected` CustomEvent on the dialog with
  * { id, imageKey, url, originalName }, so each host page decides what to do
@@ -75,6 +78,7 @@ const {
           <input
             type="file"
             data-picker-file
+            form="media-picker-files"
             accept="image/jpeg,image/png,image/webp,image/gif"
             class="block w-full text-sm text-muted file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-brand file:px-4 file:py-2 file:text-xs file:font-medium file:uppercase file:tracking-wider file:text-on-brand hover:file:bg-brand-hover sm:w-auto"
           />

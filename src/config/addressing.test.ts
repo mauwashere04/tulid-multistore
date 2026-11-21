@@ -83,6 +83,17 @@ describe('classify: a store hostname', () => {
     expect(classify('/app/api/products/7', 'store')).toEqual({ kind: 'admin', inner: '/app/api/products/7', preview: false });
     expect(classify('/app/preview/products/mug', 'store')).toEqual({ kind: 'admin', inner: '/products/mug', preview: true });
     expect(classify('/app/preview', 'store')).toEqual({ kind: 'admin', inner: '/', preview: true });
+    // Draft page and post previews stay on their /app path so the Path=/app session cookie is sent.
+    expect(classify('/app/preview/page/page_abcdefghjk', 'store')).toEqual({
+      kind: 'admin',
+      inner: '/app/preview/page/page_abcdefghjk',
+      preview: false,
+    });
+    expect(classify('/app/preview/post/post_abcdefghjk', 'platform')).toEqual({
+      kind: 'admin',
+      inner: '/app/preview/post/post_abcdefghjk',
+      preview: false,
+    });
   });
 
   it('maps /hooks and /api/v1, and exposes only the public API', () => {
@@ -139,6 +150,9 @@ describe('classify: the platform host', () => {
     expect(isStaticPath('/_astro/app.abc.js')).toBe(true);
     expect(classify('/_astro/app.abc.js', 'platform')).toEqual({ kind: 'passthrough' });
     expect(classify('/favicon.svg', 'store')).toEqual({ kind: 'passthrough' });
+    expect(classify('/@vite/client', 'platform')).toEqual({ kind: 'passthrough' });
+    expect(classify('/@id/astro/runtime/client/dev-toolbar/entrypoint.js', 'store')).toEqual({ kind: 'passthrough' });
+    expect(classify('/src/styles/admin.css', 'store')).toEqual({ kind: 'passthrough' });
   });
 });
 
@@ -185,7 +199,7 @@ describe('toPublicPath', () => {
   });
 
   it('leaves everything that is not a page-tree link unchanged, so it is safe to apply twice', () => {
-    for (const link of ['products/mug', '#top', '?page=2', 'https://example.com/x', '//cdn.example.com/x.js', 'mailto:a@b.co', '/_astro/x.css', '/favicon.svg']) {
+    for (const link of ['products/mug', '#top', '?page=2', 'https://example.com/x', '//cdn.example.com/x.js', 'mailto:a@b.co', '/_astro/x.css', '/favicon.svg', '/@vite/client', '/@id/C:/dev/tulid-multistore/src/pages/app/media/index.astro', '/src/styles/admin.css', '/node_modules/vite/dist/client/client.mjs']) {
       expect(toPublicPath(link, pathMode)).toBe(link);
     }
     for (const link of ['/products/mug', '/app/orders', '/op', '/']) {

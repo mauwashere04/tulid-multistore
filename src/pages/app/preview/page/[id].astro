@@ -1,0 +1,24 @@
+---
+export const prerender = false;
+import { tenantDb } from '../../../../features/tenant/context';
+import { getPageByPublicId } from '../../../../features/pages/db';
+import { draftPreviewId } from '../../../../features/storefront/draftPreview';
+import PageDocument from '../../../../features/pages/PageDocument.astro';
+
+// Inside /app, so the Path=/app session cookie is sent. The middleware already refused anyone who is not this store's
+// catalog admin. The row is loaded from THIS store's database only: another store's admin does not find it.
+// The cookie header, not only locals: a request with no admin_session must not render even if a session was attached another way.
+const hasSession = (Astro.request.headers.get('cookie') ?? '').split(';').some((part) => part.trim().startsWith('admin_session='));
+const id = hasSession ? draftPreviewId(Astro.params.id, 'page', Astro.locals.admin) : null;
+const page = id ? await getPageByPublicId(tenantDb(), id) : null;
+if (!page) {
+  return new Response('Not found', {
+    status: 404,
+    headers: { 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex, nofollow' },
+  });
+}
+Astro.locals.pagePreview = page.public_id ?? id ?? undefined;
+Astro.locals.themePreview = true;
+---
+
+<PageDocument page={page} />

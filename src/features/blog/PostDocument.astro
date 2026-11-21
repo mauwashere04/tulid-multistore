@@ -1,0 +1,76 @@
+---
+import { currentTenant, tenantDb } from '../tenant/context';
+import Layout from '../../layouts/Layout.astro';
+import { themeFor } from '../../themes/resolve';
+import { getConfig } from '../../config';
+import { storeUrl } from '../tenant/storeUrl';
+import { postSections, sectionsMarkdown } from './sections';
+import { blogPostingJsonLd, postHeaderHtml } from './view';
+import { postImageDimensions } from '../media/db';
+import { markdownExcerpt, extractMediaKeys } from '../pages/markdown';
+import { loadSections } from '../theme/sections';
+import { mediaUrl } from '../media/url';
+import { normalizePageLayout, pageLayoutStyle } from '../pages/layouts';
+import type { Post } from './db';
+
+interface Props {
+  post: Post;
+}
+
+const { post } = Astro.props;
+const theme = themeFor(Astro.locals);
+const ContentPage = theme.components.ContentPage;
+const config = getConfig();
+const dimensions = await postImageDimensions(tenantDb(), post.id);
+const sections = postSections(post);
+const rendered = await loadSections(theme, sections, {
+  db: tenantDb(),
+  imageBaseUrl: config.images.baseUrl,
+  currency: config.currency,
+  responseHeaders: Astro.response.headers,
+  delivery: Astro.locals.settings?.imageDelivery,
+  imageDimensions: dimensions,
+});
+const text = sectionsMarkdown(sections);
+const description = post.excerpt.trim() || markdownExcerpt(text);
+const layout = normalizePageLayout('standard');
+const layoutStyle = pageLayoutStyle(layout);
+const coverSrc = post.cover_image_key ? mediaUrl(post.cover_image_key, config.images.baseUrl) : null;
+const firstImageKey = extractMediaKeys(text, { baseUrl: config.images.baseUrl })[0];
+const mainImage = coverSrc ?? (firstImageKey ? mediaUrl(firstImageKey, config.images.baseUrl) : undefined);
+const storeName = Astro.locals.settings?.storeName ?? config.storeName;
+const absolute = (path: string) => storeUrl(currentTenant(), path, { absolute: true });
+const shareKey = post.share_image_key ?? '';
+const shareOrMain = shareKey ? mediaUrl(shareKey, config.images.baseUrl) : mainImage;
+const jsonLd = blogPostingJsonLd({
+  headline: post.meta_title || post.title,
+  description: post.meta_description || description,
+  url: absolute(`/blog/${post.slug}`),
+  image: shareOrMain ? (/^https?:\/\//i.test(shareOrMain) ? shareOrMain : absolute(shareOrMain)) : null,
+  datePublished: post.published_at,
+  dateModified: post.updated_at,
+  storeName,
+});
+const headerHtml = postHeaderHtml({ date: post.published_at, coverSrc, coverAlt: '' });
+---
+
+<Layout
+  title={post.title}
+  description={description}
+  image={mainImage}
+  seo={{
+    metaTitle: post.meta_title ?? '',
+    metaDescription: post.meta_description ?? '',
+    shareImageKey: post.share_image_key ?? '',
+  }}
+  ogType="article"
+>
+  <ContentPage model={{ title: post.title, html: headerHtml, layout, layoutStyle }} />
+  <div data-page-sections data-post-sections data-page-layout={layout} style={layoutStyle}>
+    {rendered.map(({ Component, model }) => <Component model={model} />)}
+  </div>
+  <p class="mt-10 text-xs uppercase tracking-widest" style={layoutStyle}>
+    <a href="/blog" class="hover:text-brand">&larr; All posts</a>
+  </p>
+  <script is:inline type="application/ld+json" set:html={jsonLd} />
+</Layout>

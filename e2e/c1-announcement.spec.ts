@@ -1,9 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
-import { A, adminUrl, authFile, localInput, shot, storeUrl, unique } from './support/helpers';
+import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import { activeStore, adminUrl, localInput, shot, storeUrl, unique } from './support/helpers';
 
-// C1: the announcement bar (Admin -> Announcement bar). Each test sets the bar through the admin form and then checks what a
-// shopper sees on the store's home page. The bar is switched off again afterwards so tests never leak into each other.
-test.use({ storageState: authFile('owner-a') });
+// C1: the announcement bar. This file has its own store per project. Each test writes the whole bar, so nothing is left for the next one.
+test.describe.configure({ mode: 'serial' });
 
 interface Bar {
   enabled?: boolean;
@@ -18,31 +18,27 @@ interface Bar {
 }
 
 async function saveBar(page: Page, bar: Bar): Promise<void> {
-  await page.goto(adminUrl(A, '/announcement'));
-  await page.getByLabel('Show the bar').setChecked(bar.enabled ?? true);
+  await page.goto(adminUrl(activeStore(), '/announcement'));
+  await page.getByRole('checkbox', { name: /^Show the bar/ }).setChecked(bar.enabled ?? true);
   await page.locator('input[name="text"]').fill(bar.text);
-  await page.getByLabel('Link URL (optional)').fill(bar.href ?? '');
-  await page.getByLabel('Link label (optional)').fill(bar.linkLabel ?? '');
+  await page.getByLabel('Link URL (optional)', { exact: true }).fill(bar.href ?? '');
+  await page.getByRole('textbox', { name: /^Link label/ }).fill(bar.linkLabel ?? '');
   await page.getByLabel('Background', { exact: true }).fill(bar.bg ?? '');
   await page.getByLabel('Text', { exact: true }).fill(bar.fg ?? '');
-  await page.getByLabel('Let shoppers close it').setChecked(bar.dismissible ?? false);
-  await page.getByLabel('Show from').fill(bar.from ?? '');
-  await page.getByLabel('Hide after').fill(bar.to ?? '');
+  await page.getByRole('checkbox', { name: /^Let shoppers close it/ }).setChecked(bar.dismissible ?? false);
+  await page.getByLabel('Show from', { exact: true }).fill(bar.from ?? '');
+  await page.getByLabel('Hide after', { exact: true }).fill(bar.to ?? '');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('[data-flash]')).toHaveText('Announcement bar saved');
 }
 
-test.afterEach(async ({ page }) => {
-  await saveBar(page, { enabled: false, text: 'Switched off by the e2e suite' });
-});
-
-test('a live bar shows its message, link and colours on the storefront', async ({ page }, testInfo) => {
+test('a live bar shows its message, link and colours on the storefront @smoke', async ({ page }, testInfo) => {
   const text = `E2E sale ${unique()}: free shipping`;
   await saveBar(page, { text, href: '/products', linkLabel: 'Shop now', bg: '#112233', fg: '#ffeedd' });
   await expect(page.locator('[data-announcement-status]')).toContainText('Live on your storefront');
   await shot(page, testInfo, 'c1-announcement-admin');
 
-  await page.goto(storeUrl(A, '/'));
+  await page.goto(storeUrl(activeStore(), '/'));
   const bar = page.locator('[data-announcement]');
   await expect(bar).toBeVisible();
   await expect(bar).toContainText(text);
@@ -59,7 +55,7 @@ test('a shopper can close a dismissible bar, it stays closed on reload, and a ne
   const text = `E2E dismiss ${unique()}`;
   await saveBar(page, { text, dismissible: true });
 
-  await page.goto(storeUrl(A, '/'));
+  await page.goto(storeUrl(activeStore(), '/'));
   const bar = page.locator('[data-announcement]');
   await expect(bar).toBeVisible();
   await page.getByRole('button', { name: 'Close announcement' }).click();
@@ -69,12 +65,12 @@ test('a shopper can close a dismissible bar, it stays closed on reload, and a ne
   await page.reload();
   await expect(page.locator('[data-announcement]')).toBeHidden();
   // Another page of the same store keeps it closed too.
-  await page.goto(storeUrl(A, '/products'));
+  await page.goto(storeUrl(activeStore(), '/products'));
   await expect(page.locator('[data-announcement]')).toBeHidden();
 
   // Editing the message is a different announcement: the dismissal no longer applies.
   await saveBar(page, { text: `${text} (updated)`, dismissible: true });
-  await page.goto(storeUrl(A, '/'));
+  await page.goto(storeUrl(activeStore(), '/'));
   await expect(page.locator('[data-announcement]')).toBeVisible();
 });
 
@@ -82,7 +78,7 @@ test('a bar scheduled for the future is not shown yet', async ({ page }) => {
   const text = `E2E future ${unique()}`;
   await saveBar(page, { text, from: localInput(60), to: localInput(180) });
   await expect(page.locator('[data-announcement-status]')).toContainText('Scheduled. Not showing yet.');
-  await page.goto(storeUrl(A, '/'));
+  await page.goto(storeUrl(activeStore(), '/'));
   await expect(page.locator('[data-announcement]')).toHaveCount(0);
   await expect(page.getByText(text)).toHaveCount(0);
 });
@@ -91,24 +87,24 @@ test('a bar whose schedule has ended is not shown', async ({ page }) => {
   const text = `E2E expired ${unique()}`;
   await saveBar(page, { text, from: localInput(-180), to: localInput(-60) });
   await expect(page.locator('[data-announcement-status]')).toContainText('Ended. Not showing.');
-  await page.goto(storeUrl(A, '/'));
+  await page.goto(storeUrl(activeStore(), '/'));
   await expect(page.locator('[data-announcement]')).toHaveCount(0);
 });
 
 test('a bar inside its schedule window is shown, and turning it off hides it', async ({ page }) => {
   const text = `E2E window ${unique()}`;
   await saveBar(page, { text, from: localInput(-60), to: localInput(60) });
-  await page.goto(storeUrl(A, '/'));
+  await page.goto(storeUrl(activeStore(), '/'));
   await expect(page.locator('[data-announcement]')).toContainText(text);
 
   await saveBar(page, { enabled: false, text });
   await expect(page.locator('[data-announcement-status]')).toContainText('Off. Your message is saved.');
-  await page.goto(storeUrl(A, '/'));
+  await page.goto(storeUrl(activeStore(), '/'));
   await expect(page.locator('[data-announcement]')).toHaveCount(0);
 });
 
 test('a bad colour is refused with an inline error and nothing is saved', async ({ page }) => {
-  await page.goto(adminUrl(A, '/announcement'));
+  await page.goto(adminUrl(activeStore(), '/announcement'));
   await page.locator('input[name="text"]').fill('E2E bad colour');
   await page.getByLabel('Background', { exact: true }).fill('not-a-colour');
   await page.getByRole('button', { name: 'Save', exact: true }).click();

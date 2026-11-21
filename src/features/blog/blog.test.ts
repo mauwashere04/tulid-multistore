@@ -28,6 +28,7 @@ import {
   type Post,
 } from './db';
 import { postPreviewId } from './preview';
+import { draftPreviewId } from '../storefront/draftPreview';
 import { postSaveWarning, savePost } from './save';
 import { NEW_POST_SECTIONS, postSections, sectionsMarkdown, serializeSections } from './sections';
 import { postSlugify, slugProblem, uniquePostSlug } from './slug';
@@ -243,14 +244,18 @@ describe('?preview_post rules', () => {
   it('another store\'s admin cannot preview this store\'s draft: the id resolves against their own store only', async () => {
     const draft = await addPost(alpha, 'Alpha draft', 'prev-cross');
     expect(await findPostForRequest(beta, draft.slug, { previewId: draft.public_id!, now: NOW })).toBeNull();
+    expect(draftPreviewId(draft.public_id, 'post', { role: 'owner' })).toBe(draft.public_id);
+    expect(await getPostByPublicId(beta, draft.public_id!)).toBeNull();
     // Even a beta post with the very same slug is not reached with alpha's id.
     const betaDraft = await addPost(beta, 'Beta draft', 'prev-cross');
     expect(await findPostForRequest(beta, 'prev-cross', { previewId: draft.public_id!, now: NOW })).toBeNull();
+    expect(await getPostByPublicId(beta, draft.public_id!)).toBeNull();
     expect(await findPostForRequest(beta, 'prev-cross', { previewId: betaDraft.public_id!, now: NOW })).not.toBeNull();
+    expect(draftPreviewId(draft.public_id, 'post', null)).toBeNull();
   });
 
   it('the blog admin paths need the catalog capability, so staff cannot open them', () => {
-    for (const path of ['/app/blog', '/app/blog/new', '/app/blog/post_x/edit', '/app/api/blog', '/app/api/blog/post_x']) {
+    for (const path of ['/app/blog', '/app/blog/new', '/app/blog/post_x/edit', '/app/api/blog', '/app/api/blog/post_x', '/app/preview/post/post_abcdefghjk']) {
       expect(capabilityFor(path), path).toBe('catalog');
     }
     expect(can('owner', capabilityFor('/app/blog'))).toBe(true);

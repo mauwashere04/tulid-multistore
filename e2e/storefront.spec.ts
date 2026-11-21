@@ -51,7 +51,7 @@ test.describe('store A (custom host)', () => {
     await expect(page.getByText(/No products match/)).toBeVisible();
   });
 
-  test('cart: add a product, change its quantity, remove it', async ({ page }, testInfo) => {
+  test('cart: add a product, change its quantity, remove it @smoke', async ({ page }, testInfo) => {
     await page.goto(storeUrl(A, '/products/alpha-mug'));
     await Promise.all([
       page.waitForResponse((r) => r.url().includes('/api/cart') && r.request().method() === 'POST'),
@@ -61,14 +61,14 @@ test.describe('store A (custom host)', () => {
     await page.goto(storeUrl(A, '/cart'));
     await expect(page.getByRole('heading', { name: 'Your cart' })).toBeVisible();
     await expect(page.getByRole('link', { name: /Alpha Mug/ }).first()).toBeVisible();
-    await expect(page.getByLabel('Quantity')).toHaveValue('1');
+    await expect(page.getByLabel('Quantity', { exact: true })).toHaveValue('1');
     await expect(page.getByText('$12.00').first()).toBeVisible();
     await shot(page, testInfo, 'storefront-cart');
 
     // Update: three mugs make $36.00.
-    await page.getByLabel('Quantity').fill('3');
+    await page.getByLabel('Quantity', { exact: true }).fill('3');
     await page.getByRole('button', { name: 'Update' }).click();
-    await expect(page.getByLabel('Quantity')).toHaveValue('3');
+    await expect(page.getByLabel('Quantity', { exact: true })).toHaveValue('3');
     await expect(page.getByText('$36.00').first()).toBeVisible();
 
     // Remove: the cart is empty again.
@@ -136,8 +136,11 @@ test.describe('store B (slug-only, /s/e2e-b)', () => {
     const sitemap = await request.get(storeUrl(B, '/sitemap.xml'));
     expect(sitemap.status()).toBe(200);
     const xml = await sitemap.text();
-    expect(xml).toContain('bravo-bell');
+    const locs = [...xml.matchAll(/<loc>([^<]*)<\/loc>/g)].map((match) => match[1] ?? '');
+    expect(locs.some((loc) => loc.endsWith('/products/bravo-bell'))).toBe(true);
+    for (const loc of locs) expect(loc.startsWith(`${PLATFORM_ORIGIN}/s/${B.slug}/`), loc).toBe(true);
     expect(xml).not.toContain('alpha-mug');
+    expect(xml).not.toContain('/blog/');
   });
 });
 
@@ -158,10 +161,12 @@ test.describe('robots.txt and sitemaps', () => {
     expect(body).not.toContain('e2e-b');
   });
 
-  test("a store's sitemap has its products and categories, no blog while there are no posts, and nothing from another store", async ({ request }) => {
+  test("a store's sitemap lists only that store's products and categories, and no blog while that store has no posts", async ({ request }) => {
     const xml = await (await request.get(`${A.origin}/sitemap.xml`)).text();
-    expect(xml).toContain('/products/alpha-mug');
-    expect(xml).toContain('/categories/mugs');
+    const locs = [...xml.matchAll(/<loc>([^<]*)<\/loc>/g)].map((match) => match[1] ?? '');
+    expect(locs.some((loc) => loc.endsWith('/products/alpha-mug'))).toBe(true);
+    expect(locs.some((loc) => loc.endsWith('/categories/mugs'))).toBe(true);
+    for (const loc of locs) expect(loc.startsWith(`${A.origin}/`), loc).toBe(true);
     expect(xml).not.toContain('/blog');
     expect(xml).not.toContain('bravo');
   });

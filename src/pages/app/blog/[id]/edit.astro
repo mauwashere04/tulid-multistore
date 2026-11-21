@@ -57,7 +57,7 @@ const imageBase = getConfig().images.baseUrl;
 const cover = post.cover_image_key ? await getMediaByKey(tenantDb(), post.cover_image_key) : null;
 const coverUrl = cover ? mediaUrl(cover.image_key, imageBase) : null;
 // The timestamp makes every preview link unique, so a cached copy of the same URL can never stand in for it.
-const previewHref = `/blog/${post.slug}?preview_post=${encodeURIComponent(post.public_id ?? '')}&t=${Date.now()}`;
+const previewHref = `${adminPath(`/preview/post/${post.public_id}`)}?t=${Date.now()}`;
 ---
 
 <AdminLayout title={`Edit ${post.title}`} active="blog">

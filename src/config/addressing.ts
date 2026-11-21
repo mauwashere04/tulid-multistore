@@ -50,7 +50,11 @@ const RETIRED = Object.freeze({
 /** The parts of the page tree that /api/v1 exposes. Cart, checkout, admin and internal endpoints are not public API. */
 const PUBLIC_API = ['products', 'health'] as const;
 
-/** Built files and static assets. They are shared by every store, never prefixed and never rewritten. */
+/**
+ * Built files, static assets, and the dev server's own URLs. They are shared by every store, never prefixed and
+ * never rewritten. Prefixing `/@id/`, `/@vite/` or `/src/` in path mode makes Vite look up a module id that was
+ * never compiled ("No cached compile metadata") and its error overlay then covers every open page.
+ */
 const STATIC_PREFIXES = [
   '/_astro/',
   '/_themes/',
@@ -61,6 +65,11 @@ const STATIC_PREFIXES = [
   '/favicon.',
   '/apple-touch-icon',
   '/placeholder.',
+  '/@vite/',
+  '/@id/',
+  '/@fs/',
+  '/src/',
+  '/node_modules/',
 ];
 
 export function isStaticPath(pathname: string): boolean {
@@ -159,7 +168,9 @@ export function classify(pathname: string, host: HostKind): Route {
 
   if (under(pathname, A.adminPrefix)) {
     const r = rest(pathname, A.adminPrefix);
-    // A draft-theme preview renders a STOREFRONT page for a signed-in admin: its page-tree path is the storefront's.
+    // Draft page and post previews are real /app routes (the session cookie is Path=/app). They are not rewritten
+    // onto the storefront. Every other /app/preview/... path is a storefront page rendered for a draft theme.
+    if (/^\/preview\/(?:page|post)\/[^/]+\/?$/.test(r)) return { kind: 'admin', inner: pathname, preview: false };
     if (under(r, '/preview')) return { kind: 'admin', inner: rest(r, '/preview') || '/', preview: true };
     return { kind: 'admin', inner: pathname, preview: false };
   }

@@ -4,8 +4,7 @@ import { defineConfig, devices } from '@playwright/test';
  * End-to-end suite (npm run e2e). See the "E2E tests" section of the README.
  *
  * The server: `webServer` runs e2e/support/start-server.mjs, which resets the LOCAL database, loads the e2e stores and starts
- * `astro dev` on port 8787 (the port the sample stores' sign-in links assume). If something is already answering on 8787 it
- * is reused as is, and global-setup.ts says so if that server does not have the e2e stores.
+ * `astro dev` on port 8787 (the port the sample stores' sign-in links assume). Each run starts that server itself.
  *
  * Hosts: store A answers on e2e-a.localhost:8787 and the platform on platform.localhost:8787 (Chromium resolves every
  * *.localhost name to loopback); store B has no hostname and is served at /s/e2e-b on the platform host. Specs therefore use
@@ -18,9 +17,10 @@ export default defineConfig({
   testMatch: '**/*.spec.ts',
   outputDir: './e2e-results',
   globalSetup: './e2e/global-setup.ts',
-  // One worker, no retries: every spec shares one database and one dev server, and a flaky pass hides a real bug.
-  fullyParallel: false,
-  workers: 1,
+  // Three workers, and desktop and mobile at once. Writer specs do not share rows (one store per spec per project).
+  // Smoke is one worker, from E2E_SMOKE set by the e2e:smoke script: a path-mode Vite overlay is broadcast to every open page.
+  fullyParallel: true,
+  workers: process.env.E2E_SMOKE ? 1 : 3,
   retries: 0,
   timeout: 60_000,
   expect: { timeout: 10_000 },
@@ -47,7 +47,7 @@ export default defineConfig({
   webServer: {
     command: 'node e2e/support/start-server.mjs',
     port: PORT,
-    reuseExistingServer: true,
+    reuseExistingServer: false,
     // A fresh migration run is slow on Windows, and the first request compiles the app.
     timeout: 15 * 60_000,
     stdout: 'pipe',

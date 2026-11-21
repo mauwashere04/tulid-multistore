@@ -99,6 +99,7 @@ A Playwright suite (`e2e/`) drives the real app in a browser: sign-in by emailed
 ```sh
 npm run e2e:setup   # once: installs the Playwright package and its Chromium
 npm run e2e         # runs the whole suite (both sizes)
+npm run e2e:smoke   # desktop only, the @smoke tests (one key path per area)
 ```
 
 - **It resets your LOCAL database.** `npm run e2e` starts its own `astro dev` on port 8787 (stop any dev server first) after wiping `.wrangler/state` D1 and R2 and re-seeding (`tools/reset-local-db.mjs`), then adds two test stores: `e2e-a` on `e2e-a.localhost` and a slug-only `e2e-b` at `/s/e2e-b`. Nothing here can touch a remote database. The first start is slow on Windows (a fresh migration run).

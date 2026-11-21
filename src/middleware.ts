@@ -31,7 +31,8 @@ import { normalizeSearchQuery } from './features/search/query';
 import { isForbiddenFormOrigin } from './features/auth/formOrigin';
 import { activeTenantById, ensureDevInstrumentation, type TenantEntry } from './features/tenant/registry';
 import { platformRobotsTxt } from './features/tenant/storeUrl';
-import { resolveAddress } from './features/tenant/addressing';
+import { postedToken, resolveAddress } from './features/tenant/addressing';
+import { draftPreviewId, draftPreviewRoute } from './features/storefront/draftPreview';
 import { ADDRESSING, getBaseOrigin, toPublicPath, toPublicSrcset, type LinkContext } from './config/addressing';
 import { findStoresForAdminEmail, platformDb, runWithTenant, tenantDb } from './features/tenant/context';
 import { authConfigured, deriveSecret } from './features/auth/derive';
@@ -70,6 +71,7 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
   // static assets skip it (one indexed D1 read per page, not per asset/API call).
   const path = context.url.pathname;
   const inAdmin = isAdminPath(path);
+  const draftRoute = draftPreviewRoute(path);
   const isDocument =
     !path.startsWith('/api/') &&
     !path.startsWith(`${ADDRESSING.adminPrefix}/api/`) &&
@@ -79,7 +81,9 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
     // Storefront documents also need the header/footer menus and (tulid M2) the store's live theme install. All
     // three reads go in ONE batch so /cart, /checkout, /account, /order, and /pay — which are never
     // edge-cached — don't pay a second D1 round trip. The theme install adds a statement to the batch, not a trip.
-    const wantsMenus = !inAdmin;
+    // Draft page/post preview is under /app (so the session cookie is sent) but it renders the storefront, which needs
+    // the same menus, settings and live theme as a public page.
+    const wantsMenus = !inAdmin || draftRoute !== null;
     // Settings and menus come from the request's tenant database (picked by Host in onRequest below).
     const settingsDb = tenantDb();
     const tenantSlug = context.locals.tenant?.slug ?? '';
@@ -228,6 +232,28 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
   }
 
   if (!isProtected(context.url.pathname)) return next();
+
+  // Draft preview is inside /app so the cookie is sent, but a stranger is a 404, not a redirect to the sign-in page.
+  // The row itself is loaded by the route from this store's database, so another store's admin finds nothing.
+  if (draftRoute) {
+    const previewer = await resolveAdmin(context.cookies.get(SESSION_COOKIE)?.value);
+    const id = draftPreviewId(draftRoute.id, draftRoute.kind, previewer);
+    if (!id || !previewer) {
+      return new Response('Not found', {
+        status: 404,
+        headers: {
+          'content-type': 'text/plain; charset=utf-8',
+          'cache-control': 'private, no-store',
+          'x-robots-tag': 'noindex, nofollow',
+        },
+      });
+    }
+    context.locals.admin = previewer;
+    context.locals.themePreview = true;
+    if (draftRoute.kind === 'page') context.locals.pagePreview = id;
+    else context.locals.postPreview = id;
+    return next();
+  }
 
   // The pages that establish a session are reachable without one.
   if (isPublicAdminPath(path)) return next();
@@ -567,6 +593,7 @@ const addressing = defineMiddleware(async (context, next) => {
       host: context.request.headers.get('host') ?? context.url.host,
       pathname: context.url.pathname,
       searchParams: context.url.searchParams,
+      bodyToken: await postedToken(context.request, context.url.pathname),
       adminCookie: context.cookies.get(SESSION_COOKIE)?.value,
       baseOrigin: getBaseOrigin(),
     },
@@ -574,8 +601,14 @@ const addressing = defineMiddleware(async (context, next) => {
   );
 
   switch (address.kind) {
-    case 'notfound':
-      return withSecurityHeaders(notFound());
+    case 'notfound': {
+      const missing = notFound();
+      if (draftPreviewRoute(context.url.pathname)) {
+        missing.headers.set('cache-control', 'private, no-store');
+        missing.headers.set('x-robots-tag', 'noindex, nofollow');
+      }
+      return withSecurityHeaders(missing);
+    }
     case 'redirect':
       return withSecurityHeaders(redirectTo(context, address.to, address.temporary));
     case 'landing':

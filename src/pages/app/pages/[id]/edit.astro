@@ -54,7 +54,7 @@ const sections = pageSections(page);
 const categories = (await listCategories(tenantDb())).map((category) => ({ slug: category.slug, name: category.name }));
 const imageBase = getConfig().images.baseUrl;
 // The timestamp makes every preview link unique, so a cached copy of the same URL can never stand in for it.
-const previewHref = `/pages/${page.slug}?preview_page=${encodeURIComponent(page.public_id ?? '')}&t=${Date.now()}`;
+const previewHref = `${adminPath(`/preview/page/${page.public_id}`)}?t=${Date.now()}`;
 ---
 
 <AdminLayout title={`Edit ${page.title}`} active="pages">

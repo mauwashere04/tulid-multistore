@@ -1,9 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
-import { A, adminUrl, authFile, chooseFromMedia, makePng, shot, storeUrl, unique, uploadImage } from './support/helpers';
+import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import { activeStore, adminUrl, chooseFromMedia, makePng, shot, storeUrl, unique, uploadImage } from './support/helpers';
 
-// C5: category image and description, set from the CREATE form (Admin -> Categories -> New), and the category tiles that
-// show the sub-categories on a category page.
-test.use({ storageState: authFile('owner-a') });
+// C5: category image and description, set from the CREATE form, and the tiles on a category page. This file has its own store per project.
 
 interface NewCategory {
   name: string;
@@ -14,24 +13,23 @@ interface NewCategory {
 }
 
 async function createCategory(page: Page, c: NewCategory): Promise<void> {
-  await page.goto(adminUrl(A, '/categories/new'));
+  await page.goto(adminUrl(activeStore(), '/categories/new'));
   await page.getByLabel('Name', { exact: true }).fill(c.name);
-  if (c.parent) await page.getByLabel('Parent category').selectOption({ label: c.parent });
+  if (c.parent) await page.getByLabel('Parent category', { exact: true }).selectOption({ label: c.parent });
   if (c.image) {
     await chooseFromMedia(page, c.image);
     await expect(page.locator('[data-cc-thumb]')).toBeVisible();
     // A first image is shown as a banner unless the owner turns that off.
     await expect(page.locator('[data-cc-banner]')).toBeChecked();
   }
-  if (c.alt) await page.getByLabel('Image alt text').fill(c.alt);
+  if (c.alt) await page.getByLabel('Image alt text', { exact: true }).fill(c.alt);
   if (c.description) await page.locator('[data-cc-editor]').fill(c.description);
   await page.getByRole('button', { name: 'Create category' }).click();
   await expect(page.getByRole('link', { name: c.name }).first()).toBeVisible();
 }
 
-test('a category created WITH an image and description shows both, and its sub-categories appear as tiles', async ({ page }, testInfo) => {
-  // Two uploads and three create forms on a dev server: well past the 60 s default.
-  test.setTimeout(240_000);
+test('a category created WITH an image and description shows both, and its sub-categories appear as tiles @smoke', async ({ page }, testInfo) => {
+  test.slow();
   const id = unique();
   const parent = `E2E Parent ${id}`;
   const tileWithImage = `E2E Tile With Image ${id}`;
@@ -42,8 +40,8 @@ test('a category created WITH an image and description shows both, and its sub-c
     'This description is deliberately long so that it needs more than two lines when it is shown inside a small category tile on the category page. ' +
     'It keeps going so the two-line clamp has to cut it off with an ellipsis rather than letting the tile grow tall.';
 
-  await uploadImage(page, A, parentImage, makePng(1200, 600, [40, 120, 80]));
-  await uploadImage(page, A, tileImage, makePng(900, 700, [150, 70, 20]));
+  await uploadImage(page, activeStore(), parentImage, makePng(1200, 600, [40, 120, 80]));
+  await uploadImage(page, activeStore(), tileImage, makePng(900, 700, [150, 70, 20]));
 
   await createCategory(page, {
     name: parent,
@@ -56,7 +54,7 @@ test('a category created WITH an image and description shows both, and its sub-c
   await createCategory(page, { name: tileNoImage, parent });
 
   // The category page: banner and description from the create form...
-  await page.goto(storeUrl(A, `/categories/e2e-parent-${id}`));
+  await page.goto(storeUrl(activeStore(), `/categories/e2e-parent-${id}`));
   await expect(page.getByRole('heading', { level: 1, name: parent })).toBeVisible();
   const banner = page.locator('[data-category-banner]');
   await expect(banner).toBeVisible();
@@ -90,15 +88,15 @@ test('the image is optional: a category without one has no banner and no tile pi
   const id = unique();
   const name = `E2E Plain ${id}`;
   await createCategory(page, { name });
-  await page.goto(storeUrl(A, `/categories/e2e-plain-${id}`));
+  await page.goto(storeUrl(activeStore(), `/categories/e2e-plain-${id}`));
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   await expect(page.locator('[data-category-banner]')).toHaveCount(0);
 });
 
 test('alt text longer than the limit is refused', async ({ page }) => {
-  await page.goto(adminUrl(A, '/categories/new'));
+  await page.goto(adminUrl(activeStore(), '/categories/new'));
   await page.getByLabel('Name', { exact: true }).fill(`E2E Alt ${unique()}`);
-  await page.getByLabel('Image alt text').fill('a'.repeat(200));
+  await page.getByLabel('Image alt text', { exact: true }).fill('a'.repeat(200));
   await page.getByRole('button', { name: 'Create category' }).click();
   // Refused in the browser before posting: the form is still here, with the limit explained.
   await expect(page.getByText(/Alt text can be up to \d+ characters/)).toBeVisible();

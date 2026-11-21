@@ -58,6 +58,12 @@ export interface AddressInput {
   host: string | null | undefined;
   pathname: string;
   searchParams: URLSearchParams;
+  /**
+   * The `token` field of a POST body to /app/verify or /app/jump, when the form sent one.
+   * Null when the request is not that POST. The URL query is still read; the body is the fallback
+   * the confirm form actually submits (the token is not repeated in the form action).
+   */
+  bodyToken?: string | null;
   /** The admin session cookie's raw value, if the browser sent one. */
   adminCookie?: string | null;
   /** STOREPIER_BASE_ORIGIN, '' when unset. */
@@ -68,6 +74,33 @@ const NOT_FOUND: Address = { kind: 'notfound' };
 
 /** Admin pages that spend a signed token (so they are reachable without a session); the token's store hint says which store's key checks it. */
 const TOKEN_ENTRY = new Set(['/app/verify', '/app/jump']);
+
+/**
+ * The token a confirm form posted, if this request is a POST to a page that spends one.
+ * The signature is not checked here (same as a token in the query): it only names which store's key will check it.
+ * Returns null when there is no posted token. An empty string means the field was present but blank.
+ */
+export async function postedToken(request: Request, pathname: string): Promise<string | null> {
+  if (request.method !== 'POST') return null;
+  const path = pathname.replace(/\/+$/, '') || '/';
+  if (!TOKEN_ENTRY.has(path)) return null;
+  const type = request.headers.get('content-type') ?? '';
+  if (!type.includes('application/x-www-form-urlencoded') && !type.includes('multipart/form-data')) return null;
+  try {
+    const form = await request.clone().formData();
+    const value = form.get('token');
+    return typeof value === 'string' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The token a sign-in or jump request offered: the query string, or the POST body when the query has none. */
+function submittedToken(input: AddressInput): string | null {
+  if (input.searchParams.has('token')) return input.searchParams.get('token') ?? '';
+  if (input.bodyToken != null) return input.bodyToken;
+  return null;
+}
 
 /**
  * The tenant id inside a signed value (`base64url(JSON { s: <tenant id>, ... }) "." signature`): the admin session
@@ -101,11 +134,18 @@ async function adminTenant(
   // Only the two pages that SPEND a token read its store hint. /app/login takes none: a forged hint there would otherwise
   // show a real store's sign-in page and nothing for a store that does not exist.
   if (TOKEN_ENTRY.has(inner.replace(/\/+$/, ''))) {
-    const fromToken = await activeTenantById(tenantIdHint(input.searchParams.get('token')), db);
+    // Same hint either way: the query (a GET, or a client that also put it in the URL) or the POST body the confirm
+    // button actually sends. HMAC verification still happens on the page that spends the link, not here.
+    const fromToken = await activeTenantById(tenantIdHint(submittedToken(input)), db);
     if (fromToken) return { tenant: fromToken, fromUrl: true };
   }
   const fromSession = await activeTenantById(tenantIdHint(input.adminCookie), db);
   return fromSession ? { tenant: fromSession, fromUrl: false } : null;
+}
+
+/** A draft page or post preview. No session here is a 404, not a redirect to sign-in (that would reveal the draft). */
+function isDraftPreview(pathname: string): boolean {
+  return /^\/app\/preview\/(?:page|post)\/[^/]+$/.test(pathname.replace(/\/+$/, '') || '/');
 }
 
 function tenantAddress(
@@ -151,6 +191,9 @@ export async function resolveAddress(input: AddressInput, db: PlatformDb): Promi
         // Its own path-mode URL on its own hostname: send it to the short form. Any other slug is not served here.
         return route.slug === tenant.urlSlug ? { kind: 'redirect', to: route.inner } : NOT_FOUND;
       case 'admin':
+        // Same rule as the platform host: a draft preview with no session cookie is a 404. The store's own hostname
+        // otherwise always has a tenant, and rendering the draft here would show it to anyone who can guess the id.
+        if (!route.preview && !input.adminCookie && isDraftPreview(route.inner)) return NOT_FOUND;
         return tenantAddress(tenant, 'host', route.preview ? 'store' : 'admin', route.inner, { preview: route.preview });
       case 'api':
       case 'hook':
@@ -182,8 +225,13 @@ export async function resolveAddress(input: AddressInput, db: PlatformDb): Promi
         // No session and no signed link that names a store. There is no store picker: every such visitor gets the same
         // answer whatever they typed, so nothing here depends on which stores exist.
         const entry = route.inner.replace(/\/+$/, '');
+        // Draft preview without a session names no store and must not redirect to the sign-in page (that would
+        // tell the two apart). The route itself 404s a signed-in admin of the wrong store.
+        if (isDraftPreview(entry)) return NOT_FOUND;
         if (entry === `${ADDRESSING.adminPrefix}/login`) return { kind: 'platform-signin' };
-        if ((entry === `${ADDRESSING.adminPrefix}/verify` || entry === `${ADDRESSING.adminPrefix}/jump`) && input.searchParams.has('token')) {
+        // A token that names no store — in the query or the POST body — gets the same neutral page as a bad link.
+        // A verify POST with no token at all still falls through to the sign-in redirect below.
+        if ((entry === `${ADDRESSING.adminPrefix}/verify` || entry === `${ADDRESSING.adminPrefix}/jump`) && submittedToken(input) != null) {
           return { kind: 'platform-signin', invalidLink: true };
         }
         return { kind: 'redirect', to: `${ADDRESSING.adminPrefix}/login`, temporary: true };

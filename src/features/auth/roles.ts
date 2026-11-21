@@ -67,6 +67,7 @@ export function capabilityFor(pathname: string): Capability {
     under(p, '/app/media') || under(p, '/app/api/media') ||
     under(p, '/app/pages') || under(p, '/app/api/pages') ||
     under(p, '/app/blog') || under(p, '/app/api/blog') ||
+    /^\/app\/preview\/(?:page|post)\//.test(p) ||
     under(p, '/app/navigation') || under(p, '/app/api/navigation') ||
     under(p, '/app/api/search')
   ) {
