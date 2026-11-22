@@ -14,6 +14,7 @@
    Tailwind scans test baselines and docs for class names. */
 @import "tailwindcss" source(none);
 @source "../../src";
+@import "./sp.css";
 
 /* Exclude every theme from THIS compilation's source scan (generated;
    covers all themes, unlike the per-theme files which keep their own). Theme
@@ -43,6 +44,40 @@
 
   --radius-md: 0.375rem;
   --radius-lg: 0.5rem;
+}
+
+/* Approved admin tokens, available as utilities. Existing brand/paper/ink values stay as they are. */
+@theme inline {
+  --color-sp-canvas: var(--sp-canvas);
+  --color-sp-surface: var(--sp-surface);
+  --color-sp-sunken: var(--sp-sunken);
+  --color-sp-border: var(--sp-border);
+  --color-sp-border-strong: var(--sp-border-strong);
+  --color-sp-text: var(--sp-text);
+  --color-sp-text-2: var(--sp-text-2);
+  --color-sp-link: var(--sp-link);
+  --color-sp-accent: var(--sp-accent);
+  --color-sp-accent-hover: var(--sp-accent-hover);
+  --color-sp-on-accent: var(--sp-on-accent);
+  --color-sp-forest: var(--sp-forest);
+  --color-sp-forest-600: var(--sp-forest-600);
+  --color-sp-focus: var(--sp-focus);
+  --color-sp-danger: var(--sp-danger);
+  --color-sp-success: var(--sp-success);
+  --color-sp-warning: var(--sp-warning);
+  --color-sp-info: var(--sp-info);
+  --font-sp-display: var(--sp-font-display);
+  --font-sp-sans: var(--sp-font-sans);
+  --radius-sp-sm: var(--sp-radius-sm);
+  --radius-sp-btn: var(--sp-radius-btn);
+  --radius-sp-card: var(--sp-radius-card);
+  --radius-sp-pill: var(--sp-radius-pill);
+  --text-sp-xs: var(--sp-size-xs);
+  --text-sp-sm: var(--sp-size-sm);
+  --text-sp-base: var(--sp-size-base);
+  --text-sp-md: var(--sp-size-md);
+  --text-sp-lg: var(--sp-size-lg);
+  --text-sp-kpi: var(--sp-size-kpi);
 }
 
 @import "./base.css";

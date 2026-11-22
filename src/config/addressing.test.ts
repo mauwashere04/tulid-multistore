@@ -150,6 +150,10 @@ describe('classify: the platform host', () => {
     expect(isStaticPath('/_astro/app.abc.js')).toBe(true);
     expect(classify('/_astro/app.abc.js', 'platform')).toEqual({ kind: 'passthrough' });
     expect(classify('/favicon.svg', 'store')).toEqual({ kind: 'passthrough' });
+    expect(isStaticPath('/fonts/figtree-latin.woff2')).toBe(true);
+    expect(isStaticPath('/sp-fonts.css')).toBe(true);
+    expect(classify('/fonts/figtree-latin.woff2', 'store')).toEqual({ kind: 'passthrough' });
+    expect(classify('/sp-fonts.css', 'store')).toEqual({ kind: 'passthrough' });
     expect(classify('/@vite/client', 'platform')).toEqual({ kind: 'passthrough' });
     expect(classify('/@id/astro/runtime/client/dev-toolbar/entrypoint.js', 'store')).toEqual({ kind: 'passthrough' });
   });
@@ -207,7 +211,7 @@ describe('toPublicPath', () => {
   });
 
   it('leaves everything that is not a page-tree link unchanged, so it is safe to apply twice', () => {
-    for (const link of ['products/mug', '#top', '?page=2', 'https://example.com/x', '//cdn.example.com/x.js', 'mailto:a@b.co', '/_astro/x.css', '/favicon.svg', '/@vite/client', '/@id/C:/dev/tulid-multistore/src/pages/app/media/index.astro', '/src/styles/admin.css', '/node_modules/vite/dist/client/client.mjs']) {
+    for (const link of ['products/mug', '#top', '?page=2', 'https://example.com/x', '//cdn.example.com/x.js', 'mailto:a@b.co', '/_astro/x.css', '/favicon.svg', '/fonts/figtree-latin.woff2', '/sp-fonts.css', '/@vite/client', '/@id/C:/dev/tulid-multistore/src/pages/app/media/index.astro', '/src/styles/admin.css', '/node_modules/vite/dist/client/client.mjs']) {
       expect(toPublicPath(link, pathMode)).toBe(link);
     }
     for (const link of ['/products/mug', '/app/orders', '/op', '/']) {

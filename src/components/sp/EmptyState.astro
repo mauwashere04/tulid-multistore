@@ -1,0 +1,33 @@
+---
+import Button from './Button.astro';
+interface Step {
+  title: string;
+  detail: string;
+}
+interface Props {
+  title: string;
+  reason: string;
+  action: string;
+  steps?: Step[];
+}
+const { title, reason, action, steps = [] } = Astro.props;
+---
+<div class="empty">
+  <h2>{title}</h2>
+  <p>{reason}</p>
+  <Button>{action}</Button>
+  {
+    steps.length > 0 && (
+      <ol class="steps">
+        {steps.map((step) => (
+          <li>
+            <span>
+              <b>{step.title}</b>
+              <span>{step.detail}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    )
+  }
+</div>

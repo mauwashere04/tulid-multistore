@@ -1,0 +1,9 @@
+---
+interface Props {
+  tone?: 'info' | 'success' | 'warning' | 'error';
+}
+const { tone = 'info' } = Astro.props;
+const cls = tone === 'success' ? 'note ok' : tone === 'warning' ? 'note wa' : tone === 'error' ? 'note er' : 'note';
+const role = tone === 'error' ? 'alert' : 'status';
+---
+<p class={cls} role={role}><slot /></p>

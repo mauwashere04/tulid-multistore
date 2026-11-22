@@ -1,0 +1,64 @@
+---
+interface Column {
+  key: string;
+  label: string;
+  numeric?: boolean;
+  sort?: 'ascending' | 'descending' | 'none';
+}
+interface Props {
+  columns: Column[];
+  rows?: Record<string, string>[];
+  loading?: boolean;
+  error?: string;
+  empty?: boolean;
+}
+const { columns, rows = [], loading = false, error, empty = false } = Astro.props;
+---
+{
+  empty ? (
+    <slot name="empty" />
+  ) : (
+    <div>
+      {error && <p class="note er" role="alert">{error}</p>}
+      <table class="tbl">
+        <thead>
+          <tr>
+            {columns.map((column) => (
+              <th class={column.numeric ? 'n' : undefined} aria-sort={column.sort ?? 'none'}>
+                <button type="button">
+                  {column.label}
+                  <span aria-hidden="true">{column.sort === 'ascending' ? '↑' : column.sort === 'descending' ? '↓' : ''}</span>
+                </button>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {
+            loading
+              ? Array.from({ length: 5 }).map(() => (
+                  <tr>
+                    {columns.map(() => (
+                      <td><span class="skel" aria-hidden="true"></span></td>
+                    ))}
+                  </tr>
+                ))
+              : rows.length === 0
+                ? (
+                    <tr class="empty-row">
+                      <td colspan={columns.length}>Nothing in this list.</td>
+                    </tr>
+                  )
+                : rows.map((row) => (
+                    <tr>
+                      {columns.map((column) => (
+                        <td class={column.numeric ? 'n num' : undefined}>{row[column.key]}</td>
+                      ))}
+                    </tr>
+                  ))
+          }
+        </tbody>
+      </table>
+    </div>
+  )
+}

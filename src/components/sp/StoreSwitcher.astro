@@ -1,0 +1,26 @@
+---
+interface Props {
+  name: string;
+  host: string;
+  href?: string;
+  disabled?: boolean;
+  loading?: boolean;
+  error?: string;
+  empty?: boolean;
+}
+const { name, host, href = '#', disabled = false, loading = false, error, empty = false } = Astro.props;
+---
+{
+  empty ? (
+    <p class="note">No other stores on this account.</p>
+  ) : error ? (
+    <p class="note er" role="alert">{error}</p>
+  ) : loading ? (
+    <span class="switch" aria-busy="true"><span class="skel"></span></span>
+  ) : (
+    <a class="switch" href={disabled ? undefined : href} aria-disabled={disabled ? 'true' : undefined}>
+      <span class="av">{name.slice(0, 1)}</span>
+      <span><b>{name}</b><span>{host}</span></span>
+    </a>
+  )
+}

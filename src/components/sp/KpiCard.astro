@@ -1,0 +1,44 @@
+---
+interface Props {
+  label: string;
+  value?: string;
+  delta?: string;
+  down?: boolean;
+  points?: string;
+  loading?: boolean;
+  error?: string;
+  empty?: boolean;
+}
+const { label, value = '', delta = '', down = false, points = '', loading = false, error, empty = false } = Astro.props;
+const stroke = down ? 'var(--sp-danger)' : 'var(--sp-chart-bar)';
+---
+<article class="card kpi">
+  <span class="kpi-l">{label}</span>
+  {
+    loading ? (
+      <span class="skel" aria-hidden="true"></span>
+    ) : error ? (
+      <>
+        <span class="kpi-v">—</span>
+        <span class="err">{error}</span>
+      </>
+    ) : empty ? (
+      <>
+        <span class="kpi-v">₱0</span>
+        <span class="delta">No sales yet</span>
+      </>
+    ) : (
+      <>
+        <span class="kpi-v num">{value}</span>
+        <div class="kpi-r">
+          {delta && <span class:list={['delta', down && 'dn']}>{delta}</span>}
+          {points && (
+            <svg class="spark" width="72" height="22" aria-hidden="true">
+              <polyline points={points} fill="none" stroke={stroke} stroke-width="1.6" stroke-linejoin="round" />
+            </svg>
+          )}
+        </div>
+      </>
+    )
+  }
+</article>

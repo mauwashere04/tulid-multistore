@@ -1,0 +1,53 @@
+---
+import Button from './Button.astro';
+interface Props {
+  id: string;
+  title: string;
+  preview?: boolean;
+  loading?: boolean;
+  error?: string;
+}
+const { id, title, preview = false, loading = false, error } = Astro.props;
+---
+{
+  preview ? (
+    <div class="dialog is-preview" role="dialog" aria-labelledby={`${id}-title`}>
+      <div class="card-h"><h2 id={`${id}-title`}>{title}</h2></div>
+      <div class="card-b">
+        {error && <p class="note er" role="alert">{error}</p>}
+        <slot />
+      </div>
+      <div class="card-f">
+        <Button variant="secondary" disabled={loading}>Cancel</Button>
+        <Button variant="danger-solid" loading={loading}>Delete</Button>
+      </div>
+    </div>
+  ) : (
+    <div data-sp-dialog>
+      <button class="btn btn-s" type="button" data-sp-open>Open confirm</button>
+      <dialog class="dialog" aria-labelledby={`${id}-title`}>
+        <div class="card-h"><h2 id={`${id}-title`}>{title}</h2></div>
+        <div class="card-b"><slot /></div>
+        <form method="dialog" class="card-f">
+          <Button variant="secondary" type="submit">Cancel</Button>
+          <Button variant="danger-solid" type="submit">Delete</Button>
+        </form>
+      </dialog>
+    </div>
+  )
+}
+<script>
+  document.querySelectorAll<HTMLElement>('[data-sp-dialog]').forEach((root) => {
+    if (root.dataset.bound) return;
+    root.dataset.bound = '1';
+    const dialog = root.querySelector('dialog');
+    const open = root.querySelector<HTMLButtonElement>('[data-sp-open]');
+    if (!dialog || !open) return;
+    open.addEventListener('click', () => {
+      dialog.showModal();
+    });
+    dialog.addEventListener('close', () => {
+      open.focus();
+    });
+  });
+</script>

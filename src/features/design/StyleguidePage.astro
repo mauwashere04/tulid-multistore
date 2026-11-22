@@ -1,0 +1,175 @@
+---
+import '../../styles/sp.css';
+import Alert from '../../components/sp/Alert.astro';
+import Badge from '../../components/sp/Badge.astro';
+import Button from '../../components/sp/Button.astro';
+import Card from '../../components/sp/Card.astro';
+import Checkbox from '../../components/sp/Checkbox.astro';
+import DataTable from '../../components/sp/DataTable.astro';
+import Dialog from '../../components/sp/Dialog.astro';
+import EmptyState from '../../components/sp/EmptyState.astro';
+import KpiCard from '../../components/sp/KpiCard.astro';
+import NavItem from '../../components/sp/NavItem.astro';
+import PasswordInput from '../../components/sp/PasswordInput.astro';
+import Select from '../../components/sp/Select.astro';
+import StoreSwitcher from '../../components/sp/StoreSwitcher.astro';
+import TextInput from '../../components/sp/TextInput.astro';
+import { styleguideStatus } from './styleguide';
+
+if (styleguideStatus(import.meta.env.DEV) === 404) {
+  return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'private, no-store' } });
+}
+
+const spark = '2.0,17.0 7.2,12.8 12.5,19.0 17.7,10.0 22.9,14.4 28.2,4.6 33.4,7.6 38.6,15.7 43.8,11.5 49.1,17.7 54.3,9.0 59.5,3.0 64.8,6.9 70.0,13.0';
+const columns = [
+  { key: 'name', label: 'Product', sort: 'ascending' as const },
+  { key: 'price', label: 'Price', numeric: true, sort: 'none' as const },
+  { key: 'stock', label: 'Stock', sort: 'none' as const },
+];
+const rows = [
+  { name: 'Rattan basket', price: '₱1,380.00', stock: '6' },
+  { name: 'Clay cup', price: '₱420.00', stock: '18' },
+];
+const options = [
+  { value: 'all', label: 'All' },
+  { value: 'active', label: 'Active' },
+];
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="preload" href="/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <title>Admin components</title>
+  </head>
+  <body class="sp">
+    <main class="guide">
+      <h1>Admin components</h1>
+      <p class="mono">dns.example. invalid-key</p>
+
+      <section class="block" data-shot="buttons">
+        <h2>Buttons</h2>
+        <div class="row">
+          <Button>Add product</Button>
+          <Button variant="secondary">View store</Button>
+          <Button variant="ghost">Edit</Button>
+          <Button variant="danger">Delete</Button>
+          <Button variant="danger-solid">Delete product</Button>
+        </div>
+        <div class="row">
+          <Button disabled>Add product</Button>
+          <Button variant="secondary" disabled>View store</Button>
+          <Button variant="ghost" disabled>Edit</Button>
+          <Button variant="danger" disabled>Delete</Button>
+        </div>
+        <div class="row">
+          <Button loading>Add product</Button>
+          <Button variant="secondary" loading>View store</Button>
+          <Button variant="danger" loading>Delete</Button>
+        </div>
+      </section>
+
+      <section class="block" data-shot="inputs">
+        <h2>Fields</h2>
+        <TextInput id="title" label="Title" value="Rattan basket" />
+        <TextInput id="title-off" label="Title" value="Rattan basket" disabled />
+        <TextInput id="title-err" label="Title" error="Add a title." />
+        <TextInput id="title-focus" label="Title" value="Rattan basket" focused />
+        <PasswordInput id="pw" label="Password" />
+        <PasswordInput id="pw-err" label="Password" error="Use at least 15 characters." />
+        <PasswordInput id="pw-off" label="Password" disabled />
+        <Select id="vis" label="Visibility" options={options} />
+        <Select id="vis-err" label="Visibility" options={options} error="Pick a status." />
+        <Select id="vis-off" label="Visibility" options={options} disabled />
+        <div class="row">
+          <Checkbox id="cb" label="Track stock" />
+          <Checkbox id="cb-on" label="Published" checked />
+          <Checkbox id="cb-ind" label="Some selected" indeterminate />
+          <Checkbox id="cb-off" label="Track stock" disabled />
+        </div>
+      </section>
+
+      <section class="block" data-shot="badges">
+        <h2>Status</h2>
+        <div class="row">
+          <Badge>Draft</Badge>
+          <Badge tone="ok">Active</Badge>
+          <Badge tone="wa">4 left</Badge>
+          <Badge tone="er">Sold out</Badge>
+          <Badge tone="inf">New</Badge>
+          <Badge loading />
+        </div>
+      </section>
+
+      <section class="block" data-shot="kpis">
+        <h2>KPI cards</h2>
+        <div class="row">
+          <KpiCard label="Revenue, 14 days" value="₱199,250" delta="+30% vs prior" points={spark} />
+          <KpiCard label="Repeat customers" value="38%" delta="−2 pts vs prior" down points={spark} />
+          <KpiCard label="Revenue, 14 days" loading />
+          <KpiCard label="Revenue, 14 days" error="Couldn't load sales." />
+          <KpiCard label="Revenue, 14 days" empty />
+        </div>
+      </section>
+
+      <section class="block" data-shot="table">
+        <h2>Table</h2>
+        <Card title="Products">
+          <DataTable columns={columns} rows={rows} />
+        </Card>
+        <DataTable columns={columns} rows={[]} />
+        <DataTable columns={columns} loading />
+        <DataTable columns={columns} rows={rows} error="Couldn't load products." />
+        <DataTable columns={columns} empty>
+          <EmptyState slot="empty" title="No products yet" reason="Products you add show up here." action="Add product" steps={[{ title: 'Add a product', detail: 'Name, price, and a photo.' }]} />
+        </DataTable>
+      </section>
+
+      <section class="block" data-shot="card">
+        <h2>Card and alerts</h2>
+        <Card title="Pricing">
+          <p>Store currency: PHP (₱)</p>
+          <Button slot="footer" variant="secondary">Cancel</Button>
+          <Button slot="footer">Save</Button>
+        </Card>
+        <Card title="Pricing" loading />
+        <Card title="Pricing" error="Couldn't save. Try again." />
+        <Alert>Payments in test mode are listed here.</Alert>
+        <Alert tone="success">Saved.</Alert>
+        <Alert tone="warning">This store has no payment method yet.</Alert>
+        <Alert tone="error">Couldn't save. Nothing was changed.</Alert>
+      </section>
+
+      <section class="block side" data-shot="nav">
+        <h2>Navigation</h2>
+        <StoreSwitcher name="tindahan." host="tindahan.storepier.ph" />
+        <StoreSwitcher name="tindahan." host="tindahan.storepier.ph" disabled />
+        <StoreSwitcher name="tindahan." host="" loading />
+        <StoreSwitcher name="" host="" error="Couldn't load stores." />
+        <StoreSwitcher name="" host="" empty />
+        <nav class="nav" aria-label="Store admin">
+          <NavItem href="#home" label="Home" current />
+          <NavItem href="#orders" label="Orders" />
+        </nav>
+      </section>
+
+      <section class="block" data-shot="dialog">
+        <h2>Confirm</h2>
+        <Dialog id="del-preview" title="Delete this product?" preview>
+          Past orders keep their line items.
+        </Dialog>
+        <Dialog id="del-err" title="Delete this product?" preview error="Couldn't delete. Nothing was changed.">
+          Past orders keep their line items.
+        </Dialog>
+        <Dialog id="del-busy" title="Delete this product?" preview loading>
+          Past orders keep their line items.
+        </Dialog>
+        <Dialog id="del-live" title="Delete this product?">
+          Past orders keep their line items.
+        </Dialog>
+      </section>
+    </main>
+  </body>
+</html>

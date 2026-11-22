@@ -54,7 +54,8 @@ const PUBLIC_API = ['products', 'health'] as const;
  * Built files, static assets, and the dev server's own URLs. They are shared by every store, never prefixed and
  * never rewritten. Prefixing `/@id/` or `/@vite/` in path mode makes Vite look up a module id that was never
  * compiled ("No cached compile metadata") and its error overlay then covers every open page. `/src/` and
- * `/node_modules/` are the same, but only while the dev server is running.
+ * `/node_modules/` are the same, but only while the dev server is running. `/fonts/` and `/sp-fonts.css` are the
+ * shared admin and auth faces, not storefront links.
  */
 const STATIC_PREFIXES = [
   '/_astro/',
@@ -66,6 +67,8 @@ const STATIC_PREFIXES = [
   '/favicon.',
   '/apple-touch-icon',
   '/placeholder.',
+  '/fonts/',
+  '/sp-fonts.css',
   '/@vite/',
   '/@id/',
   '/@fs/',

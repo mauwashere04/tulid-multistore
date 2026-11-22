@@ -1,0 +1,16 @@
+---
+interface Props {
+  title?: string;
+  loading?: boolean;
+  error?: string;
+}
+const { title, loading = false, error } = Astro.props;
+---
+<section class="card">
+  {title && <div class="card-h"><h2>{title}</h2></div>}
+  <div class="card-b">
+    {error && <p class="note er" role="alert">{error}</p>}
+    {loading ? <div class="skel" aria-hidden="true"></div> : <slot />}
+  </div>
+  {Astro.slots.has('footer') && <div class="card-f"><slot name="footer" /></div>}
+</section>

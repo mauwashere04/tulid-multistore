@@ -1,0 +1,8 @@
+---
+interface Props {
+  tone?: 'neutral' | 'ok' | 'wa' | 'er' | 'inf';
+  loading?: boolean;
+}
+const { tone = 'neutral', loading = false } = Astro.props;
+---
+{loading ? <span class="chip skel" aria-hidden="true"></span> : <span class:list={['chip', tone === 'neutral' ? '' : tone]}><slot /></span>}

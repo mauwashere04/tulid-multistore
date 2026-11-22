@@ -31,7 +31,7 @@ const SCRIPT = `(function(){document.querySelectorAll('[data-reveal]').forEach(f
 
 /** A whole page. `body` is markup from the helpers below. */
 export function neutralDocument(title: string, body: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title><link rel="stylesheet" href="/auth.css"></head><body class="auth"><main class="auth-main">${body}</main><script>${SCRIPT}</script></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title><link rel="preload" href="/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/sp-fonts.css"><link rel="stylesheet" href="/auth.css"></head><body class="auth"><main class="auth-main">${body}</main><script>${SCRIPT}</script></body></html>`;
 }
 
 export const SIGNIN_HEADERS = {

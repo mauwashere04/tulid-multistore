@@ -54,6 +54,12 @@ const devOnlyRoutes = {
           prerender: false,
         });
       }
+      // Underscore paths are not file-routed. This is the only registration, and only for astro dev.
+      injectRoute({
+        pattern: '/app/_styleguide',
+        entrypoint: new URL('./src/features/design/StyleguidePage.astro', import.meta.url),
+        prerender: false,
+      });
     },
   },
 };

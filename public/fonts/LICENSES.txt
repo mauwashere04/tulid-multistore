@@ -1,0 +1,5 @@
+Bricolage Grotesque — SIL Open Font License 1.1 (OFL-1.1)
+Figtree — SIL Open Font License 1.1 (OFL-1.1)
+
+These are the admin faces named in the Storepier handoff. tokens.json records the same licence on each family.
+The files in this folder are the latin woff2 cuts for the weights that handoff uses.

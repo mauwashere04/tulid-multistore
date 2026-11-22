@@ -32,6 +32,7 @@ import { isForbiddenFormOrigin } from './features/auth/formOrigin';
 import { ensureDevInstrumentation, getPlatformEntry } from './features/tenant/registry';
 import { platformRobotsTxt } from './features/tenant/storeUrl';
 import { draftPreviewAccess, draftPreviewRoute } from './features/storefront/draftPreview';
+import { STYLEGUIDE_PATH, styleguideStatus } from './features/design/styleguide';
 import { devPlatformAlias, devRootRedirect, platformNotFoundHtml } from './features/http/devEntry';
 import { hstsHeader } from './features/http/hsts';
 import { postedToken, resolveAddress, type Address } from './features/tenant/addressing';
@@ -203,6 +204,11 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
   }
 
   if (!isProtected(context.url.pathname)) return next();
+
+  if ((path.replace(/\/+$/, '') || '/') === STYLEGUIDE_PATH) {
+    if (styleguideStatus(import.meta.env.DEV) === 404) return notFound();
+    return next();
+  }
 
   // Draft preview is inside /app so the cookie is sent, but a stranger is a 404, not a redirect to the sign-in page.
   // The row itself is loaded by the route from this store's database, so another store's admin finds nothing.
@@ -560,6 +566,10 @@ const addressing = defineMiddleware(async (context, next) => {
 
   // ACME challenges, security.txt and the like are not store pages. They carry no tenant and no database access.
   if (context.url.pathname.startsWith('/.well-known/')) return next();
+
+  if ((context.url.pathname.replace(/\/+$/, '') || '/') === STYLEGUIDE_PATH && styleguideStatus(import.meta.env.DEV) === 404) {
+    return withSecurityHeaders(notFound(), context.request, { kind: 'notfound' });
+  }
 
   // Dev only: http://localhost:8787/ is the front door. Production has no such redirect.
   if (import.meta.env.DEV) {
