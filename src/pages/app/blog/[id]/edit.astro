@@ -57,7 +57,9 @@ const imageBase = getConfig().images.baseUrl;
 const cover = post.cover_image_key ? await getMediaByKey(tenantDb(), post.cover_image_key) : null;
 const coverUrl = cover ? mediaUrl(cover.image_key, imageBase) : null;
 // The timestamp makes every preview link unique, so a cached copy of the same URL can never stand in for it.
-const previewHref = `${adminPath(`/preview/post/${post.public_id}`)}?t=${Date.now()}`;
+const previewHref = post.public_id
+  ? `${adminPath(`/preview/post/${post.public_id}`)}?t=${Date.now()}`
+  : null;
 ---
 
 <AdminLayout title={`Edit ${post.title}`} active="blog">
@@ -270,14 +272,18 @@ const previewHref = `${adminPath(`/preview/post/${post.public_id}`)}?t=${Date.no
         Save
       </button>
       {/* A draft or scheduled post is previewed by its admin only; save first so the preview shows your edits. */}
-      <a
-        href={previewHref}
-        target="_blank"
-        rel="noopener"
-        class="rounded-md border border-gray-300 px-5 py-2 text-xs font-medium uppercase tracking-wider hover:border-brand"
-      >
-        Preview
-      </a>
+      {
+        previewHref && (
+          <a
+            href={previewHref}
+            target="_blank"
+            rel="noopener"
+            class="rounded-md border border-gray-300 px-5 py-2 text-xs font-medium uppercase tracking-wider hover:border-brand"
+          >
+            Preview
+          </a>
+        )
+      }
       <button
         type="submit"
         name="_op"

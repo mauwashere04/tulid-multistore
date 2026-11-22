@@ -153,7 +153,7 @@ describe('path mode: /app is shared, so the store comes from the session', () =>
     expect(a).toMatchObject({ kind: 'tenant', mode: 'path', area: 'admin', inner: '/app/orders', links: { storeBase: '/s/acme' } });
     expect(a.kind === 'tenant' && a.tenant.id).toBe('acme');
     // A session is enough: the links need no ?store=.
-    expect(a.kind === 'tenant' && a.links.adminQuery).toBeUndefined();
+    expect(JSON.stringify(a.kind === 'tenant' && a.links)).not.toContain('store=');
   });
 
   it('has no store picker: with no session, /app is the generic email-only sign-in whatever the visitor typed', async () => {
@@ -223,6 +223,12 @@ describe('path mode: /app is shared, so the store comes from the session', () =>
       body: new URLSearchParams({ token, email: 'a@b.co' }),
     });
     expect(await postedToken(login, '/app/login')).toBeNull();
+    const jump = new Request('https://storepier.example.workers.dev/app/jump', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token }),
+    });
+    expect(await postedToken(jump, '/app/jump')).toBeNull();
   });
 
   it('a draft preview with no session is a 404, and a session names its own store', async () => {

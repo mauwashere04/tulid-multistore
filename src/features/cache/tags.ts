@@ -1,4 +1,5 @@
-import { isPublicCatalogApi, isPublicStorefrontPath } from './public';
+import { tryCurrentTenant } from '../tenant/context';
+import { cachePolicyPath, isPublicCatalogApi, isPublicStorefrontPath } from './public';
 
 export const CACHE_TAG = {
   catalog: 'catalog',
@@ -8,6 +9,18 @@ export const CACHE_TAG = {
 
 const VALID_TAG = /^[\x21-\x2B\x2D-\x7E]{1,1024}$/;
 const MAX_TAGS = 1000;
+
+/** One store's tag. A save in this store must not purge another store's pages. */
+export function tenantCacheTag(tenantId: string, tag: string): string {
+  if (!tenantId) throw new Error('A cache tag needs a tenant id.');
+  return tag.startsWith(`${tenantId}:`) ? tag : `${tenantId}:${tag}`;
+}
+
+function tenantForTags(tenantId?: string): string {
+  const id = tenantId ?? tryCurrentTenant()?.id;
+  if (!id) throw new Error('No tenant in scope for cache tags.');
+  return id;
+}
 
 /** Validate, de-duplicate, and stabilize tags before Cloudflare sees them. */
 export function normalizeCacheTags(tags: Iterable<string>): string[] {
@@ -33,23 +46,29 @@ export function addCacheTags(headers: Headers, tags: Iterable<string>): void {
   if (merged.length > 0) headers.set('cache-tag', merged.join(','));
 }
 
-/** Tags shared by every cacheable response in a public route family. */
-export function responseCacheTags(pathname: string, status: number): string[] {
+/** Tags shared by every cacheable response in a public route family, scoped to one store. */
+export function responseCacheTags(pathname: string, status: number, tenantId: string): string[] {
   if (status !== 200 && status !== 301) return [];
-  if (isPublicCatalogApi(pathname)) return [CACHE_TAG.catalog];
-  if (isPublicStorefrontPath(pathname)) {
+  const path = cachePolicyPath(pathname);
+  if (isPublicCatalogApi(path)) return [tenantCacheTag(tenantId, CACHE_TAG.catalog)];
+  if (isPublicStorefrontPath(path)) {
     // Every storefront document renders the shared header/footer. Catalog data
     // also affects menu targets and the configurable home-page resolution, so
     // low-frequency catalog edits invalidate the complete storefront shell.
-    return [CACHE_TAG.shell, CACHE_TAG.catalog];
+    return normalizeCacheTags([
+      tenantCacheTag(tenantId, CACHE_TAG.shell),
+      tenantCacheTag(tenantId, CACHE_TAG.catalog),
+    ]);
   }
   return [];
 }
 
-export function productCacheTags(publicIds: Iterable<string | null | undefined>): string[] {
-  return normalizeCacheTags(
-    [...publicIds]
-      .filter((publicId): publicId is string => /^prod_[0-9a-z]+$/.test(publicId ?? ''))
-      .map(CACHE_TAG.product),
-  );
+export function productCacheTags(
+  publicIds: Iterable<string | null | undefined>,
+  tenantId?: string,
+): string[] {
+  const ids = [...publicIds].filter((publicId): publicId is string => /^prod_[0-9a-z]+$/.test(publicId ?? ''));
+  if (ids.length === 0) return [];
+  const id = tenantForTags(tenantId);
+  return normalizeCacheTags(ids.map((publicId) => tenantCacheTag(id, CACHE_TAG.product(publicId))));
 }

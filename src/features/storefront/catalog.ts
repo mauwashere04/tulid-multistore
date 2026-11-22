@@ -138,7 +138,7 @@ export async function loadCatalogPage(
 
   addCacheTags(
     options.responseHeaders,
-    productCacheTags(products.map((product) => product.public_id)),
+    productCacheTags(products.map((product) => product.public_id), db.tenantId),
   );
 
   return {

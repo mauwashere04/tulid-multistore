@@ -15,35 +15,48 @@ const result = (success: boolean): CachePurgeResult => ({
 describe('Workers cache purge', () => {
   it('purges normalized tags once on success', async () => {
     const purge = vi.fn(async () => result(true));
-    await purgeCacheTags(['shell', 'catalog', 'shell'], { purge });
+    await purgeCacheTags(['shell', 'catalog', 'shell'], { purge }, 'acme');
     expect(purge).toHaveBeenCalledOnce();
-    expect(purge).toHaveBeenCalledWith({ tags: ['catalog', 'shell'] });
+    expect(purge).toHaveBeenCalledWith({ tags: ['acme:catalog', 'acme:shell'] });
   });
 
-  it('falls back to purge-everything after a rejected tag purge', async () => {
+  it('retries the same store tags after a rejected purge and never purges everything', async () => {
     const purge = vi
       .fn<CachePurger['purge']>()
       .mockResolvedValueOnce(result(false))
       .mockResolvedValueOnce(result(true));
-    await purgeCacheTags(['catalog'], { purge });
+    await purgeCacheTags(['catalog'], { purge }, 'acme');
     expect(purge.mock.calls).toEqual([
-      [{ tags: ['catalog'] }],
-      [{ purgeEverything: true }],
+      [{ tags: ['acme:catalog'] }],
+      [{ tags: ['acme:catalog'] }],
     ]);
+  });
+
+  it('does not purge another store when this store is saved', async () => {
+    const purge = vi.fn<CachePurger['purge']>(async () => result(true));
+    await purgeCacheTags(['shell', 'catalog'], { purge }, 'acme');
+    const call = purge.mock.calls[0]?.[0];
+    const tags = (call && 'tags' in call ? call.tags : undefined) ?? [];
+    expect(tags.every((tag) => tag.startsWith('acme:'))).toBe(true);
+    expect(tags).not.toContain('shell');
+    expect(tags).not.toContain('catalog');
   });
 
   it('throws when both purge attempts fail', async () => {
     const purge = vi.fn(async () => result(false));
-    await expect(purgeCacheTags(['catalog'], { purge })).rejects.toThrow(
+    await expect(purgeCacheTags(['catalog'], { purge }, 'acme')).rejects.toThrow(
       'could not be invalidated',
     );
-    expect(purge).toHaveBeenCalledTimes(2);
+    expect(purge.mock.calls).toEqual([
+      [{ tags: ['acme:catalog'] }],
+      [{ tags: ['acme:catalog'] }],
+    ]);
   });
 
   it('purges only the affected product tags', async () => {
     const purge = vi.fn(async () => result(true));
-    await purgeProductCache(['prod_z', 'prod_a', 'prod_z'], { purge });
-    expect(purge).toHaveBeenCalledWith({ tags: ['product:prod_a', 'product:prod_z'] });
+    await purgeProductCache(['prod_z', 'prod_a', 'prod_z'], { purge }, 'acme');
+    expect(purge).toHaveBeenCalledWith({ tags: ['acme:product:prod_a', 'acme:product:prod_z'] });
   });
 
   it('purges the complete entrypoint cache for a deployment', async () => {
@@ -61,8 +74,8 @@ describe('Workers cache purge', () => {
 
   it('does not turn a rate-limited stock transition into purge-everything', async () => {
     const purge = vi.fn(async () => result(false));
-    await expect(purgeStockProductCache(['prod_a'], { purge })).resolves.toBeUndefined();
+    await expect(purgeStockProductCache(['prod_a'], { purge }, 'acme')).resolves.toBeUndefined();
     expect(purge).toHaveBeenCalledOnce();
-    expect(purge).toHaveBeenCalledWith({ tags: ['product:prod_a'] });
+    expect(purge).toHaveBeenCalledWith({ tags: ['acme:product:prod_a'] });
   });
 });

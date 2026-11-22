@@ -123,7 +123,7 @@ describe('classify: the platform host', () => {
   });
 
   it('keeps the admin, the operator console and other stores out of a store prefix', () => {
-    expect(classify('/s/acme/admin/orders', 'platform')).toEqual({ kind: 'redirect', to: '/app/orders?store=acme' });
+    expect(classify('/s/acme/admin/orders', 'platform')).toEqual({ kind: 'redirect', to: '/app/orders' });
     expect(classify('/s/acme/api/admin/users', 'platform')).toEqual({ kind: 'notfound' });
     expect(classify('/s/acme/platform', 'platform')).toEqual({ kind: 'notfound' });
     expect(classify('/s/acme/op', 'platform')).toEqual({ kind: 'notfound' });
@@ -152,7 +152,15 @@ describe('classify: the platform host', () => {
     expect(classify('/favicon.svg', 'store')).toEqual({ kind: 'passthrough' });
     expect(classify('/@vite/client', 'platform')).toEqual({ kind: 'passthrough' });
     expect(classify('/@id/astro/runtime/client/dev-toolbar/entrypoint.js', 'store')).toEqual({ kind: 'passthrough' });
-    expect(classify('/src/styles/admin.css', 'store')).toEqual({ kind: 'passthrough' });
+  });
+
+  it('treats /src and /node_modules as static only in dev', () => {
+    expect(isStaticPath('/src/styles/admin.css', true)).toBe(true);
+    expect(isStaticPath('/node_modules/vite/dist/client/client.mjs', true)).toBe(true);
+    expect(isStaticPath('/src/styles/admin.css', false)).toBe(false);
+    expect(isStaticPath('/node_modules/vite/dist/client/client.mjs', false)).toBe(false);
+    expect(isStaticPath('/@vite/client', false)).toBe(true);
+    expect(isStaticPath('/@fs/C:/dev/file', false)).toBe(true);
   });
 });
 
@@ -209,19 +217,18 @@ describe('toPublicPath', () => {
     expect(toPublicPath('/products/mug', { storeBase: null })).toBe('/products/mug');
   });
 
-  it('names the store on admin links while only the URL knows it', () => {
-    const ctx = { storeBase: '/s/acme', adminQuery: 'store=acme' };
-    expect(toPublicPath('/app/login', ctx)).toBe('/app/login?store=acme');
-    expect(toPublicPath('/app/verify?token=abc', ctx)).toBe('/app/verify?token=abc&store=acme');
-    expect(toPublicPath('/app/login?store=acme', ctx)).toBe('/app/login?store=acme');
+  it('does not add a store query to admin links', () => {
+    const ctx = { storeBase: '/s/acme' };
+    expect(toPublicPath('/app/login', ctx)).toBe('/app/login');
+    expect(toPublicPath('/app/verify?token=abc', ctx)).toBe('/app/verify?token=abc');
     expect(toPublicPath('/products/mug', ctx)).toBe('/s/acme/products/mug');
+    expect(toPublicPath('/app/login', ctx)).not.toContain('store=');
   });
 
-  it('keeps a draft preview inside the admin, where the session cookie is sent', () => {
+  it('keeps a theme preview inside the admin, where the session cookie is sent', () => {
     expect(toPublicPath('/?preview_install=abc', hostMode)).toBe('/app/preview/?preview_install=abc');
-    expect(toPublicPath('/pages/faq?preview_page=page_abc', hostMode)).toBe('/app/preview/pages/faq?preview_page=page_abc');
-    expect(toPublicPath('/blog/hello?preview_post=post_abc&t=1', hostMode)).toBe('/app/preview/blog/hello?preview_post=post_abc&t=1');
-    expect(toPublicPath('/blog/hello?preview_post=post_abc', pathMode)).toBe('/app/preview/blog/hello?preview_post=post_abc');
+    expect(toPublicPath('/pages/faq?preview_page=page_abc', hostMode)).toBe('/pages/faq?preview_page=page_abc');
+    expect(toPublicPath('/blog/hello?preview_post=post_abc', pathMode)).toBe('/s/acme/blog/hello?preview_post=post_abc');
     expect(toPublicPath('/products/mug', { storeBase: '', preview: true })).toBe('/app/preview/products/mug');
     expect(toPublicPath('/app/theme', { storeBase: '', preview: true })).toBe('/app/theme');
   });

@@ -35,3 +35,21 @@ export function draftPreviewId(
   if (!id || !admin || !can(admin.role, 'catalog')) return null;
   return id;
 }
+
+/**
+ * The one draft-preview access check, used by the middleware and both preview pages.
+ * The Cookie header must carry admin_session, the role must be allowed to edit the catalog, and the id must match
+ * the kind. Anything else is null, and the caller answers 404. This does not look up the row.
+ */
+export function draftPreviewAccess(
+  cookieHeader: string | null | undefined,
+  param: string | null | undefined,
+  kind: DraftKind,
+  admin: { role: Role } | null | undefined,
+): string | null {
+  const hasSession = (cookieHeader ?? '')
+    .split(';')
+    .some((part) => part.trim().startsWith('admin_session='));
+  if (!hasSession) return null;
+  return draftPreviewId(param, kind, admin);
+}

@@ -8,12 +8,16 @@ import {
 } from './tags';
 
 describe('cache tags', () => {
-  it('classifies public response families', () => {
-    expect(responseCacheTags('/products/mug', 200)).toEqual(['shell', 'catalog']);
-    expect(responseCacheTags('/pages/about', 200)).toEqual(['shell', 'catalog']);
-    expect(responseCacheTags('/api/products/mug', 200)).toEqual(['catalog']);
-    expect(responseCacheTags('/cart', 200)).toEqual([]);
-    expect(responseCacheTags('/products/missing', 404)).toEqual([]);
+  it('classifies public response families for one store', () => {
+    expect(responseCacheTags('/products/mug', 200, 'acme')).toEqual(['acme:catalog', 'acme:shell']);
+    expect(responseCacheTags('/pages/about', 200, 'acme')).toEqual(['acme:catalog', 'acme:shell']);
+    expect(responseCacheTags('/s/acme/products/mug', 200, 'acme')).toEqual(['acme:catalog', 'acme:shell']);
+    expect(responseCacheTags('/api/products/mug', 200, 'acme')).toEqual(['acme:catalog']);
+    expect(responseCacheTags('/app/preview/products/mug', 200, 'acme')).toEqual([]);
+    expect(responseCacheTags('/app/orders', 200, 'acme')).toEqual([]);
+    expect(responseCacheTags('/cart', 200, 'acme')).toEqual([]);
+    expect(responseCacheTags('/products/missing', 404, 'acme')).toEqual([]);
+    expect(responseCacheTags('/products/mug', 200, 'beta')).toEqual(['beta:catalog', 'beta:shell']);
   });
 
   it('merges generic and route-specific tags deterministically', () => {
@@ -33,9 +37,9 @@ describe('cache tags', () => {
   });
 
   it('builds unique tags only from prefixed public product ids', () => {
-    expect(productCacheTags(['prod_b', 'prod_a', 'prod_b', null, '7'])).toEqual([
-      'product:prod_a',
-      'product:prod_b',
+    expect(productCacheTags(['prod_b', 'prod_a', 'prod_b', null, '7'], 'acme')).toEqual([
+      'acme:product:prod_a',
+      'acme:product:prod_b',
     ]);
   });
 });

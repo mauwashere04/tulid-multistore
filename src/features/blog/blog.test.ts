@@ -27,7 +27,6 @@ import {
   listPublishedPosts,
   type Post,
 } from './db';
-import { postPreviewId } from './preview';
 import { draftPreviewId } from '../storefront/draftPreview';
 import { postSaveWarning, savePost } from './save';
 import { NEW_POST_SECTIONS, postSections, sectionsMarkdown, serializeSections } from './sections';
@@ -208,23 +207,7 @@ describe('who can see a post: drafts and future-dated posts are 404 in public', 
   });
 });
 
-describe('?preview_post rules', () => {
-  it('only a signed-in admin who may edit the catalog gets a preview id', () => {
-    expect(postPreviewId('post_abcdefghjk', { role: 'owner' })).toBe('post_abcdefghjk');
-    expect(postPreviewId('POST_ABCDEFGHJK', { role: 'platform' })).toBe('post_abcdefghjk');
-    expect(postPreviewId('post_abcdefghjk', { role: 'staff' })).toBeNull();
-    expect(postPreviewId('post_abcdefghjk', null)).toBeNull();
-    expect(postPreviewId('post_abcdefghjk', undefined)).toBeNull();
-  });
-
-  it('ignores an id that is not a post id', () => {
-    expect(postPreviewId('page_abcdefghjk', { role: 'owner' })).toBeNull();
-    expect(postPreviewId('post_short', { role: 'owner' })).toBeNull();
-    expect(postPreviewId('1', { role: 'owner' })).toBeNull();
-    expect(postPreviewId('', { role: 'owner' })).toBeNull();
-    expect(postPreviewId(null, { role: 'owner' })).toBeNull();
-  });
-
+describe('draft lookup by preview id', () => {
   it('shows the previewed draft and scheduled post to the admin, and nobody else', async () => {
     const draft = await addPost(alpha, 'Hidden draft', 'prev-draft');
     const scheduled = await addPost(alpha, 'Hidden scheduled', 'prev-sched', { status: 'published', publishedAt: FUTURE });

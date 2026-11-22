@@ -7,8 +7,7 @@ import { describe, expect, it } from 'vitest';
  * adminApiPath(), operatorPath() or adminUrl() (src/config/addressing.ts, src/features/tenant/storeUrl.ts).
  *
  * This fails the moment someone pastes "/admin/..." into src/ again, which would only keep working because of the
- * redirect (and would break a POST body on a client that does not replay a 308, and lose the `?store=` a path-mode
- * link needs).
+ * redirect (and would break a POST body on a client that does not replay a 308).
  */
 
 // The only places that may name a retired prefix: the redirect code, and the tests that pin what it redirects.

@@ -1,18 +1,11 @@
 ---
 import { tenantDb } from '../../features/tenant/context';
-import { getPageBySlug, getPublishedPageBySlug } from '../../features/pages/db';
+import { getPublishedPageBySlug } from '../../features/pages/db';
 import PageDocument from '../../features/pages/PageDocument.astro';
 
 const { slug } = Astro.params;
-let page = slug ? await getPublishedPageBySlug(tenantDb(), slug) : null;
-
-// A signed-in admin previewing a page (?preview_page=<public id>, checked in the middleware) sees it even while it is an
-// unpublished draft. Everyone else — and a preview of a DIFFERENT page — gets the published page or a 404.
-// The admin Preview button does not use this query: it opens /app/preview/page/<id>, where the session cookie is sent.
-if (slug && Astro.locals.pagePreview) {
-  const candidate = await getPageBySlug(tenantDb(), slug);
-  if (candidate && candidate.public_id === Astro.locals.pagePreview) page = candidate;
-}
+// Published pages only. A draft is previewed at /app/preview/page/<id>, never through a query on this URL.
+const page = slug ? await getPublishedPageBySlug(tenantDb(), slug) : null;
 
 if (!page) {
   return new Response('Not found', {

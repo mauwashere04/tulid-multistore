@@ -5,12 +5,8 @@ import PostDocument from '../../features/blog/PostDocument.astro';
 
 const { slug } = Astro.params;
 
-// The public post (published and already dated), or — for a signed-in admin previewing it (?preview_post=<public id>,
-// checked in the middleware) — that one post even while it is a draft or scheduled. A preview id for a DIFFERENT post, and
-// everyone else, get the public post or a 404. The admin Preview button uses /app/preview/post/<id> instead of this query.
-const post = slug
-  ? await findPostForRequest(tenantDb(), slug, { previewId: Astro.locals.postPreview })
-  : null;
+// Published posts only. A draft or scheduled post is previewed at /app/preview/post/<id>.
+const post = slug ? await findPostForRequest(tenantDb(), slug) : null;
 
 if (!post) {
   return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });

@@ -59,7 +59,7 @@ export async function readJump(token: string | null | undefined, slug: string, n
 /** Platform side: sign a token for `slug` and record it in that store's database. */
 export async function issueJump(opts: {
   slug: string;
-  /** The store's admin jump URL for a token (adminUrl(): its own host, or the platform host with `?store=` in path mode). */
+  /** The store's admin jump URL for a token (adminUrl(): the store's own host, or the platform host). The URL does not carry ?store=. */
   adminLink: (token: string) => string;
   operator: string;
   db: TenantDb;

@@ -68,7 +68,7 @@ export async function deliverOrderNotifications(
   // https://<platform host>/s/<slug>) replaces the caller's request origin, which cannot express a path-mode store.
   const scoped = tryCurrentTenant();
   const origin = scoped && scoped.id === db.tenantId ? storeBaseUrl(scoped) : requestOrigin;
-  // The owner's link goes to /app, which every path-mode store shares, so adminUrl() adds `?store=<slug>` for those.
+  // The owner's link goes to /app. The signed session names the store; the URL does not carry ?store=.
   const adminOrderLink = (ref: string | number) =>
     scoped && scoped.id === db.tenantId
       ? adminUrl(scoped, `/orders/${ref}`, { absolute: true })

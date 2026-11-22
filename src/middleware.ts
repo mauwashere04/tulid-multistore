@@ -3,8 +3,6 @@ import type { APIContext, MiddlewareNext } from 'astro';
 import { env } from 'cloudflare:workers';
 import { resolveAdmin, SESSION_COOKIE } from './features/auth/adminSession';
 import { can, capabilityFor, isPublicAdminPath } from './features/auth/roles';
-import { parsePublicId } from './features/ids/publicId';
-import { postPreviewId } from './features/blog/preview';
 import { HAS_PUBLIC_POST_SQL } from './features/blog/db';
 import { toDbTime } from './features/blog/validation';
 import {
@@ -31,8 +29,9 @@ import { normalizeSearchQuery } from './features/search/query';
 import { isForbiddenFormOrigin } from './features/auth/formOrigin';
 import { activeTenantById, ensureDevInstrumentation, type TenantEntry } from './features/tenant/registry';
 import { platformRobotsTxt } from './features/tenant/storeUrl';
-import { postedToken, resolveAddress } from './features/tenant/addressing';
-import { draftPreviewId, draftPreviewRoute } from './features/storefront/draftPreview';
+import { draftPreviewAccess, draftPreviewRoute } from './features/storefront/draftPreview';
+import { hstsHeader } from './features/http/hsts';
+import { postedToken, resolveAddress, type Address } from './features/tenant/addressing';
 import { ADDRESSING, getBaseOrigin, toPublicPath, toPublicSrcset, type LinkContext } from './config/addressing';
 import { findStoresForAdminEmail, platformDb, runWithTenant, tenantDb } from './features/tenant/context';
 import { authConfigured, deriveSecret } from './features/auth/derive';
@@ -54,8 +53,6 @@ import { getInstall } from './features/theme/db';
  * issued (features/auth/adminSession.ts), and the user's role must allow the path (features/auth/roles.ts).
  * Sessions are established by emailed single-use links (/app/login -> /app/verify) or, for the platform
  * operator, by a jump token (/app/jump). No password is ever verified on a request.
- * (features/auth/access.ts stays in the tree but is no longer wired in: its CF_ACCESS_* vars are global to the
- * Worker and cannot express one Access app per store.)
  */
 function isAdminPath(pathname: string): boolean {
   return pathname === ADDRESSING.adminPrefix || pathname.startsWith(ADDRESSING.adminPrefix + '/');
@@ -158,31 +155,6 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
         }
       }
     }
-
-    // Customization 7: ?preview_page=<page public id> lets a signed-in admin see that one page while it is still an
-    // unpublished draft. Same rules as the theme preview: other visitors get the parameter ignored, and the response is
-    // private and uncacheable. The page route itself checks the id against the page it is rendering.
-    const previewPage = parsePublicId(context.url.searchParams.get('preview_page'), 'page');
-    if (previewPage && !context.locals.themePreview) {
-      const previewer = await resolveAdmin(context.cookies.get(SESSION_COOKIE)?.value);
-      if (previewer && can(previewer.role, 'catalog')) {
-        context.locals.pagePreview = previewPage;
-        context.locals.themePreview = true;
-      }
-    }
-
-    // Customization 8: ?preview_post=<post public id>, the same rules for one blog post (draft or scheduled). The rule
-    // itself (a signed-in admin of this store who may edit the catalog) is postPreviewId; the post route checks the id
-    // against the post it is rendering.
-    const previewPostParam = context.url.searchParams.get('preview_post');
-    if (previewPostParam && !context.locals.themePreview) {
-      const previewer = await resolveAdmin(context.cookies.get(SESSION_COOKIE)?.value);
-      const previewPost = postPreviewId(previewPostParam, previewer);
-      if (previewPost) {
-        context.locals.postPreview = previewPost;
-        context.locals.themePreview = true;
-      }
-    }
   }
 
   // First-run funnel: until the setup wizard is finished, send the STOREFRONT to it
@@ -237,7 +209,12 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
   // The row itself is loaded by the route from this store's database, so another store's admin finds nothing.
   if (draftRoute) {
     const previewer = await resolveAdmin(context.cookies.get(SESSION_COOKIE)?.value);
-    const id = draftPreviewId(draftRoute.id, draftRoute.kind, previewer);
+    const id = draftPreviewAccess(
+      context.request.headers.get('cookie'),
+      draftRoute.id,
+      draftRoute.kind,
+      previewer,
+    );
     if (!id || !previewer) {
       return new Response('Not found', {
         status: 404,
@@ -278,8 +255,11 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
 }
 
 async function route(context: APIContext, next: MiddlewareNext): Promise<Response> {
-  const path = context.url.pathname;
-  const productError = path.startsWith('/products/') && context.url.searchParams.has('error');
+  const rewritten = context.url.pathname;
+  // Cache policy uses the URL the visitor requested. A theme preview is rewritten onto a storefront path, and
+  // that inner path must not be stored as a public page.
+  const original = context.locals.requestPath ?? rewritten;
+  const productError = rewritten.startsWith('/products/') && context.url.searchParams.has('error');
 
   let response = isForbiddenFormOrigin(context.request, context.url)
     ? new Response(`Cross-site ${context.request.method} form submissions are forbidden`, {
@@ -293,7 +273,7 @@ async function route(context: APIContext, next: MiddlewareNext): Promise<Respons
   // Workers Caching heuristically stores headerless responses, so make every
   // response explicit: only allowlisted public successes/301s are shared.
   const cacheControl = responseCacheControl(
-    path,
+    original,
     response.status,
     response.headers.get('cache-control'),
     productError,
@@ -312,7 +292,8 @@ async function route(context: APIContext, next: MiddlewareNext): Promise<Respons
     }
   }
 
-  const cacheTags = responseCacheTags(path, response.status);
+  const tenantId = context.locals.tenant?.id;
+  const cacheTags = tenantId ? responseCacheTags(original, response.status, tenantId) : [];
   if (cacheTags.length > 0) {
     try {
       addCacheTags(response.headers, cacheTags);
@@ -340,18 +321,31 @@ function withPreviewHeaders(res: Response): Response {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
-// Response hardening for a store on a real domain. Applied to EVERY response.
+// Response hardening. HSTS is separate: only the platform host and a verified custom domain, and only over HTTPS.
 const SECURITY_HEADERS: Record<string, string> = {
   'x-content-type-options': 'nosniff', // don't MIME-sniff responses
   'x-frame-options': 'DENY', // block framing (clickjacking) — nothing here is meant to be embedded
-  'strict-transport-security': 'max-age=31536000; includeSubDomains', // force HTTPS for a year
 };
+
+function hstsFor(request: Request, address: Address): string | null {
+  const url = new URL(request.url);
+  const base = getBaseOrigin();
+  return hstsHeader({
+    protocol: url.protocol,
+    hostname: url.hostname,
+    platformHostname: base ? new URL(base).hostname : null,
+    verifiedCustomDomain: address.kind === 'tenant' && address.mode === 'host',
+  });
+}
 
 /** Add the security headers, rebuilding when the response's headers are immutable
  *  (e.g. a Response.redirect to a payment provider, or a Cache API hit). */
-function withSecurityHeaders(res: Response): Response {
+function withSecurityHeaders(res: Response, request: Request, address: Address): Response {
+  const headers: Record<string, string> = { ...SECURITY_HEADERS };
+  const hsts = hstsFor(request, address);
+  if (hsts) headers['strict-transport-security'] = hsts;
   try {
-    for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.headers.set(k, v);
+    for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);
     return res;
   } catch {
     const rebuilt = new Response(res.body, {
@@ -359,7 +353,7 @@ function withSecurityHeaders(res: Response): Response {
       statusText: res.statusText,
       headers: new Headers(res.headers),
     });
-    for (const [k, v] of Object.entries(SECURITY_HEADERS)) rebuilt.headers.set(k, v);
+    for (const [k, v] of Object.entries(headers)) rebuilt.headers.set(k, v);
     return rebuilt;
   }
 }
@@ -529,14 +523,12 @@ const LINK_ATTRIBUTES = ['href', 'action', 'src', 'formaction', 'poster', 'data-
  * Write a response's STOREFRONT links back as public paths. Storefront pages are written against the page tree
  * (`/products/x`, `/cart`); a path-mode visitor must see `/s/<slug>/products/x`, and a draft preview keeps its links
  * under `/app/preview`. /app, /app/api and /op links are written as public paths already (adminPath, adminApiPath,
- * operatorPath in config/addressing.ts) and are not rewritten; only path-mode sign-in pages still pass through
- * here, to gain `?store=<slug>` (the `adminQuery`).
+ * operatorPath in config/addressing.ts) and are not rewritten.
  *
  * What this still does, and why:
  *   - the Location header of every redirect is mapped (same rules as below);
- *   - HTML goes through HTMLRewriter only when a mapping can change something: path mode (storeBase is '/s/<slug>'),
- *     a draft preview, or a sign-in page that needs `?store=`. A store on its own hostname and the operator console
- *     are never rewritten.
+ *   - HTML goes through HTMLRewriter only when a mapping can change something: path mode (storeBase is '/s/<slug>')
+ *     or a draft preview. A store on its own hostname and the operator console are never rewritten.
  * Storefront markup that predates storeUrl() (features/tenant/storeUrl.ts) is the reason this is not gone. JSON
  * bodies, emails and client-side script are NOT rewritten; they must use the helpers.
  */
@@ -588,6 +580,9 @@ const addressing = defineMiddleware(async (context, next) => {
   // ACME challenges, security.txt and the like are not store pages. They carry no tenant and no database access.
   if (context.url.pathname.startsWith('/.well-known/')) return next();
 
+  // The URL the visitor used. route() sees the rewritten page-tree path, and cache policy must not. 
+  context.locals.requestPath = context.url.pathname;
+
   const address = await resolveAddress(
     {
       host: context.request.headers.get('host') ?? context.url.host,
@@ -607,20 +602,22 @@ const addressing = defineMiddleware(async (context, next) => {
         missing.headers.set('cache-control', 'private, no-store');
         missing.headers.set('x-robots-tag', 'noindex, nofollow');
       }
-      return withSecurityHeaders(missing);
+      return withSecurityHeaders(missing, context.request, address);
     }
     case 'redirect':
-      return withSecurityHeaders(redirectTo(context, address.to, address.temporary));
+      return withSecurityHeaders(redirectTo(context, address.to, address.temporary), context.request, address);
     case 'landing':
       // There is no public landing page yet: the platform host's front door is the operator console.
-      return withSecurityHeaders(redirectTo(context, ADDRESSING.operatorPrefix, true));
+      return withSecurityHeaders(redirectTo(context, ADDRESSING.operatorPrefix, true), context.request, address);
     case 'platform-signin':
-      return withSecurityHeaders(await platformSignIn(context, address.invalidLink === true));
+      return withSecurityHeaders(await platformSignIn(context, address.invalidLink === true), context.request, address);
     case 'platform-robots': {
       // Lists no store: the platform host does not tell an anonymous visitor which stores it serves.
       const body = platformRobotsTxt(getBaseOrigin() || context.url.origin);
       return withSecurityHeaders(
         new Response(body, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=300' } }),
+        context.request,
+        address,
       );
     }
     case 'passthrough':
@@ -638,7 +635,7 @@ const addressing = defineMiddleware(async (context, next) => {
       : await next(new Request(new URL(inner + context.url.search, context.url), context.request));
   const { links } = address;
   const rewriteHtml =
-    (address.kind === 'tenant' && address.preview) || Boolean(links.adminQuery) || (links.storeBase !== null && links.storeBase !== '');
+    (address.kind === 'tenant' && address.preview) || (links.storeBase !== null && links.storeBase !== '');
   return withPublicLinks(response, address.links, origin, rewriteHtml);
 });
 
@@ -649,7 +646,7 @@ const serve = defineMiddleware(async (context, next) => {
   if (!address) return next();
 
   if (address.kind !== 'tenant') {
-    const response = withSecurityHeaders(noStore(await platformRoute(context, next)));
+    const response = withSecurityHeaders(noStore(await platformRoute(context, next)), context.request, address);
     await drainUnreadBody(context.request);
     return response;
   }
@@ -658,7 +655,7 @@ const serve = defineMiddleware(async (context, next) => {
   context.locals.tenant = tenant;
   // Everything below, including page rendering and waitUntil work, reads its database through tenantDb().
   return runWithTenant(tenant, async () => {
-    const response = withSecurityHeaders(await route(context, next));
+    const response = withSecurityHeaders(await route(context, next), context.request, address);
     await drainUnreadBody(context.request);
     return response;
   });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cachePolicyPath,
   isPublicCatalogApi,
   isPublicStorefrontPath,
   PRIVATE_CACHE_CONTROL,
@@ -89,6 +90,26 @@ describe('responseCacheControl', () => {
     const immutable = 'public, max-age=31536000, immutable';
     expect(responseCacheControl('/images/media/example.webp', 200, immutable)).toBe(
       immutable,
+    );
+  });
+
+  it('keeps /app and /app/preview private even when the page tree path is a public storefront path', () => {
+    expect(cachePolicyPath('/app/preview/products/mug')).toBe('/app/preview/products/mug');
+    expect(responseCacheControl('/app/preview/products/mug', 200, PUBLIC_CACHE_CONTROL)).toBe(
+      PRIVATE_CACHE_CONTROL,
+    );
+    expect(responseCacheControl('/app/orders', 200, null)).toBe(PRIVATE_CACHE_CONTROL);
+    expect(responseCacheControl('/app/preview/page/page_abcdefghjk', 200, null)).toBe(
+      PRIVATE_CACHE_CONTROL,
+    );
+  });
+
+  it('judges a path-mode storefront by the inner path the visitor requested', () => {
+    expect(cachePolicyPath('/s/acme/products/mug')).toBe('/products/mug');
+    expect(responseCacheControl('/s/acme/products/mug', 200, null)).toBe(PUBLIC_CACHE_CONTROL);
+    expect(responseCacheControl('/s/acme/cart', 200, null)).toBe(PRIVATE_CACHE_CONTROL);
+    expect(responseCacheControl('/api/v1/stores/acme/products/mug', 200, null)).toBe(
+      PUBLIC_CACHE_CONTROL,
     );
   });
 

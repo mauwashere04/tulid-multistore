@@ -4,7 +4,7 @@ import { postSections, sectionsMarkdown } from './sections.ts';
 
 /**
  * The pure parts of showing a post: the list excerpt, dates, and the BlogPosting structured data. No bindings, so each
- * rule is unit-tested. (The preview rule is in preview.ts.)
+ * rule is unit-tested. Draft preview access lives in storefront/draftPreview.ts.
  */
 
 /**

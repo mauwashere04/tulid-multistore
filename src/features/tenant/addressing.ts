@@ -72,8 +72,10 @@ export interface AddressInput {
 
 const NOT_FOUND: Address = { kind: 'notfound' };
 
-/** Admin pages that spend a signed token (so they are reachable without a session); the token's store hint says which store's key checks it. */
+/** Admin pages whose signed token (query or, for verify, the POST body) names the store. */
 const TOKEN_ENTRY = new Set(['/app/verify', '/app/jump']);
+/** Pages that spend a token from the POST body. /app/jump has no POST handler, so a posted token there is ignored. */
+const POSTED_TOKEN = new Set(['/app/verify']);
 
 /**
  * The token a confirm form posted, if this request is a POST to a page that spends one.
@@ -83,7 +85,7 @@ const TOKEN_ENTRY = new Set(['/app/verify', '/app/jump']);
 export async function postedToken(request: Request, pathname: string): Promise<string | null> {
   if (request.method !== 'POST') return null;
   const path = pathname.replace(/\/+$/, '') || '/';
-  if (!TOKEN_ENTRY.has(path)) return null;
+  if (!POSTED_TOKEN.has(path)) return null;
   const type = request.headers.get('content-type') ?? '';
   if (!type.includes('application/x-www-form-urlencoded') && !type.includes('multipart/form-data')) return null;
   try {
@@ -120,7 +122,7 @@ export function tenantIdHint(value: string | null | undefined): string | null {
 }
 
 /**
- * Path mode: the store an /app request is for. `fromUrl` is true when the URL (not the session) named it.
+ * Path mode: the store an /app request is for. A signed token or a session names it. The URL never does.
  *
  * Only a signed token or a session can name the store. A `?store=<slug>` is NOT read: it used to pick the store (and, for
  * a slug that did not exist, ask "which store?"), which told anyone which slugs exist. Sign-in on the platform host is
@@ -130,17 +132,16 @@ async function adminTenant(
   input: AddressInput,
   inner: string,
   db: PlatformDb,
-): Promise<{ tenant: TenantEntry; fromUrl: boolean } | null> {
+): Promise<TenantEntry | null> {
   // Only the two pages that SPEND a token read its store hint. /app/login takes none: a forged hint there would otherwise
   // show a real store's sign-in page and nothing for a store that does not exist.
   if (TOKEN_ENTRY.has(inner.replace(/\/+$/, ''))) {
     // Same hint either way: the query (a GET, or a client that also put it in the URL) or the POST body the confirm
     // button actually sends. HMAC verification still happens on the page that spends the link, not here.
     const fromToken = await activeTenantById(tenantIdHint(submittedToken(input)), db);
-    if (fromToken) return { tenant: fromToken, fromUrl: true };
+    if (fromToken) return fromToken;
   }
-  const fromSession = await activeTenantById(tenantIdHint(input.adminCookie), db);
-  return fromSession ? { tenant: fromSession, fromUrl: false } : null;
+  return activeTenantById(tenantIdHint(input.adminCookie), db);
 }
 
 /** A draft page or post preview. No session here is a 404, not a redirect to sign-in (that would reveal the draft). */
@@ -153,7 +154,7 @@ function tenantAddress(
   mode: 'host' | 'path',
   area: Area,
   inner: string,
-  extra: { preview?: boolean; adminQuery?: string } = {},
+  extra: { preview?: boolean } = {},
 ): TenantAddress {
   return {
     kind: 'tenant',
@@ -165,8 +166,6 @@ function tenantAddress(
     links: {
       storeBase: mode === 'host' ? '' : storeBasePath(tenant),
       preview: !!extra.preview,
-      // A path-mode storefront's links into the admin say which store they came from; /app is shared by all of them.
-      adminQuery: extra.adminQuery ?? (mode === 'path' && area === 'store' ? `store=${encodeURIComponent(tenant.urlSlug)}` : undefined),
     },
   };
 }
@@ -236,14 +235,13 @@ export async function resolveAddress(input: AddressInput, db: PlatformDb): Promi
         }
         return { kind: 'redirect', to: `${ADDRESSING.adminPrefix}/login`, temporary: true };
       }
-      const { tenant, fromUrl } = found;
+      const tenant = found;
       // The admin of a store with its own hostname lives on that hostname.
       if (tenant.hostnames.length > 0 && ADDRESSING.redirectToPrimary) {
         return { kind: 'redirect', to: storeOrigin(tenant) + input.pathname };
       }
       return tenantAddress(tenant, 'path', route.preview ? 'store' : 'admin', route.inner, {
         preview: route.preview,
-        adminQuery: fromUrl ? `store=${encodeURIComponent(tenant.urlSlug)}` : undefined,
       });
     }
     case 'store':

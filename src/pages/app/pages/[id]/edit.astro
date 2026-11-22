@@ -54,7 +54,9 @@ const sections = pageSections(page);
 const categories = (await listCategories(tenantDb())).map((category) => ({ slug: category.slug, name: category.name }));
 const imageBase = getConfig().images.baseUrl;
 // The timestamp makes every preview link unique, so a cached copy of the same URL can never stand in for it.
-const previewHref = `${adminPath(`/preview/page/${page.public_id}`)}?t=${Date.now()}`;
+const previewHref = page.public_id
+  ? `${adminPath(`/preview/page/${page.public_id}`)}?t=${Date.now()}`
+  : null;
 ---
 
 <AdminLayout title={`Edit ${page.title}`} active="pages">
@@ -242,14 +244,18 @@ const previewHref = `${adminPath(`/preview/page/${page.public_id}`)}?t=${Date.no
         Save
       </button>
       {/* A draft (unpublished page) is previewed by its admin only; save first so the preview shows your edits. */}
-      <a
-        href={previewHref}
-        target="_blank"
-        rel="noopener"
-        class="rounded-md border border-gray-300 px-5 py-2 text-xs font-medium uppercase tracking-wider hover:border-brand"
-      >
-        Preview
-      </a>
+      {
+        previewHref && (
+          <a
+            href={previewHref}
+            target="_blank"
+            rel="noopener"
+            class="rounded-md border border-gray-300 px-5 py-2 text-xs font-medium uppercase tracking-wider hover:border-brand"
+          >
+            Preview
+          </a>
+        )
+      }
       <button
         type="submit"
         name="_op"

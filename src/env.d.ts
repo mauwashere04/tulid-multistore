@@ -60,15 +60,18 @@ declare namespace App {
     /** The store's live theme install (theme_installs, role 'live'), read in the same batch as settings and menus.
      *  Undefined when the store has no install row or the table is not migrated yet. Storefront documents only. */
     theme?: import('./features/theme/installs').ThemeInstall;
-    /** True when `theme` is a DRAFT shown through ?preview_install=<id> to a signed-in admin who may edit themes.
-     *  The response is then private and uncacheable. Never set for customers. */
+    /** True when `theme` is a DRAFT shown through ?preview_install=<id> to a signed-in admin who may edit themes,
+     *  or when a draft page/post is open at /app/preview/page|post/<id>. The response is then private and
+     *  uncacheable. Never set for customers. */
     themePreview?: boolean;
-    /** The page_ public id an admin is previewing through ?preview_page=<id> (Customization 7), unpublished or not.
+    /** The page_ public id an admin is previewing at /app/preview/page/<id>, unpublished or not.
      *  Also sets themePreview, so the response is private and uncacheable. Never set for customers. */
     pagePreview?: string;
-    /** The post_ public id an admin is previewing through ?preview_post=<id> (Customization 8), draft or scheduled.
+    /** The post_ public id an admin is previewing at /app/preview/post/<id>, draft or scheduled.
      *  Also sets themePreview, so the response is private and uncacheable. Never set for customers. */
     postPreview?: string;
+    /** The pathname the visitor requested, before the page-tree rewrite. Cache policy uses this, not the inner path. */
+    requestPath?: string;
     /** The tenant resolved from the Host header (src/features/tenant/registry.ts). Set for every request that
      *  reaches a page; unknown hosts are answered 404 before any handler runs. Read the tenant's database with
      *  tenantDb() from src/features/tenant/context.ts. */
@@ -146,12 +149,9 @@ declare namespace Cloudflare {
     // canonicalOrigin() from tenant/context.)
     // Admin auth (src/middleware.ts): there is no admin password and no ADMIN_PASSWORD env var. Admins sign in
     // with an emailed single-use link and hold an HMAC-signed session cookie; the first owner of a store is
-    // created by an invitation (src/features/auth). The Cloudflare Access settings below are optional.
-    // Required together to enable fail-closed Cloudflare Access mode
-    // (src/middleware.ts + src/features/auth/access.ts).
-    // Non-secret — set both in wrangler.jsonc `vars` to enable forge-proof checks.
-    CF_ACCESS_TEAM_DOMAIN?: string; // https://<team>.cloudflareaccess.com
-    CF_ACCESS_AUD?: string; // the Access application's Audience (AUD) tag
+    // created by an invitation (src/features/auth).
+    CF_ACCESS_TEAM_DOMAIN?: string; // unused; Cloudflare Access is not wired in
+    CF_ACCESS_AUD?: string;
     // Cloudflare Turnstile (bot protection on admin login + customer sign-in) is configured
     // in Admin → Settings → Bot protection: enabled + sitekey are D1 settings, the
     // secret is in the encrypted vault. No env vars.

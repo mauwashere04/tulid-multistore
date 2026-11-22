@@ -1,5 +1,6 @@
 import { cache } from 'cloudflare:workers';
-import { normalizeCacheTags, productCacheTags } from './tags';
+import { currentTenant } from '../tenant/context';
+import { normalizeCacheTags, productCacheTags, tenantCacheTag } from './tags';
 
 export interface CachePurger {
   purge(options: CachePurgeOptions): Promise<CachePurgeResult>;
@@ -20,8 +21,8 @@ function purgeFailure(
 
 /**
  * Invalidate low-frequency content mutations synchronously after their D1
- * write. A failed tag purge falls back to the whole entrypoint cache; if that
- * also fails, the handler fails rather than silently accepting stale content.
+ * write. Tags are this store's only. A failed purge is logged and retried once
+ * against the same tags. It never falls back to purging every store.
  */
 let warnedNoPurge = false;
 /**
@@ -40,29 +41,35 @@ function purgeUnavailable(purger: CachePurger | undefined): boolean {
   return true;
 }
 
-export async function purgeCacheTags(
-  tags: Iterable<string>,
-  purger: CachePurger = cache,
-): Promise<void> {
-  const normalized = normalizeCacheTags(tags);
-  if (normalized.length === 0) return;
-  if (purgeUnavailable(purger)) return;
+function scopedTags(tags: Iterable<string>, tenantId?: string): string[] {
+  const raw = [...tags];
+  if (raw.length === 0) return [];
+  const id = tenantId ?? currentTenant().id;
+  return normalizeCacheTags(raw.map((tag) => tenantCacheTag(id, tag)));
+}
 
+async function purgeOnce(purger: CachePurger, tags: string[]): Promise<boolean> {
   try {
-    const result = await purger.purge({ tags: normalized });
-    if (result.success) return;
+    const result = await purger.purge({ tags });
+    if (result.success) return true;
     purgeFailure('tags', result.errors);
   } catch (error) {
     purgeFailure('tags', error instanceof Error ? error.message : String(error));
   }
+  return false;
+}
 
-  try {
-    const fallback = await purger.purge({ purgeEverything: true });
-    if (fallback.success) return;
-    purgeFailure('everything', fallback.errors);
-  } catch (error) {
-    purgeFailure('everything', error instanceof Error ? error.message : String(error));
-  }
+export async function purgeCacheTags(
+  tags: Iterable<string>,
+  purger: CachePurger = cache,
+  tenantId?: string,
+): Promise<void> {
+  const normalized = scopedTags(tags, tenantId);
+  if (normalized.length === 0) return;
+  if (purgeUnavailable(purger)) return;
+
+  if (await purgeOnce(purger, normalized)) return;
+  if (await purgeOnce(purger, normalized)) return;
 
   throw new Error('The data was saved, but the Workers cache could not be invalidated.');
 }
@@ -70,8 +77,9 @@ export async function purgeCacheTags(
 export function purgeProductCache(
   productPublicIds: Iterable<string | null | undefined>,
   purger?: CachePurger,
+  tenantId?: string,
 ): Promise<void> {
-  return purgeCacheTags(productCacheTags(productPublicIds), purger);
+  return purgeCacheTags(productCacheTags(productPublicIds, tenantId), purger, tenantId);
 }
 
 /** Purge the owning Worker entrypoint's complete cache after a deployment. */
@@ -97,8 +105,9 @@ export async function purgeEntireCache(
 export async function purgeStockProductCache(
   productPublicIds: Iterable<string | null | undefined>,
   purger: CachePurger = cache,
+  tenantId?: string,
 ): Promise<void> {
-  const tags = productCacheTags(productPublicIds);
+  const tags = productCacheTags(productPublicIds, tenantId);
   if (tags.length === 0) return;
   if (purgeUnavailable(purger)) return;
 

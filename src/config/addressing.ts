@@ -52,8 +52,9 @@ const PUBLIC_API = ['products', 'health'] as const;
 
 /**
  * Built files, static assets, and the dev server's own URLs. They are shared by every store, never prefixed and
- * never rewritten. Prefixing `/@id/`, `/@vite/` or `/src/` in path mode makes Vite look up a module id that was
- * never compiled ("No cached compile metadata") and its error overlay then covers every open page.
+ * never rewritten. Prefixing `/@id/` or `/@vite/` in path mode makes Vite look up a module id that was never
+ * compiled ("No cached compile metadata") and its error overlay then covers every open page. `/src/` and
+ * `/node_modules/` are the same, but only while the dev server is running.
  */
 const STATIC_PREFIXES = [
   '/_astro/',
@@ -68,12 +69,14 @@ const STATIC_PREFIXES = [
   '/@vite/',
   '/@id/',
   '/@fs/',
-  '/src/',
-  '/node_modules/',
 ];
 
-export function isStaticPath(pathname: string): boolean {
-  return STATIC_PREFIXES.some((p) => pathname.startsWith(p));
+/** Vite's source URLs. They exist only while `astro dev` is serving the page; production must not treat them as static. */
+const DEV_STATIC_PREFIXES = ['/src/', '/node_modules/'];
+
+export function isStaticPath(pathname: string, dev = import.meta.env.DEV): boolean {
+  if (STATIC_PREFIXES.some((p) => pathname.startsWith(p))) return true;
+  return dev && DEV_STATIC_PREFIXES.some((p) => pathname.startsWith(p));
 }
 
 // ── /app and /op paths ────────────────────────────────────────────────────────────────────────────────────────
@@ -214,8 +217,8 @@ export function classify(pathname: string, host: HostKind): Route {
     // from its pages' <head> instead.)
     if (inner === '/robots.txt') return NOT_FOUND;
     // A store path never reaches the admin, operator or another store through its own prefix.
-    // (Order emails link to `<store base>/admin/orders/...`.) /app is shared, so the redirect names the store.
-    if (under(inner, RETIRED.admin)) return { kind: 'redirect', to: `${A.adminPrefix}${rest(inner, RETIRED.admin)}?store=${slug}` };
+    // (Order emails link to `<store base>/admin/orders/...`.) /app is shared; the session names the store.
+    if (under(inner, RETIRED.admin)) return { kind: 'redirect', to: `${A.adminPrefix}${rest(inner, RETIRED.admin)}` };
     for (const blocked of [RETIRED.adminApi, RETIRED.operator, A.adminPrefix, A.operatorPrefix, A.storePrefix, A.hooksPrefix, A.apiPrefix]) {
       if (under(inner, blocked)) return NOT_FOUND;
     }
@@ -237,29 +240,15 @@ export interface LinkContext {
   storeBase: string | null;
   /** True while a signed-in admin previews a draft theme: storefront links stay inside /app/preview. */
   preview?: boolean;
-  /**
-   * `store=<slug>`, added to admin links while the store is only known from the URL (the sign-in pages in path mode,
-   * before a session cookie exists).
-   */
-  adminQuery?: string;
-}
-
-function withQuery(path: string, query: string | undefined): string {
-  if (!query) return path;
-  const hashAt = path.indexOf('#');
-  const hash = hashAt === -1 ? '' : path.slice(hashAt);
-  const base = hashAt === -1 ? path : path.slice(0, hashAt);
-  if (new RegExp(`[?&]${query.split('=')[0]}=`).test(base)) return path;
-  return `${base}${base.includes('?') ? '&' : '?'}${query}${hash}`;
 }
 
 /**
  * The public form of a root-relative STOREFRONT link written against the page tree (`/products/x`, `/cart`):
  * `/s/<slug>/products/x` in path mode, or `/app/preview/products/x` inside a draft preview. /app, /op, /s, /hooks and
- * /api/v1 links are already public and pass through (an /app link only gains `adminQuery`). Anything else (relative,
- * absolute, protocol-relative, static) is returned unchanged, so applying it twice is harmless. May carry a query
- * string and a fragment. The retired /admin, /api/admin and /platform prefixes are NOT mapped here: nothing in the
- * source emits them any more, and a stale one is answered by classify() with a redirect.
+ * /api/v1 links are already public and pass through. Anything else (relative, absolute, protocol-relative, static)
+ * is returned unchanged, so applying it twice is harmless. May carry a query string and a fragment. The retired
+ * /admin, /api/admin and /platform prefixes are NOT mapped here: nothing in the source emits them any more, and a
+ * stale one is answered by classify() with a redirect.
  */
 export function toPublicPath(link: string, ctx: LinkContext): string {
   if (!link.startsWith('/') || link.startsWith('//')) return link;
@@ -269,15 +258,14 @@ export function toPublicPath(link: string, ctx: LinkContext): string {
   const tail = cut === -1 ? '' : link.slice(cut);
   if (isStaticPath(path)) return link;
 
-  // /app links are already public; they only gain `?store=<slug>` on the path-mode sign-in pages.
-  if (under(path, A.adminPrefix)) return withQuery(link, ctx.adminQuery);
+  if (under(path, A.adminPrefix)) return link;
   for (const pub of [A.operatorPrefix, A.storePrefix, A.hooksPrefix, A.apiPrefix]) {
     if (under(path, pub)) return link;
   }
   if (ctx.storeBase === null) return link;
-  // A draft-preview link, or any storefront link inside a preview, goes through the admin so the session cookie
-  // (scoped to /app) is sent with it.
-  if (ctx.preview || /[?&]preview_(install|page|post)=/.test(tail)) return withQuery(`${A.adminPrefix}/preview${path}${tail}`, ctx.adminQuery);
+  // A draft-theme preview (`?preview_install=`), or any storefront link inside one, goes through the admin so the
+  // session cookie (scoped to /app) is sent with it. Draft pages and posts use /app/preview/page|post/<id> directly.
+  if (ctx.preview || /[?&]preview_install=/.test(tail)) return `${A.adminPrefix}/preview${path}${tail}`;
   return ctx.storeBase + link;
 }
 

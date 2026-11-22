@@ -132,7 +132,7 @@ async function productGridModel(
   const products = category
     ? await productsInCategory(ctx.db, category.id, limit, 0, order)
     : await listProducts(ctx.db, limit, 0, order);
-  addCacheTags(ctx.responseHeaders, productCacheTags(products.map((product) => product.public_id)));
+  addCacheTags(ctx.responseHeaders, productCacheTags(products.map((product) => product.public_id), ctx.db.tenantId));
   return {
     eyebrow: str(values.eyebrow),
     heading: str(values.heading),

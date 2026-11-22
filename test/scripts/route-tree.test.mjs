@@ -75,7 +75,7 @@ describe('the retired prefixes redirect, on every host', () => {
     expect(classify('/platforms', 'store')).toEqual({ kind: 'store', slug: null, inner: '/platforms' });
   });
 
-  it('sends a store-prefixed admin link to /app and names the store', () => {
-    expect(classify('/s/acme/admin/orders', 'platform')).toEqual({ kind: 'redirect', to: '/app/orders?store=acme' });
+  it('sends a store-prefixed admin link to /app without a store query', () => {
+    expect(classify('/s/acme/admin/orders', 'platform')).toEqual({ kind: 'redirect', to: '/app/orders' });
   });
 });

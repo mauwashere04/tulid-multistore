@@ -2,14 +2,12 @@
 export const prerender = false;
 import { tenantDb } from '../../../../features/tenant/context';
 import { getPostByPublicId } from '../../../../features/blog/db';
-import { draftPreviewId } from '../../../../features/storefront/draftPreview';
+import { draftPreviewAccess } from '../../../../features/storefront/draftPreview';
 import PostDocument from '../../../../features/blog/PostDocument.astro';
 
 // Inside /app, so the Path=/app session cookie is sent. Another store's admin looks this id up in their own database
 // and gets nothing. Drafts and scheduled posts render through the same storefront document as a public post.
-// The cookie header, not only locals: a request with no admin_session must not render even if a session was attached another way.
-const hasSession = (Astro.request.headers.get('cookie') ?? '').split(';').some((part) => part.trim().startsWith('admin_session='));
-const id = hasSession ? draftPreviewId(Astro.params.id, 'post', Astro.locals.admin) : null;
+const id = draftPreviewAccess(Astro.request.headers.get('cookie'), Astro.params.id, 'post', Astro.locals.admin);
 const post = id ? await getPostByPublicId(tenantDb(), id) : null;
 if (!post) {
   return new Response('Not found', {

@@ -99,7 +99,8 @@ test('a slug-only store owner signs in on the platform host by pressing the butt
   const link = await requestLink(page, request, { loginUrl: `${PLATFORM_ORIGIN}/app/login`, who: B, email });
   expect(link.startsWith(`${PLATFORM_ORIGIN}/app/verify`)).toBe(true);
   await spendLink(page, link);
-  await expect(page).toHaveURL(/\/app\/?(?:\?store=[^#]*)?$/);
+  await expect(page).toHaveURL(/\/app\/?$/);
+  expect(new URL(page.url()).searchParams.has('store')).toBe(false);
 });
 
 test('a slug-only store owner lands in their own store and sees only its people', async ({ page, request }, testInfo) => {
@@ -107,7 +108,8 @@ test('a slug-only store owner lands in their own store and sees only its people'
   const email = authAccount('bw', testInfo.project.name);
   const link = await requestLink(page, request, { loginUrl: `${PLATFORM_ORIGIN}/app/login`, who: B, email });
   await spendLink(page, link);
-  await expect(page).toHaveURL(/\/app\/?(?:\?store=[^#]*)?$/);
+  await expect(page).toHaveURL(/\/app\/?$/);
+  expect(new URL(page.url()).searchParams.has('store')).toBe(false);
   // The Users page lists only the signed-in store's people: store B's owner is there, store A's is not.
   await page.goto(`${PLATFORM_ORIGIN}/app/users`);
   await expect(page.getByText(B.owner)).toBeVisible();
