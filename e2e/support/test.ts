@@ -27,6 +27,26 @@ function specKey(file: string): string {
   return `c${match[1]}`;
 }
 
+function isReset(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /ECONNRESET|ECONNREFUSED|EPIPE|socket hang up/i.test(message);
+}
+
+/** One short retry. The dev server no longer drops this socket; this only covers a reset already in flight. */
+async function deleteTracked(
+  post: (path: string, fields: Record<string, string>) => ReturnType<APIRequestContext['post']>,
+  kind: string,
+  id: string,
+) {
+  try {
+    return await post(`/api/${kind}/${id}`, { _action: 'delete' });
+  } catch (error) {
+    if (!isReset(error)) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return post(`/api/${kind}/${id}`, { _action: 'delete' });
+  }
+}
+
 function idFrom(location: string | undefined, prefix: string): string {
   const found = new RegExp(`${prefix}_[0-9a-z]{10}`).exec(location ?? '');
   if (!found) throw new Error(`no ${prefix} id in ${location ?? '(no Location header)'}`);
@@ -136,7 +156,7 @@ export const test = base.extend<{ store: Store; adminState: ReturnType<typeof se
 
     await use(api);
     for (const row of created.reverse()) {
-      const res = await post(`/api/${row.kind}/${row.id}`, { _action: 'delete' });
+      const res = await deleteTracked(post, row.kind, row.id);
       if (res.status() !== 303 && res.status() !== 404) {
         throw new Error(`teardown ${row.kind}/${row.id} returned ${res.status()}`);
       }

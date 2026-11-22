@@ -27,9 +27,10 @@ import {
 import { addCacheTags, responseCacheTags } from './features/cache/tags';
 import { normalizeSearchQuery } from './features/search/query';
 import { isForbiddenFormOrigin } from './features/auth/formOrigin';
-import { activeTenantById, ensureDevInstrumentation, type TenantEntry } from './features/tenant/registry';
+import { activeTenantById, ensureDevInstrumentation, getPlatformEntry, type TenantEntry } from './features/tenant/registry';
 import { platformRobotsTxt } from './features/tenant/storeUrl';
 import { draftPreviewAccess, draftPreviewRoute } from './features/storefront/draftPreview';
+import { devPlatformAlias, devRootRedirect, platformNotFoundHtml } from './features/http/devEntry';
 import { hstsHeader } from './features/http/hsts';
 import { postedToken, resolveAddress, type Address } from './features/tenant/addressing';
 import { ADDRESSING, getBaseOrigin, toPublicPath, toPublicSrcset, type LinkContext } from './config/addressing';
@@ -215,16 +216,7 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
       draftRoute.kind,
       previewer,
     );
-    if (!id || !previewer) {
-      return new Response('Not found', {
-        status: 404,
-        headers: {
-          'content-type': 'text/plain; charset=utf-8',
-          'cache-control': 'private, no-store',
-          'x-robots-tag': 'noindex, nofollow',
-        },
-      });
-    }
+    if (!id || !previewer) return notFound();
     context.locals.admin = previewer;
     context.locals.themePreview = true;
     if (draftRoute.kind === 'page') context.locals.pagePreview = id;
@@ -359,9 +351,13 @@ function withSecurityHeaders(res: Response, request: Request, address: Address):
 }
 
 const notFound = () =>
-  new Response('Not found', {
+  new Response(platformNotFoundHtml(import.meta.env.DEV), {
     status: 404,
-    headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'private, no-store',
+      'x-robots-tag': 'noindex, nofollow',
+    },
   });
 
 const PLATFORM_PUBLIC = new Set([`${ADDRESSING.operatorPrefix}/login`, `${ADDRESSING.operatorPrefix}/verify`]);
@@ -580,12 +576,43 @@ const addressing = defineMiddleware(async (context, next) => {
   // ACME challenges, security.txt and the like are not store pages. They carry no tenant and no database access.
   if (context.url.pathname.startsWith('/.well-known/')) return next();
 
-  // The URL the visitor used. route() sees the rewritten page-tree path, and cache policy must not. 
+  // Dev only: http://localhost:8787/ is the front door. Production has no such redirect.
+  if (import.meta.env.DEV) {
+    const entry = devRootRedirect({
+      dev: true,
+      hostname: context.url.hostname,
+      port: context.url.port,
+      pathname: context.url.pathname,
+    });
+    if (entry) {
+      return withSecurityHeaders(
+        new Response(null, {
+          status: 302,
+          headers: { location: entry, 'cache-control': 'private, no-store' },
+        }),
+        context.request,
+        { kind: 'notfound' },
+      );
+    }
+  }
+
+  // The URL the visitor used. route() sees the rewritten page-tree path, and cache policy must not.
   context.locals.requestPath = context.url.pathname;
+
+  // Dev only: localhost is the same platform host as platform.localhost, so /op and /app work on the entry URL.
+  let host = context.request.headers.get('host') ?? context.url.host;
+  if (import.meta.env.DEV) {
+    const alias = devPlatformAlias({
+      dev: true,
+      hostname: context.url.hostname,
+      platformHost: getPlatformEntry()?.hostnames[0] ?? null,
+    });
+    if (alias) host = alias;
+  }
 
   const address = await resolveAddress(
     {
-      host: context.request.headers.get('host') ?? context.url.host,
+      host,
       pathname: context.url.pathname,
       searchParams: context.url.searchParams,
       bodyToken: await postedToken(context.request, context.url.pathname),

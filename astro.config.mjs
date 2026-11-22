@@ -58,6 +58,26 @@ const devOnlyRoutes = {
   },
 };
 
+// Same port the e2e server uses. `astro dev` here is the Cloudflare workerd runtime (@cloudflare/vite-plugin),
+// not a second Node server on 4321. The banner lists local URLs once that server is listening.
+// Playwright still passes `--port 8787` (e2e/support/start-server.mjs), which is the same command the suite
+// ran before this entry-point work. `server.port` makes a bare `npm run dev` bind that port too.
+const devBanner = {
+  name: 'tulid:dev-banner',
+  hooks: {
+    'astro:server:start': async () => {
+      try {
+        const { fileURLToPath } = await import('node:url');
+        const { printDevBanner } = await import('./tools/dev-banner.mjs');
+        printDevBanner(fileURLToPath(new URL('.', import.meta.url)));
+      } catch (err) {
+        console.error('[dev] could not print the local URL banner');
+        console.error(err);
+      }
+    },
+  },
+};
+
 // tulid M2: each package theme's stylesheet is built as a static asset, /_themes/<id>/<version>/theme.css, into
 // public/_themes/ before Astro collects public/ (so it lands in dist/client and is served by the asset layer, outside
 // the Worker bundle). Only for `dev` and `build`: `astro check` and `sync` do not need CSS. In `astro dev` the files
@@ -75,7 +95,9 @@ const themeAssets = {
 
 export default defineConfig({
   output: 'server',
-  integrations: [themeStamp, devOnlyRoutes, themeAssets],
+  // Wrangler/workerd, on the port e2e already uses. `npm run dev` must not fall back to Astro's 4321.
+  server: { port: 8787 },
+  integrations: [themeStamp, devOnlyRoutes, themeAssets, devBanner],
   // Replaced by the equivalent middleware guard so the bearer-capability
   // /pay/otk_… form can support clients that omit Origin without weakening
   // cookie-authenticated Admin/account forms.
@@ -89,6 +111,29 @@ export default defineConfig({
   // The Tailwind plugin still builds the Admin stylesheet (src/styles/admin.css). The storefront stylesheet is built
   // per theme by themeAssets above.
   vite: {
-    plugins: [tailwindcss()],
+    plugins: [
+      tailwindcss(),
+      {
+        // Node's HTTP server drops an idle keep-alive socket after 5s. The e2e API fixture keeps one connection
+        // for the whole test. c8-blog leaves it idle while the browser renders /blog, then the teardown POST
+        // reads ECONNRESET and never reaches the worker (no access log, server still answering other hosts).
+        name: 'tulid:dev-keepalive',
+        apply: 'serve',
+        configureServer(server) {
+          return () => {
+            const httpServer = server.httpServer;
+            if (!httpServer || !('keepAliveTimeout' in httpServer)) return;
+            httpServer.keepAliveTimeout = 0;
+          };
+        },
+      },
+    ],
+    server: {
+      // Trace HTML and screenshots land in these folders. Vite treats a new .html file as "page reload …",
+      // which Astro logs as `[watch]`. That reload runs while the blog teardown POST is in flight.
+      watch: {
+        ignored: ['**/e2e-results/**', '**/e2e-report/**'],
+      },
+    },
   },
 });

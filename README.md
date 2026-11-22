@@ -80,7 +80,7 @@ npm run db:seed                  # three sample stores: alpha, beta, gamma
 npm run dev
 ```
 
-The sample stores answer on `alpha.localhost`, `beta.localhost` and `gamma.localhost` (host mode), and the operator console on `platform.localhost`, using the port `astro dev` prints. A store with no hostname row is reached at `/s/<store>` on the platform host.
+The sample stores answer on `alpha.localhost`, `beta.localhost` and `gamma.localhost` (host mode), and the operator console on `platform.localhost`, all on port 8787. A store with no hostname row is reached at `/s/<store>` on the platform host. See [Local development](#local-development).
 
 ```sh
 npm test            # unit + pooled-D1 tests (about 2,000; run from PowerShell or cmd.exe)
@@ -91,6 +91,39 @@ npm run verify      # the full gate, including the integration scripts (needs ba
 ```
 
 `AGENTS.md` has the architecture, invariants and recipes for working in the code.
+
+## Local development
+
+`npm run dev` starts the same Cloudflare workerd runtime the end-to-end suite uses (`astro dev` through `@cloudflare/vite-plugin`), on port **8787**. It does not start a separate server on port 4321.
+
+Open **http://localhost:8787/**. In development that address answers **302** to `/op` (the operator sign-in). Production does not redirect `localhost`.
+
+When the server is listening it prints a banner with the local URLs:
+
+| What | URL |
+|---|---|
+| Operator console | http://localhost:8787/op and http://platform.localhost:8787/op |
+| Store admin on the platform host | http://localhost:8787/app and http://platform.localhost:8787/app |
+| A store on its own hostname | `http://<store>.localhost:8787/` (storefront) and `http://<store>.localhost:8787/app` (admin) |
+| The same store in path mode | `http://platform.localhost:8787/s/<slug>` |
+| Sign-in links | http://localhost:8787/api/dev-links |
+
+`*.localhost` resolves to this machine. The sample stores from `npm run db:seed` are `alpha`, `beta` and `gamma`.
+
+An unknown path is a styled 404. It names no store. In development that page also links to `/op` and the sign-in link viewer.
+
+### Reset and seed
+
+```sh
+npm run db:migrate    # create the local pooled database and apply migrations-pool/
+npm run db:seed       # alpha, beta, gamma
+```
+
+`node tools/reset-local-db.mjs` wipes local D1 and R2, then migrates and seeds. Stop the dev server first: it has the database file open. If the banner says the database has no stores, run the migrate and seed commands, or that reset script. `npm run e2e:setup` is the one-time Playwright install; `npm run e2e` then resets and seeds its own stores.
+
+### Sign-in links
+
+There are no passwords. With `BENCH_ENABLED=1` in `.dev.vars`, links are not emailed. Submit the sign-in form, then open http://localhost:8787/api/dev-links (the same path on `platform.localhost` works too). The viewer returns JSON. Operator links are stored under the slug `_platform`.
 
 ## E2E tests
 
@@ -118,7 +151,7 @@ Everything below runs from the repo root. The shell scripts (`*.sh`) need bash; 
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | `astro dev`. Dev-only routes (`/api/dev-links`, `/api/dev-platform`) exist only here |
+| `npm run dev` | Cloudflare workerd via `astro dev` on port 8787 (not 4321). Prints the local URL banner. Dev-only routes (`/api/dev-links`, `/api/dev-platform`) exist only here |
 | `npm run build` / `npm run preview` | Production build into `dist/`, then run it under local workerd. The `postbuild` step copies `.dev.vars` into `dist/server/` and runs the Worker bundle-size guard |
 | `npm test` | Theme sync, then Vitest (unit and pooled-D1 tests, including the isolation suite) |
 | `npm run check` | Theme sync, the legacy-DB ban (`tools/check-no-legacy-db.mjs`), and `astro check` |
