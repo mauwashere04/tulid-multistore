@@ -56,6 +56,10 @@ export const PLATFORM_TABLES: ReadonlySet<string> = new Set([
   'tenant_hostnames',
   'tenant_slug_history',
   'email_daily_sends',
+  // One account per email, its sessions, and its sign-in codes. No tenant_id: a person can own many stores.
+  'auth_accounts',
+  'auth_sessions',
+  'auth_codes',
 ]);
 
 /**

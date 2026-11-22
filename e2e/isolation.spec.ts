@@ -63,7 +63,7 @@ test("this store's admin lists only this store's own people and products", async
 test('a session from one store is useless at the other (the cookie is host-only)', async ({ request, store }) => {
   const cookieOf = (who: typeof store | typeof B) => {
     const session = sessionFor(who).cookies[0];
-    if (!session) throw new Error('no admin_session cookie');
+    if (!session) throw new Error('no admin session cookie');
     return `${session.name}=${session.value}`;
   };
   const page = await request.get(`${PLATFORM_ORIGIN}/app`, { headers: { cookie: cookieOf(store) }, maxRedirects: 0 });

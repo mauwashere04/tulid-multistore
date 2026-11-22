@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AstroCookies } from 'astro';
 import { env } from 'cloudflare:workers';
-import { clearSession, SESSION_COOKIE, startUserSession } from '../auth/adminSession';
-import { clearCustomerSession, setCustomerSession } from '../auth/customer';
+import { clearSession } from '../auth/adminSession';
+import { sessionCookieName, sessionCookieOptions } from '../auth/cookies';
 import { clearCart, writeCart } from '../cart/cart';
-import { clearOperatorSession, PLATFORM_COOKIE } from '../platform/platformAuth';
+import { clearOperatorSession } from '../platform/platformAuth';
 import { runWithTenant } from './context';
 import type { TenantEntry } from './registry';
 import {
@@ -118,6 +118,7 @@ describe('cookie paths', () => {
   const recorder = () => {
     const calls: Recorded[] = [];
     const cookies = {
+      get: () => undefined,
       set: (name: string, _value: unknown, options?: { path?: string; domain?: string }) =>
         calls.push({ name, path: options?.path, domain: options?.domain, op: 'set' }),
       delete: (name: string, options?: { path?: string; domain?: string }) =>
@@ -143,15 +144,13 @@ describe('cookie paths', () => {
     expect(OPERATOR_COOKIE_PATH).toBe('/op');
   });
 
-  it('storefront cookies (cart, cart count, customer session) are scoped to the store in path mode', async () => {
+  it('storefront cookies (cart, cart count) are scoped to the store in path mode', async () => {
     const { cookies, calls } = recorder();
     await runWithTenant(pathStore, async () => {
       writeCart(cookies, {}, true);
-      await setCustomerSession(cookies, 'buyer@example.com', true);
       clearCart(cookies);
-      clearCustomerSession(cookies);
     });
-    expect(calls.map((c) => c.name)).toEqual(['cart', 'cart_n', 'customer_session', 'cart', 'cart_n', 'customer_session']);
+    expect(calls.map((c) => c.name)).toEqual(['cart', 'cart_n', 'cart', 'cart_n']);
     for (const call of calls) {
       expect(call.path).toBe('/s/acme-mugs');
       expect(call.domain).toBeUndefined();
@@ -162,29 +161,30 @@ describe('cookie paths', () => {
     const { cookies, calls } = recorder();
     await runWithTenant(hostStore, async () => {
       writeCart(cookies, {}, true);
-      await setCustomerSession(cookies, 'buyer@example.com', true);
     });
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(2);
     for (const call of calls) expect(call.path).toBe('/');
   });
 
-  it('the admin session cookie is scoped to /app in both modes', async () => {
-    for (const t of [pathStore, hostStore]) {
-      const { cookies, calls } = recorder();
-      await runWithTenant(t, async () => {
-        await startUserSession(cookies, { id: 1, role: 'owner', credential_version: 1 }, true);
-        clearSession(cookies);
-      });
-      expect(calls).toEqual([
-        { name: SESSION_COOKIE, path: '/app', domain: undefined, op: 'set' },
-        { name: SESSION_COOKIE, path: '/app', domain: undefined, op: 'delete' },
-      ]);
-    }
+  it('session cookies are opaque names at Path=/ with no Domain', () => {
+    expect(sessionCookieName('admin', true)).toBe('__Host-sp-app');
+    expect(sessionCookieName('admin', false)).toBe('sp-app');
+    expect(sessionCookieName('operator', true)).toBe('__Host-sp-op');
+    expect(sessionCookieName('operator', false)).toBe('sp-op');
+    expect(sessionCookieName('customer', true)).toBe('__Host-sp-acct');
+    expect(sessionCookieName('customer', false)).toBe('sp-acct');
+    expect(sessionCookieOptions(true, 60)).toEqual({ httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 60 });
+    expect(sessionCookieOptions(false, 60).secure).toBe(false);
+    expect('domain' in sessionCookieOptions(true, 60)).toBe(false);
   });
 
-  it('the operator session cookie is scoped to /op', () => {
+  it('clearing a session deletes the dev cookie at /', async () => {
     const { cookies, calls } = recorder();
-    clearOperatorSession(cookies);
-    expect(calls).toEqual([{ name: PLATFORM_COOKIE, path: '/op', domain: undefined, op: 'delete' }]);
+    await clearSession(cookies);
+    await clearOperatorSession(cookies);
+    expect(calls).toEqual([
+      { name: 'sp-app', path: '/', domain: undefined, op: 'delete' },
+      { name: 'sp-op', path: '/', domain: undefined, op: 'delete' },
+    ]);
   });
 });

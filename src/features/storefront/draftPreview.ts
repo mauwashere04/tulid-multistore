@@ -1,4 +1,5 @@
 import { parsePublicId } from '../ids/publicId';
+import { cookieHeaderHas } from '../auth/cookies';
 import { can, type Role } from '../auth/roles';
 
 /**
@@ -38,8 +39,8 @@ export function draftPreviewId(
 
 /**
  * The one draft-preview access check, used by the middleware and both preview pages.
- * The Cookie header must carry admin_session, the role must be allowed to edit the catalog, and the id must match
- * the kind. Anything else is null, and the caller answers 404. This does not look up the row.
+ * The Cookie header must carry the admin session (sp-app or __Host-sp-app), the role must be allowed to edit
+ * the catalog, and the id must match the kind. Anything else is null, and the caller answers 404.
  */
 export function draftPreviewAccess(
   cookieHeader: string | null | undefined,
@@ -47,9 +48,6 @@ export function draftPreviewAccess(
   kind: DraftKind,
   admin: { role: Role } | null | undefined,
 ): string | null {
-  const hasSession = (cookieHeader ?? '')
-    .split(';')
-    .some((part) => part.trim().startsWith('admin_session='));
-  if (!hasSession) return null;
+  if (!cookieHeaderHas(cookieHeader, 'admin')) return null;
   return draftPreviewId(param, kind, admin);
 }

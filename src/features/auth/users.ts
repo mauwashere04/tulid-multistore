@@ -1,6 +1,7 @@
 import { tenantDb } from '../tenant/context';
 import type { TenantDb } from '../tenant/tenantDb';
 import type { Role } from './roles';
+import { deleteSessionsForEmail, ensureAccount } from './store';
 
 export interface AdminUser {
   id: number;
@@ -62,6 +63,8 @@ export async function acceptInvite(email: string, role: Role, db: TenantDb = ten
     );
   }
   await db.batch(stmts);
+  await ensureAccount(addr);
+  await deleteSessionsForEmail(addr);
   return (await getUserByEmail(addr, db))!;
 }
 
@@ -78,6 +81,7 @@ export async function updateUser(
   change: { role?: Role; status?: 'active' | 'disabled' },
   db: TenantDb = tenantDb(),
 ): Promise<void> {
+  const existing = await getUserById(id, db);
   await db
     .prepare(
       `UPDATE admin_users SET role = COALESCE(?2, role), status = COALESCE(?3, status),
@@ -85,12 +89,15 @@ export async function updateUser(
     )
     .bind(id, change.role ?? null, change.status ?? null)
     .run();
+  if (existing) await deleteSessionsForEmail(existing.email);
 }
 
 /** End every session this user holds (sign out everywhere). */
 export async function bumpCredentialVersion(id: number, db: TenantDb = tenantDb()): Promise<void> {
+  const existing = await getUserById(id, db);
   await db
     .prepare('UPDATE admin_users SET credential_version = credential_version + 1 WHERE tenant_id = :tenant AND id = ?1')
     .bind(id)
     .run();
+  if (existing) await deleteSessionsForEmail(existing.email);
 }

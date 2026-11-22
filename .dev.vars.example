@@ -2,9 +2,9 @@
 # production set each value with `wrangler secret put <NAME>`.
 #
 # Nothing here is REQUIRED to boot — the store runs with the always-on demo
-# checkout. There is no admin password: admins sign in with an emailed single-use
-# link (/app/login), and a store's first owner is created by an invitation (see
-# AGENTS.md; locally, node tools/issue-invite.mjs prints one).
+# checkout. Operators and store admins sign in with an email and a password.
+# "Email me a code" is the alternative. Customers (/account) use a code only.
+# A store's first owner is created in /op, then signs in with a code and sets a password.
 #
 # There are only TWO Worker secrets. EVERY provider key (Stripe, OpenNode,
 # Lightning, Resend, Turnstile) and its config (default rail, Lightning node URLs,
@@ -27,10 +27,15 @@ USE_A_LONG_RANDOM_STRING_FOR_SECRETS_KEK_AND_AUTH_SECRET=unused
 # Generate with: openssl rand -base64 32   (never goes in D1)
 SECRETS_KEK=
 
-# Signs admin + customer sessions (magic-link tokens, session cookies). Empty for the
-# same reason — a required field, not a silent default. Use a DIFFERENT long random
-# string from SECRETS_KEK.
+# Signs invite and jump tokens. Empty for the same reason — a required field, not a
+# silent default. Use a DIFFERENT long random string from SECRETS_KEK.
 AUTH_SECRET=
+
+# Pepper mixed into every password hash. A Worker secret, separate from AUTH_SECRET.
+# Generate with: openssl rand -base64 32
+# In production: wrangler secret put AUTH_PASSWORD_PEPPER
+# Never log this value and never commit a real one.
+AUTH_PASSWORD_PEPPER=
 
 # Cloudflare Email Sending binding (optional) — only when using the 'cloudflare'
 # email provider (Workers Paid plan + an onboarded sender domain). Declared in

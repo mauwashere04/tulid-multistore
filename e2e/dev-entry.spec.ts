@@ -13,7 +13,7 @@ test('localhost:8787/ redirects to /op, and an unknown path is the platform 404 
   const missing = await request.get(`${PLATFORM_ORIGIN}/e2e-missing-page`);
   expect(missing.status()).toBe(404);
   const html = await missing.text();
-  expect(html).toContain('<h1>Page not found</h1>');
+  expect(html).toContain('>Page not found</h1>');
   expect(html).toContain('tulid platform');
   expect(html).toContain('href="/op"');
   expect(html).toContain('href="/api/dev-links"');

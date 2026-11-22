@@ -45,8 +45,22 @@ function resolve(host: string, url: string, extra: Partial<AddressInput> = {}): 
   return resolveAddress({ host, pathname: u.pathname, searchParams: u.searchParams, baseOrigin: '', ...extra }, platform);
 }
 
-/** A value shaped like a session cookie or link token for `tenantId`. The signature is not checked by the resolver. */
+/** A value shaped like a link token for `tenantId`. The signature is not checked by the resolver. */
 const signedFor = (tenantId: string) => `${b64urlEncode(JSON.stringify({ s: tenantId, u: 1 }))}.deadbeef`;
+
+/** An opaque admin session whose active store is `tenantId`. */
+async function sessionFor(tenantId: string): Promise<string> {
+  const id = `s-${tenantId}-${Math.random().toString(36).slice(2, 8)}`;
+  const now = Math.floor(Date.now() / 1000);
+  await platform
+    .prepare(
+      `INSERT INTO auth_sessions (id, kind, email, purpose, active_tenant_id, via_platform, created_at, last_seen_at, absolute_expires_at)
+       VALUES (?1, 'admin', ?2, 'session', ?3, 0, ?4, ?4, ?5)`,
+    )
+    .bind(id, `${tenantId}@example.test`, tenantId, now, now + 7 * 24 * 3600)
+    .run();
+  return id;
+}
 
 describe('provisioning and slugs', () => {
   it('gives every store a slug (its id unless one is chosen) and refuses bad or reserved ones', () => {
@@ -149,7 +163,7 @@ describe('path mode: stores on the platform host', () => {
 
 describe('path mode: /app is shared, so the store comes from the session', () => {
   it('uses the store in the admin session cookie', async () => {
-    const a = await resolve(PLATFORM_HOST, '/app/orders', { adminCookie: signedFor('acme') });
+    const a = await resolve(PLATFORM_HOST, '/app/orders', { adminCookie: await sessionFor('acme') });
     expect(a).toMatchObject({ kind: 'tenant', mode: 'path', area: 'admin', inner: '/app/orders', links: { storeBase: '/s/acme' } });
     expect(a.kind === 'tenant' && a.tenant.id).toBe('acme');
     // A session is enough: the links need no ?store=.
@@ -234,13 +248,13 @@ describe('path mode: /app is shared, so the store comes from the session', () =>
   it('a draft preview with no session is a 404, and a session names its own store', async () => {
     expect(await resolve(PLATFORM_HOST, '/app/preview/page/page_abcdefghjk')).toEqual({ kind: 'notfound' });
     expect(await resolve(PLATFORM_HOST, '/app/preview/post/post_abcdefghjk')).toEqual({ kind: 'notfound' });
-    const owned = await resolve(PLATFORM_HOST, '/app/preview/page/page_abcdefghjk', { adminCookie: signedFor('acme') });
+    const owned = await resolve(PLATFORM_HOST, '/app/preview/page/page_abcdefghjk', { adminCookie: await sessionFor('acme') });
     expect(owned).toMatchObject({ kind: 'tenant', mode: 'path', area: 'admin', inner: '/app/preview/page/page_abcdefghjk' });
     expect(owned.kind === 'tenant' && owned.tenant.id).toBe('acme');
   });
 
   it('the URL cannot switch an existing session to another store outside the sign-in pages', async () => {
-    const a = await resolve(PLATFORM_HOST, '/app/orders?store=beta', { adminCookie: signedFor('acme') });
+    const a = await resolve(PLATFORM_HOST, '/app/orders?store=beta', { adminCookie: await sessionFor('acme') });
     expect(a.kind === 'tenant' && a.tenant.id).toBe('acme');
   });
 

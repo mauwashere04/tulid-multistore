@@ -1,29 +1,50 @@
 import type { APIRoute } from 'astro';
 import { startPlatformSession } from '../../features/auth/adminSession';
 import { audit } from '../../features/auth/audit';
-import { consumeJump } from '../../features/platform/jump';
+import { consumeJump, readJump } from '../../features/platform/jump';
 import { currentTenant, tenantDb } from '../../features/tenant/context';
 import { adminPath } from '../../config/addressing';
+import { SIGNIN_HEADERS, confirmBody, invalidLinkBody, neutralDocument } from '../../features/auth/signinPages';
 
 export const prerender = false;
 
-// GET /app/jump?token=...   the landing end of "Jump to admin" on the platform dashboard.
-//
-// The token was signed for THIS store's slug, lives 60 seconds and is spent here by one atomic UPDATE. On success this
-// host sets its OWN host-only admin_session cookie (role platform) and every jump is written to admin_audit as
-// store_jump. Nothing is shared with the platform host: no cookie, no Domain attribute. The response is never cached
-// and sends no Referer, so the token does not leak onward. A failed attempt is a plain 403 (logged, not audited).
-export const GET: APIRoute = async ({ url, cookies, request }) => {
-  const headers = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' };
+const headers = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' };
+
+function page(title: string, body: string, status = 200): Response {
+  return new Response(neutralDocument(title, body), {
+    status,
+    headers: { ...headers, ...SIGNIN_HEADERS },
+  });
+}
+
+// GET shows a confirmation button only. POST spends the jump token and starts the admin session.
+export const GET: APIRoute = async ({ url }) => {
+  const token = url.searchParams.get('token');
   const tenant = currentTenant();
-  const operator = await consumeJump(url.searchParams.get('token'), tenant.slug, tenantDb());
+  const preview = await readJump(token, tenant.slug);
+  if (!preview) {
+    return page('Jump', invalidLinkBody('Jump', adminPath('/login')), 403);
+  }
+  const action = `${adminPath('/jump')}?token=${encodeURIComponent(token ?? '')}`;
+  return page(
+    'Jump to admin',
+    confirmBody({
+      heading: 'Open this store',
+      action,
+      token: token ?? '',
+      summary: `Continue as ${preview.e}.`,
+      button: 'Open admin',
+    }),
+  );
+};
+
+export const POST: APIRoute = async ({ url, cookies, request }) => {
+  const tenant = currentTenant();
+  const token = url.searchParams.get('token');
+  const operator = await consumeJump(token, tenant.slug, tenantDb());
   if (!operator) {
-    // Logged, not written to D1: this route is reachable without a session, and a junk flood must not become a write flood.
     console.warn(JSON.stringify({ event: 'jump_rejected', slug: tenant.slug }));
-    return new Response('This jump link is invalid, expired, or already used. Start again from the platform dashboard.', {
-      status: 403,
-      headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' },
-    });
+    return page('Jump', invalidLinkBody('Jump', adminPath('/login')), 403);
   }
   await startPlatformSession(cookies, operator, url.protocol === 'https:');
   await audit({ id: 0, email: operator, role: 'platform' }, 'store_jump', tenant.slug, { via: 'platform dashboard' }, request);

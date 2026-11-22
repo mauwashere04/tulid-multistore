@@ -143,8 +143,9 @@
 	// only invite a typo that a wizard field validates. Code defaults apply until the
 	// wizard runs: "My Shop" / "UTC" / FTS keyword search (see src/config.ts).
 	//
-	// Secrets (SECRETS_KEK, AUTH_SECRET, provider keys) are set with `wrangler secret
-	// put` / the admin dashboard — never here.
+	// Secrets (SECRETS_KEK, AUTH_SECRET, AUTH_PASSWORD_PEPPER, provider keys) are set
+	// with `wrangler secret put` / the admin dashboard — never here. AUTH_PASSWORD_PEPPER
+	// is mixed into password hashes. Never log it.
 	//
 	// To forge-proof the admin gate with Cloudflare Access (src/middleware.ts), add:
 	//   "vars": {

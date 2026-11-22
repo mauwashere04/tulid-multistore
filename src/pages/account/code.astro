@@ -1,0 +1,7 @@
+---
+export const prerender = false;
+import { accountsEnabled } from '../../features/auth/customer';
+import { authResponse } from '../../features/auth/flow';
+if (!(await accountsEnabled())) return Astro.redirect('/', 303);
+return authResponse('customer', 'code', Astro);
+---

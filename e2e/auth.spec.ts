@@ -1,189 +1,190 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
 import { signLink } from '../tools/lib/links.mjs';
 import {
   A,
   B,
+  BOTH_OWNER,
+  DEV_PASSWORD,
   OPERATOR,
   PLATFORM_ORIGIN,
   adminUrl,
   authAccount,
-  capturedLinks,
-  emailField,
-  requestLink,
+  operatorEmail,
   shot,
-  spendLink,
 } from './support/helpers';
 
-// Sign-in is by emailed single-use link only, and the answers never depend on whether an address or a store exists.
-// These tests start signed out. Each sign-in uses an account of its own (authAccount): a store sends at most one link per
-// address per minute, so reusing an address another test just used would silently send nothing.
-const SENT = 'If that account exists, we sent a link.';
+// Password is the primary sign-in for /op and /app. A 6-digit code is the alternative.
+// Customers (/account) have a code and no password. Nothing signs anyone in on a GET.
+const SENT = 'If that account exists, we sent a code.';
 const INVALID = 'This link is invalid, expired, or already used.';
 
-const sentMessage = async (page: import('@playwright/test').Page, loginUrl: string, email: string) => {
-  await page.goto(loginUrl);
-  await emailField(page).fill(email);
-  await page.getByRole('button', { name: /sign-in link/i }).click();
-  const note = page.getByText(SENT);
-  await expect(note).toBeVisible();
-  return { text: (await note.innerText()).trim(), url: page.url() };
-};
+async function screen(page: Page, testInfo: TestInfo, name: string): Promise<void> {
+  mkdirSync('e2e-results/auth-screens', { recursive: true });
+  const file = `e2e-results/auth-screens/${name}-${testInfo.project.name}.png`;
+  await page.screenshot({ path: file, fullPage: true });
+  await shot(page, testInfo, name);
+}
 
-test.describe('generic sign-in answers', () => {
+async function signInWithPassword(page: Page, loginUrl: string, email: string): Promise<void> {
+  await page.goto(loginUrl);
+  await page.locator('#email').fill(email);
+  await page.locator('#password').fill(DEV_PASSWORD);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+}
+
+async function requestCode(page: Page, loginUrl: string, email: string): Promise<string> {
+  await page.goto(loginUrl);
+  await page.locator('#email-code, #email').last().fill(email);
+  await page.getByRole('button', { name: 'Email me a code' }).click();
+  await expect(page.getByText(SENT)).toBeVisible();
+  return (await page.getByTestId('dev-code').innerText()).trim();
+}
+
+test.describe('the same answer for every address', () => {
   for (const [label, loginUrl, known] of [
     ['store admin on its own host', `${A.origin}/app/login`, A.owner],
     ['store admin on the platform host', `${PLATFORM_ORIGIN}/app/login`, B.owner],
     ['operator console', `${PLATFORM_ORIGIN}/op/login`, OPERATOR],
   ] as const) {
     test(`${label}: a known and an unknown address get the identical message`, async ({ page }, testInfo) => {
-      const withKnown = await sentMessage(page, loginUrl, known);
-      const withUnknown = await sentMessage(page, loginUrl, 'nobody-at-all@e2e.test');
-      expect(withKnown.text).toContain(SENT);
-      expect(withUnknown.text).toBe(withKnown.text);
-      expect(withUnknown.url).toBe(withKnown.url);
-      await shot(page, testInfo, `auth-neutral-answer-${label.replaceAll(' ', '-')}`);
+      await page.goto(loginUrl);
+      await page.locator('#email-code, #email').last().fill(known);
+      await page.getByRole('button', { name: 'Email me a code' }).click();
+      const knownNote = page.getByText(SENT);
+      await expect(knownNote).toBeVisible();
+      const knownText = (await knownNote.innerText()).trim();
+      await page.goto(loginUrl);
+      await page.locator('#email-code, #email').last().fill(`nobody-${label.replaceAll(' ', '-')}@e2e.test`);
+      await page.getByRole('button', { name: 'Email me a code' }).click();
+      await expect(page.getByText(SENT)).toBeVisible();
+      expect((await page.getByText(SENT).innerText()).trim()).toBe(knownText);
+      await screen(page, testInfo, `auth-sent-${label.replaceAll(' ', '-')}`);
     });
   }
-
-  test('the platform /app/login is one email-only page: no store picker, and ?store= is ignored', async ({ page, request }) => {
-    await page.goto(`${PLATFORM_ORIGIN}/app/login`);
-    await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
-    await expect(page.locator('select')).toHaveCount(0);
-    await expect(page.locator('input[name="store"], input[name="slug"]')).toHaveCount(0);
-    const text = await page.locator('body').innerText();
-    expect(text).not.toContain(A.name);
-    expect(text).not.toContain(B.name);
-
-    // The oracle check: a real store and an invented one must produce byte-identical pages.
-    const plain = await (await request.get(`${PLATFORM_ORIGIN}/app/login`)).text();
-    const real = await (await request.get(`${PLATFORM_ORIGIN}/app/login?store=${B.slug}`)).text();
-    const invented = await (await request.get(`${PLATFORM_ORIGIN}/app/login?store=no-such-store-xyz`)).text();
-    expect(real).toBe(plain);
-    expect(invented).toBe(plain);
-  });
 });
 
-test('a single-store owner signs in with an emailed link, lands in their store, cannot reuse the link, and signs out @smoke', async ({ page, browser, request }, testInfo) => {
+test('password sign-in on /app, then sign out, and /app asks for a sign-in again @smoke', async ({ page }, testInfo) => {
   const email = authAccount('a', testInfo.project.name);
-  const link = await requestLink(page, request, { loginUrl: `${A.origin}/app/login`, who: A, email });
-  expect(link.startsWith(`${A.origin}/app/verify`)).toBe(true);
-
-  // A GET only shows a confirm button: a mail scanner opening the link must not spend it.
-  await page.goto(link);
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-  await expect(page.getByText(`Continue to the admin as ${email}`)).toBeVisible();
-  await page.goto(link);
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.goto(`${A.origin}/app/login`);
+  await screen(page, testInfo, 'app-login');
+  await signInWithPassword(page, `${A.origin}/app/login`, email);
   await expect(page).toHaveURL(`${A.origin}/app`);
-  await expect(page.getByRole('link', { name: 'Log out' })).toBeVisible();
-  await shot(page, testInfo, 'auth-owner-landed-in-store');
-
-  // The same link, opened by someone else (a fresh browser), is spent.
-  const stranger = await browser.newContext();
-  const strangerPage = await stranger.newPage();
-  await spendLink(strangerPage, link);
-  await expect(strangerPage.getByText(INVALID)).toBeVisible();
-  await expect(strangerPage.getByRole('alert')).not.toContainText(A.name);
-  await expect(strangerPage).not.toHaveURL(/\/app\/?$/);
-  await stranger.close();
-
-  // Sign out: the session is gone and /app asks for a sign-in again.
   await page.getByRole('link', { name: 'Log out' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign out' })).toBeVisible();
+  await screen(page, testInfo, 'logout-confirm');
+  await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(`${A.origin}/app/login`);
   await page.goto(`${A.origin}/app`);
   await expect(page).toHaveURL(`${A.origin}/app/login`);
 });
 
-test('a slug-only store owner signs in on the platform host by pressing the button on the emailed link', async ({ page, request }, testInfo) => {
-  const email = authAccount('b', testInfo.project.name);
-  const link = await requestLink(page, request, { loginUrl: `${PLATFORM_ORIGIN}/app/login`, who: B, email });
-  expect(link.startsWith(`${PLATFORM_ORIGIN}/app/verify`)).toBe(true);
-  await spendLink(page, link);
-  await expect(page).toHaveURL(/\/app\/?$/);
-  expect(new URL(page.url()).searchParams.has('store')).toBe(false);
+test('operator signs in with a password and with the on-page code', async ({ page }, testInfo) => {
+  await page.goto(`${PLATFORM_ORIGIN}/op/login`);
+  await screen(page, testInfo, 'op-login');
+  await signInWithPassword(page, `${PLATFORM_ORIGIN}/op/login`, operatorEmail(testInfo.project.name));
+  await expect(page).toHaveURL(`${PLATFORM_ORIGIN}/op`);
+  await page.getByRole('link', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(`${PLATFORM_ORIGIN}/op/login`);
+
+  const code = await requestCode(page, `${PLATFORM_ORIGIN}/op/login`, operatorEmail(testInfo.project.name));
+  expect(code).toMatch(/^\d{6}$/);
+  await screen(page, testInfo, 'op-code-sent');
+  await page.getByRole('button', { name: 'Sign in now' }).click();
+  await expect(page).toHaveURL(`${PLATFORM_ORIGIN}/op`);
 });
 
-test('a slug-only store owner lands in their own store and sees only its people', async ({ page, request }, testInfo) => {
-  // An account of its own: a second link for the address used by the test above would not be sent within a minute.
-  const email = authAccount('bw', testInfo.project.name);
-  const link = await requestLink(page, request, { loginUrl: `${PLATFORM_ORIGIN}/app/login`, who: B, email });
-  await spendLink(page, link);
+test('store admin signs in with the on-page code, on its own host and on the platform host', async ({ page }, testInfo) => {
+  const hostCode = await requestCode(page, `${A.origin}/app/login`, authAccount('both', testInfo.project.name));
+  expect(hostCode).toMatch(/^\d{6}$/);
+  await page.getByRole('button', { name: 'Sign in now' }).click();
+  await expect(page).toHaveURL(`${A.origin}/app`);
+
+  await page.context().clearCookies();
+  const platformCode = await requestCode(page, `${PLATFORM_ORIGIN}/app/login`, authAccount('b', testInfo.project.name));
+  expect(platformCode).toMatch(/^\d{6}$/);
+  await screen(page, testInfo, 'app-code-sent');
+  await page.getByRole('button', { name: 'Sign in now' }).click();
   await expect(page).toHaveURL(/\/app\/?$/);
   expect(new URL(page.url()).searchParams.has('store')).toBe(false);
-  // The Users page lists only the signed-in store's people: store B's owner is there, store A's is not.
   await page.goto(`${PLATFORM_ORIGIN}/app/users`);
   await expect(page.getByText(B.owner)).toBeVisible();
   await expect(page.getByText(A.owner)).toHaveCount(0);
 });
 
-test('an owner of two stores gets one link per store and each link opens only its own store', async ({ page, request }, testInfo) => {
-  const email = authAccount('both', testInfo.project.name);
-  const knownA = new Set((await capturedLinks(request, A, email)).map((l) => l.url));
-  const knownB = new Set((await capturedLinks(request, B, email)).map((l) => l.url));
-
-  await page.goto(`${PLATFORM_ORIGIN}/app/login`);
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByRole('button', { name: /sign-in link/i }).click();
-  // The visitor learns nothing about how many stores they own.
+test('a customer signs in with the on-page code', async ({ page }, testInfo) => {
+  await page.goto(`${A.origin}/account/login`);
+  await screen(page, testInfo, 'account-login');
+  const email = `customer-${testInfo.project.name}@e2e.test`;
+  await page.locator('#email').fill(email);
+  await page.getByRole('button', { name: 'Email me a code' }).click();
   await expect(page.getByText(SENT)).toBeVisible();
-  const body = await page.locator('body').innerText();
-  expect(body).not.toContain(A.name);
-  expect(body).not.toContain(B.name);
-
-  let linkA: string | undefined;
-  let linkB: string | undefined;
-  await expect
-    .poll(
-      async () => {
-        linkA = (await capturedLinks(request, A, email)).map((l) => l.url).find((u) => !knownA.has(u));
-        linkB = (await capturedLinks(request, B, email)).map((l) => l.url).find((u) => !knownB.has(u));
-        return Boolean(linkA && linkB);
-      },
-      { message: 'one sign-in link for each of the two stores', timeout: 20_000 },
-    )
-    .toBe(true);
-  expect(linkA).not.toBe(linkB);
-
-  // Link for store A: signs in to A (its own host) and shows A's people only.
-  await spendLink(page, linkA!);
-  await expect(page).toHaveURL(`${A.origin}/app`);
-  await page.goto(adminUrl(A, '/users'));
-  await expect(page.getByText(A.owner)).toBeVisible();
-  await expect(page.getByText(B.owner)).toHaveCount(0);
-  await shot(page, testInfo, 'auth-two-store-owner-store-a');
+  await expect(page.getByText('Codes last 10 minutes.')).toBeVisible();
+  const code = (await page.getByTestId('dev-code').innerText()).trim();
+  expect(code).toMatch(/^\d{6}$/);
+  await screen(page, testInfo, 'account-code');
+  await page.getByRole('button', { name: 'Sign in now' }).click();
+  await expect(page).toHaveURL(`${A.origin}/account`);
 });
 
-test('a forged, expired or garbage link shows the same neutral page and names no store', async ({ page }) => {
-  const garbage = await (async () => {
-    await page.goto(`${A.origin}/app/verify?token=not-a-real-token`);
-    return page;
-  })();
-  await expect(garbage.getByText(INVALID)).toBeVisible();
-  await expect(garbage.getByRole('button', { name: 'Continue' })).toHaveCount(0);
+test('an owner of two stores gets a store switcher after one sign-in', async ({ page }, testInfo) => {
+  await page.goto(`${PLATFORM_ORIGIN}/app/login`);
+  await screen(page, testInfo, 'app-login-platform');
+  await signInWithPassword(page, `${PLATFORM_ORIGIN}/app/login`, BOTH_OWNER);
+  await expect(page).toHaveURL(`${PLATFORM_ORIGIN}/app/stores`);
+  await expect(page.getByRole('heading', { name: 'Your stores' })).toBeVisible();
+  await expect(page.getByRole('link', { name: A.name })).toBeVisible();
+  await expect(page.getByRole('button', { name: B.name })).toBeVisible();
+  await screen(page, testInfo, 'store-switcher');
+  await page.getByRole('button', { name: B.name }).click();
+  await expect(page).toHaveURL(/\/app\/?$/);
+  await page.goto(adminUrl(B, '/users'));
+  await expect(page.getByText(B.owner)).toBeVisible();
+  await expect(page.getByText(A.owner)).toHaveCount(0);
+  await page.goto(`${PLATFORM_ORIGIN}/app/security`);
+  await expect(page.getByRole('heading', { name: 'Security' })).toBeVisible();
+  await screen(page, testInfo, 'change-password');
+});
 
-  // Correctly signed with this server's AUTH_SECRET but already past its expiry time.
+test('auth screens: forgot password, code entry, a bad code, and the platform 404', async ({ page }, testInfo) => {
+  await page.goto(`${PLATFORM_ORIGIN}/app/forgot`);
+  await expect(page.getByRole('heading', { name: 'Forgot password' })).toBeVisible();
+  await expect(page.getByText('Codes last 10 minutes.')).toBeVisible();
+  await screen(page, testInfo, 'forgot-password');
+
+  await page.goto(`${PLATFORM_ORIGIN}/app/code`);
+  await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Send a new code' })).toBeVisible();
+  await screen(page, testInfo, 'code-entry');
+
+  await page.locator('#email').fill(A.owner);
+  await page.locator('#code').fill('000000');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText('That code is invalid, expired, or already used.')).toBeVisible();
+  await screen(page, testInfo, 'code-rejected');
+
+  await page.goto(`${A.origin}/app/reset`);
+  await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible();
+  await screen(page, testInfo, 'set-password-code');
+
+  await page.goto(`${PLATFORM_ORIGIN}/no-such-page`);
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  await screen(page, testInfo, 'not-found');
+});
+
+test('a login link does not sign anyone in', async ({ page }) => {
+  await page.goto(`${A.origin}/app/verify?token=not-a-real-token`);
+  await expect(page.getByText(INVALID)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue' })).toHaveCount(0);
+
   const expired = signLink({ kind: 'login', slug: A.slug, email: A.owner, ttlSeconds: -120 });
   await page.goto(`${A.origin}/app/verify?token=${encodeURIComponent(expired.token)}`);
   await expect(page.getByText(INVALID)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continue' })).toHaveCount(0);
 
-  // On the platform host a token that names no store gives the same page, and the page names no store at all.
   await page.goto(`${PLATFORM_ORIGIN}/app/verify?token=bogus`);
   await expect(page.getByText(INVALID)).toBeVisible();
   const text = await page.locator('body').innerText();
   expect(text).not.toMatch(/e2e|alpha|bravo|beta|gamma/i);
-});
-
-test('operator: signs in at /op/login by emailed link, sees the console, and signs out', async ({ page, request }) => {
-  // The operator's one-link-a-minute cooldown is kept in KV; the dev-only fixture route clears it.
-  await request.post(`${PLATFORM_ORIGIN}/api/dev-platform`, { form: { action: 'reset' }, headers: { origin: PLATFORM_ORIGIN } });
-  const link = await requestLink(page, request, { loginUrl: `${PLATFORM_ORIGIN}/op/login`, who: 'operator', email: OPERATOR });
-  await spendLink(page, link);
-  await expect(page).toHaveURL(`${PLATFORM_ORIGIN}/op`);
-  await expect(page.getByRole('heading', { name: 'Stores' })).toBeVisible();
-  // Sign out is a same-origin POST (the console's logout form); this browser's session cookie goes with the request.
-  const out = await page.request.post(`${PLATFORM_ORIGIN}/op/logout`, { form: {}, headers: { origin: PLATFORM_ORIGIN }, maxRedirects: 0 });
-  expect(out.status()).toBe(303);
-  await page.goto(`${PLATFORM_ORIGIN}/op`);
-  await expect(page).toHaveURL(`${PLATFORM_ORIGIN}/op/login`);
 });

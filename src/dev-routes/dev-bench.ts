@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers';
 import { hashPassword, verifyPassword } from '../features/auth/password';
 import { signSession } from '../features/auth/session';
 import { readLink, signLink, type LinkPayload } from '../features/auth/links';
-import { readSession as readAdminSession, signSession as signAdminSession } from '../features/auth/adminSession';
+import { createSession, readSession as readAdminSession } from '../features/auth/store';
 import { randomNonce } from '../features/auth/hmac';
 import { currentTenant } from '../features/tenant/context';
 import { isLoopbackHost } from '../features/tenant/registry';
@@ -58,30 +58,29 @@ export const GET: APIRoute = async ({ url }) => {
 
   const op = url.searchParams.get('op') ?? 'noop';
   const n = Math.min(Math.max(Number(url.searchParams.get('n') ?? 1) || 1, 1), 200);
-  if (op === 'pbkdf2-verify' && !storedHash) storedHash = await hashPassword('spike-password');
+  const pepper = String((env as { AUTH_PASSWORD_PEPPER?: string }).AUTH_PASSWORD_PEPPER || 'bench-pepper');
+  if (op === 'pbkdf2-verify' && !storedHash) storedHash = await hashPassword('spike-password', pepper);
   // Pre-built inputs stay outside the timed section.
   if (op === 'link-verify') benchLink = await signLink(await benchLinkPayload());
-  if (op === 'session-verify') {
-    benchSession = await signAdminSession({
-      s: currentTenant().slug, u: 1, r: 'owner', v: 1, x: Math.floor(Date.now() / 1000) + 3600,
-    });
+  if (op === 'session-verify' && !benchSession) {
+    benchSession = (await createSession({ kind: 'admin', email: 'owner@example.com', purpose: 'session', activeTenantId: currentTenant().id })).id;
   }
 
   const ms: number[] = [];
   for (let i = 0; i < n; i++) {
     const payload = op === 'link-issue' ? await benchLinkPayload() : null; // nonce generation excluded from the timing
     const t0 = performance.now();
-    if (op === 'pbkdf2-hash') await hashPassword('spike-password');
-    else if (op === 'pbkdf2-verify') await verifyPassword('spike-password', storedHash!);
+    if (op === 'pbkdf2-hash') await hashPassword('spike-password', pepper);
+    else if (op === 'pbkdf2-verify') await verifyPassword('spike-password', storedHash!, pepper);
     else if (op === 'hmac-magic') await magicLinkHmac();
     else if (op === 'hmac-session') await signSession('spike-auth-secret', 'cred', 3600, Date.now() / 1000);
     else if (op === 'link-issue') await signLink(payload!);
     else if (op === 'link-verify') {
       if (!(await readLink(benchLink))) return new Response('link-verify failed', { status: 500 });
     } else if (op === 'session-issue') {
-      await signAdminSession({ s: currentTenant().slug, u: 1, r: 'owner', v: 1, x: Math.floor(Date.now() / 1000) + 3600 });
+      await createSession({ kind: 'admin', email: 'owner@example.com', purpose: 'session', activeTenantId: currentTenant().id });
     } else if (op === 'session-verify') {
-      if (!(await readAdminSession(benchSession))) return new Response('session-verify failed', { status: 500 });
+      if (!(await readAdminSession(benchSession, 'admin'))) return new Response('session-verify failed', { status: 500 });
     } else if (op !== 'noop') return new Response('Unknown op', { status: 400 });
     ms.push(performance.now() - t0);
   }

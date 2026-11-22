@@ -23,7 +23,7 @@ describe('draft preview routes', () => {
   });
 
   it('requires the admin_session cookie as well as a catalog role', () => {
-    const cookie = 'theme=light; admin_session=abc.def';
+    const cookie = 'theme=light; sp-app=abc';
     expect(draftPreviewAccess(cookie, 'page_abcdefghjk', 'page', { role: 'owner' })).toBe('page_abcdefghjk');
     expect(draftPreviewAccess(cookie, 'post_abcdefghjk', 'post', { role: 'platform' })).toBe('post_abcdefghjk');
     expect(draftPreviewAccess(cookie, 'post_abcdefghjk', 'post', { role: 'staff' })).toBeNull();

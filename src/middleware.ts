@@ -1,7 +1,9 @@
 import { defineMiddleware, sequence } from 'astro:middleware';
 import type { APIContext, MiddlewareNext } from 'astro';
 import { env } from 'cloudflare:workers';
-import { resolveAdmin, SESSION_COOKIE } from './features/auth/adminSession';
+import { resolveAdmin } from './features/auth/adminSession';
+import { sessionCookieName } from './features/auth/cookies';
+import { authResponse, type AuthScreen } from './features/auth/flow';
 import { can, capabilityFor, isPublicAdminPath } from './features/auth/roles';
 import { HAS_PUBLIC_POST_SQL } from './features/blog/db';
 import { toDbTime } from './features/blog/validation';
@@ -27,21 +29,17 @@ import {
 import { addCacheTags, responseCacheTags } from './features/cache/tags';
 import { normalizeSearchQuery } from './features/search/query';
 import { isForbiddenFormOrigin } from './features/auth/formOrigin';
-import { activeTenantById, ensureDevInstrumentation, getPlatformEntry, type TenantEntry } from './features/tenant/registry';
+import { ensureDevInstrumentation, getPlatformEntry } from './features/tenant/registry';
 import { platformRobotsTxt } from './features/tenant/storeUrl';
 import { draftPreviewAccess, draftPreviewRoute } from './features/storefront/draftPreview';
 import { devPlatformAlias, devRootRedirect, platformNotFoundHtml } from './features/http/devEntry';
 import { hstsHeader } from './features/http/hsts';
 import { postedToken, resolveAddress, type Address } from './features/tenant/addressing';
 import { ADDRESSING, getBaseOrigin, toPublicPath, toPublicSrcset, type LinkContext } from './config/addressing';
-import { findStoresForAdminEmail, platformDb, runWithTenant, tenantDb } from './features/tenant/context';
-import { authConfigured, deriveSecret } from './features/auth/derive';
-import { hmacHex } from './features/auth/hmac';
-import { issueLink, recentLoginLink } from './features/auth/links';
-import { deliverAdminLink } from './features/auth/delivery';
-import { platformSignInForm, platformSignInReply, type SignInDeps, type SignInReply } from './features/auth/signin';
+import { platformDb, runWithTenant, tenantDb } from './features/tenant/context';
 import { SIGNIN_HEADERS, invalidLinkBody, neutralDocument } from './features/auth/signinPages';
-import { PLATFORM_COOKIE, resolveOperator } from './features/platform/platformAuth';
+import { resolveOperator } from './features/platform/platformAuth';
+import { readSession } from './features/auth/store';
 import { PLATFORM_HOST_DEV_PATHS } from './dev-routes/paths';
 import { THEME_LIVE_SQL, toThemeInstall, type ThemeInstallRow } from './features/theme/installs';
 import { getInstall } from './features/theme/db';
@@ -147,7 +145,7 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
   if (isDocument && !inAdmin) {
     const previewId = context.url.searchParams.get('preview_install');
     if (previewId && /^[A-Za-z0-9_-]{1,40}$/.test(previewId)) {
-      const previewer = await resolveAdmin(context.cookies.get(SESSION_COOKIE)?.value);
+      const previewer = await resolveAdmin(adminSessionCookie(context));
       if (previewer && can(previewer.role, 'theme')) {
         const draft = await getInstall(tenantDb(), previewId).catch(() => null);
         if (draft) {
@@ -209,7 +207,7 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
   // Draft preview is inside /app so the cookie is sent, but a stranger is a 404, not a redirect to the sign-in page.
   // The row itself is loaded by the route from this store's database, so another store's admin finds nothing.
   if (draftRoute) {
-    const previewer = await resolveAdmin(context.cookies.get(SESSION_COOKIE)?.value);
+    const previewer = await resolveAdmin(adminSessionCookie(context));
     const id = draftPreviewAccess(
       context.request.headers.get('cookie'),
       draftRoute.id,
@@ -228,11 +226,18 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
   if (isPublicAdminPath(path)) return next();
 
   // Everything else under /app (pages and /app/api) needs a valid session for THIS host, and a role that may do it.
-  const admin = await resolveAdmin(context.cookies.get(SESSION_COOKIE)?.value);
+  const admin = await resolveAdmin(adminSessionCookie(context));
   if (!admin) {
     // Humans go to the sign-in form, API callers get 401.
     if (path.startsWith('/api/')) return new Response('Authentication required.', { status: 401 });
     return context.redirect(`${ADDRESSING.adminPrefix}/login`, 303);
+  }
+  if (admin.limited) {
+    if (path === '/app/reset' || path === '/app/logout') {
+      context.locals.admin = admin;
+      return next();
+    }
+    return context.redirect(`${ADDRESSING.adminPrefix}/reset`, 303);
   }
   const needed = capabilityFor(path);
   if (!can(admin.role, needed)) {
@@ -360,7 +365,13 @@ const notFound = () =>
     },
   });
 
-const PLATFORM_PUBLIC = new Set([`${ADDRESSING.operatorPrefix}/login`, `${ADDRESSING.operatorPrefix}/verify`]);
+const PLATFORM_PUBLIC = new Set([
+  `${ADDRESSING.operatorPrefix}/login`,
+  `${ADDRESSING.operatorPrefix}/code`,
+  `${ADDRESSING.operatorPrefix}/forgot`,
+  `${ADDRESSING.operatorPrefix}/reset`,
+  `${ADDRESSING.operatorPrefix}/verify`,
+]);
 
 /**
  * The platform dashboard's hostname (a non-store registry entry). No tenant scope, no store database, no storefront
@@ -391,7 +402,13 @@ async function platformRoute(context: APIContext, next: MiddlewareNext): Promise
 
   if (PLATFORM_PUBLIC.has(path)) return next();
 
-  const operator = await resolveOperator(context.cookies.get(PLATFORM_COOKIE)?.value);
+  const operatorCookie = context.cookies.get(sessionCookieName('operator', context.url.protocol === 'https:'))?.value;
+  const operatorRow = await readSession(operatorCookie, 'operator');
+  if (operatorRow && operatorRow.purpose !== 'session') {
+    if (path === `${ADDRESSING.operatorPrefix}/logout`) return next();
+    return context.redirect(`${ADDRESSING.operatorPrefix}/reset`, 303);
+  }
+  const operator = await resolveOperator(operatorCookie);
   if (operator.status === 'forbidden') {
     // A correctly signed session that does not carry the platform role (an owner or staff identity) is never served.
     return new Response(`Your role (${operator.role}) can't open the platform dashboard.`, {
@@ -427,82 +444,50 @@ function redirectTo(context: APIContext, to: string, temporary = false): Respons
   return new Response(null, { status, headers: { location, 'cache-control': 'no-store' } });
 }
 
-/**
- * The cost of issuing a link, spent when there is no account to issue one for: an HMAC, a database read and a database
- * write against the registry (a delete that matches no row). It keeps an unknown address from answering faster than a real
- * one. Approximate by design; see features/auth/signin.ts.
- */
-async function padPlatformSignIn(): Promise<void> {
-  await hmacHex(await deriveSecret('link', '_pad'), 'pad');
-  const db = platformDb();
-  await db.batch([db.prepare('DELETE FROM tenant_slug_history WHERE 0'), db.prepare('SELECT 1 FROM tenants LIMIT 1')]);
+function adminSessionCookie(context: APIContext): string | undefined {
+  return context.cookies.get(sessionCookieName('admin', context.url.protocol === 'https:'))?.value;
+}
+
+function platformAuthScreen(pathname: string): AuthScreen | null {
+  const path = pathname.replace(/\/+$/, '') || '/';
+  if (path === '/app/login') return 'login';
+  if (path === '/app/code') return 'code';
+  if (path === '/app/forgot') return 'forgot';
+  if (path === '/app/reset') return 'reset';
+  if (path === '/app/logout') return 'logout';
+  if (path === '/app/security') return 'security';
+  if (path === '/app/stores') return 'stores';
+  return null;
 }
 
 /**
- * /app/login on the shared platform host with no session: the generic sign-in. The page asks for an email and nothing else
- * (there is no store picker, and `?store=` is not read). The same answer comes back whether or not the address belongs to
- * any store; when it does, one link per store it administers is emailed to it, each sent through that store's own
- * provider, so a person with several stores sees only their own, in their own inbox.
+ * /app sign-in on the shared platform host, when no session has named a store yet.
+ * Password and email code, the store switcher, and logout. A link that names no store gets the same neutral page.
  */
 async function platformSignIn(context: APIContext, invalidLink: boolean): Promise<Response> {
   const login = `${ADDRESSING.adminPrefix}/login`;
-  const respond = (reply: SignInReply) => new Response(reply.html, { status: reply.status, headers: reply.headers });
-
   if (invalidLink) {
-    return respond({
+    return new Response(neutralDocument('Sign in', invalidLinkBody('Sign in', login)), {
       status: 200,
       headers: { ...SIGNIN_HEADERS },
-      html: neutralDocument('Sign in', invalidLinkBody('Sign in', login)),
     });
   }
-  if (context.request.method !== 'POST') return respond(platformSignInForm(login));
-
+  const path = context.url.pathname.replace(/\/+$/, '') || '/';
   if (isForbiddenFormOrigin(context.request, context.url)) {
     return new Response(`Cross-site ${context.request.method} form submissions are forbidden`, { status: 403 });
   }
-  try {
-    if (!(await checkRateLimit(env.AUTH_RATE_LIMITER, context.request, login))) return rateLimitedResponse(login);
-  } catch (error) {
-    console.error(JSON.stringify({ event: 'rate_limit_error', bucket: 'auth', path: login, message: error instanceof Error ? error.message : String(error) }));
+  const bucket = rateLimitBucket(context.request.method, path);
+  if (bucket === 'auth') {
+    try {
+      if (!(await checkRateLimit(env.AUTH_RATE_LIMITER, context.request, path))) return rateLimitedResponse(path);
+    } catch (error) {
+      console.error(JSON.stringify({ event: 'rate_limit_error', bucket, path, message: error instanceof Error ? error.message : String(error) }));
+    }
   }
-
-  const form = await context.request.formData().catch(() => null);
-  const email = String(form?.get('email') ?? '');
-  // A server that cannot sign links answers like any other: nothing about the setup is shown to a visitor.
-  if (!authConfigured()) {
-    console.error(JSON.stringify({ event: 'platform_signin_unconfigured' }));
-    return respond(await platformSignInReply(email, NO_ACCOUNTS, login));
-  }
-  const deps: SignInDeps<TenantEntry> = {
-    findAccounts: async (address) => {
-      const stores: TenantEntry[] = [];
-      for (const id of await findStoresForAdminEmail(address)) {
-        const tenant = await activeTenantById(id, platformDb());
-        if (tenant) stores.push(tenant);
-      }
-      return stores;
-    },
-    recentLink: (tenant, address) => runWithTenant(tenant, () => recentLoginLink(address)),
-    issue: (tenant, address) => runWithTenant(tenant, () => issueLink({ kind: 'login', email: address, issuedBy: 'self' })),
-    deliver: (tenant, address, token) => runWithTenant(tenant, () => deliverAdminLink({ email: address, token, kind: 'login' })),
-    pad: padPlatformSignIn,
-    defer: (work) => {
-      const waitUntil = context.locals.cfContext?.waitUntil?.bind(context.locals.cfContext);
-      if (waitUntil) waitUntil(work);
-    },
-  };
-  return respond(await platformSignInReply(email, deps, login));
+  const screen = platformAuthScreen(path);
+  if (!screen) return context.redirect(login, 303);
+  return authResponse('admin', screen, context);
 }
-
-/** No accounts, no work: used only when the server cannot sign links, so the reply still has the same shape. */
-const NO_ACCOUNTS: SignInDeps<never> = {
-  findAccounts: async () => [],
-  recentLink: async () => false,
-  issue: async () => ({ token: '' }),
-  deliver: async () => undefined,
-  pad: async () => undefined,
-  defer: () => undefined,
-};
 
 interface RewriterElement {
   getAttribute(name: string): string | null;
@@ -616,7 +601,7 @@ const addressing = defineMiddleware(async (context, next) => {
       pathname: context.url.pathname,
       searchParams: context.url.searchParams,
       bodyToken: await postedToken(context.request, context.url.pathname),
-      adminCookie: context.cookies.get(SESSION_COOKIE)?.value,
+      adminCookie: adminSessionCookie(context),
       baseOrigin: getBaseOrigin(),
     },
     platformDb(),

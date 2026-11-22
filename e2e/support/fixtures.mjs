@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { DEV_PASSWORD, hashPasswordSync, readPepper } from '../../tools/lib/password.mjs';
+
 // The e2e test world: two stores, the people who administer them, and the SQL that creates them in the LOCAL pooled
 // database (DB_POOL). Plain JS so both the Node server wrapper (start-server.mjs) and the TypeScript specs import it.
 //
@@ -9,6 +12,10 @@ export const PORT = 8787;
 export const PLATFORM_HOST = `platform.localhost:${PORT}`;
 export const PLATFORM_ORIGIN = `http://${PLATFORM_HOST}`;
 export const OPERATOR = 'operator@tulid.test';
+/** Documented local password for the operator and every seeded store owner. Not a common password. */
+export { DEV_PASSWORD };
+/** One operator address per Playwright project so a code request on desktop does not cool down mobile. */
+export const operatorEmail = (project) => `operator-${project}@tulid.test`;
 
 /** Fixed admin_users ids so a minted session's `u` matches the seeded row (credential_version is 1). */
 export const USER_IDS = { a: 11, b: 12, bothA: 13, bothB: 14 };
@@ -125,6 +132,7 @@ function storeSql(key, store, hostname, fixed = {}) {
     ['store_name', store.name],
     ['time_zone', 'UTC'],
     ['setup_complete', '1'],
+    ['accounts_enabled', '1'],
   ]) {
     sql.push(`INSERT INTO settings (tenant_id, key, value) VALUES (${t}, ${q(k)}, ${q(v)}) ON CONFLICT(tenant_id, key) DO UPDATE SET value = excluded.value;`);
   }
@@ -201,6 +209,31 @@ function adminSql() {
   return rows;
 }
 
+/** Password records for the operator and every seeded owner. must_set_password is 0: they can sign in with the password. */
+function accountSql() {
+  const pepper = readPepper(readFileSync(new URL('../../.dev.vars', import.meta.url), 'utf8'));
+  const emails = [
+    OPERATOR,
+    ...PROJECTS.map((project) => operatorEmail(project)),
+    STORE_A.owner,
+    STORE_B.owner,
+    BOTH_OWNER,
+    ...PROJECTS.flatMap((project) => ['a', 'b', 'bw', 'both'].map((kind) => authAccount(kind, project))),
+    ...writerStores().map((store) => store.owner),
+  ];
+  const seen = new Set();
+  const rows = [];
+  for (const email of emails) {
+    const addr = email.toLowerCase();
+    if (seen.has(addr)) continue;
+    seen.add(addr);
+    rows.push(
+      `INSERT INTO auth_accounts (email, password_record, must_set_password) VALUES (${q(addr)}, ${q(hashPasswordSync(DEV_PASSWORD, pepper))}, 0);`,
+    );
+  }
+  return rows;
+}
+
 /** Store B's isolation targets: one draft post and one media row, neither of which is on the public storefront. */
 function storeBIsolationSql() {
   const t = q(STORE_B.slug);
@@ -223,5 +256,6 @@ export function seedSql() {
     ...storeBIsolationSql(),
     ...writerStores().flatMap((store) => storeSql('a', store, `${store.slug}.localhost`)),
     ...adminSql(),
+    ...accountSql(),
   ].join('\n');
 }

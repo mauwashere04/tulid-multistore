@@ -1,10 +1,12 @@
 import type { AstroCookies } from 'astro';
 import { env } from 'cloudflare:workers';
 import type { KVNamespace } from '@cloudflare/workers-types';
+import { sessionCookieName, sessionCookieOptions } from '../auth/cookies';
 import { deriveSecret } from '../auth/derive';
 import { b64urlDecode, b64urlEncode, constantTimeEqual, hmacHex, randomNonce } from '../auth/hmac';
-import { isRole, type Role } from '../auth/roles';
-import { OPERATOR_COOKIE_PATH } from '../tenant/storeUrl';
+import type { Role } from '../auth/roles';
+import { SESSION_LIMITS } from '../auth/sessionPolicy';
+import { createSession, deleteSession, readSession } from '../auth/store';
 
 /**
  * Sign-in for the platform operator, on the platform hostname only. Separate from the store admins on purpose:
@@ -16,14 +18,14 @@ import { OPERATOR_COOKIE_PATH } from '../tenant/storeUrl';
  *               payload { k:'plogin', s:'_platform', e, n, x }. Single use is a KV key pl:<nonce> (TTL 10 min) deleted on use.
  *               KV is not atomic, so two simultaneous requests could both spend one link. The link goes only to the
  *               operator's own mailbox, so this is accepted and listed in M1-RESULTS.md.
- *   session     cookie "platform_session", host-only, Path=/op, HttpOnly, SameSite=Lax, 8 h. payload { s, u:0, r, v, x, m:email }
- *               signed with derive("psession", "_platform"). `v` is platform:cv in KV ("sign out everywhere").
- *               A validly signed cookie whose role is not 'platform' is answered 403, never served.
+ *   session     cookie sp-op (http) or __Host-sp-op (https). The value is an opaque id. The row lives in
+ *               auth_sessions: 12h idle, 7 days absolute. Path=/, no Domain. Removing the address from
+ *               PLATFORM_ADMINS ends the session on the next request.
  *
  * Production email for these links does not exist yet (OPEN risk, M1-RESULTS.md): local development captures them.
  */
 export const PLATFORM_SLUG = '_platform';
-export const PLATFORM_COOKIE = 'platform_session';
+export const PLATFORM_COOKIE = 'sp-op';
 export const PLATFORM_LINK_TTL = 600;
 export const PLATFORM_SESSION_TTL = 8 * 3600;
 export const PLATFORM_COOLDOWN = 60;
@@ -142,19 +144,16 @@ export async function bumpPlatformVersion(): Promise<void> {
 }
 
 export async function startOperatorSession(cookies: AstroCookies, email: string, secure: boolean): Promise<void> {
-  const token = await signPlatformSession({
-    s: PLATFORM_SLUG,
-    u: 0,
-    r: 'platform',
-    v: await credentialVersion(),
-    x: Math.floor(Date.now() / 1000) + PLATFORM_SESSION_TTL,
-    m: normalizeOperatorEmail(email),
-  });
-  cookies.set(PLATFORM_COOKIE, token, { httpOnly: true, secure, sameSite: 'lax', path: OPERATOR_COOKIE_PATH, maxAge: PLATFORM_SESSION_TTL });
+  const session = await createSession({ kind: 'operator', email: normalizeOperatorEmail(email), purpose: 'session' });
+  const name = sessionCookieName('operator', secure);
+  cookies.set(name, session.id, sessionCookieOptions(secure, SESSION_LIMITS.operator.absolute));
 }
 
-export function clearOperatorSession(cookies: AstroCookies): void {
-  cookies.delete(PLATFORM_COOKIE, { path: OPERATOR_COOKIE_PATH });
+export async function clearOperatorSession(cookies: AstroCookies, secure = false): Promise<void> {
+  const name = sessionCookieName('operator', secure);
+  const value = cookies.get(name)?.value;
+  if (value) await deleteSession(value);
+  cookies.delete(name, { path: '/' });
 }
 
 export type OperatorResult =
@@ -162,13 +161,10 @@ export type OperatorResult =
   | { status: 'forbidden'; role: Role }
   | { status: 'ok'; email: string };
 
-/** Who is asking on the platform host. */
+/** Who is asking on the platform host. The cookie is an opaque session id. */
 export async function resolveOperator(cookieValue: string | null | undefined): Promise<OperatorResult> {
-  const p = await open<SessionPayload>('psession', cookieValue);
-  if (!p || p.s !== PLATFORM_SLUG || typeof p.m !== 'string' || typeof p.v !== 'number' || typeof p.x !== 'number') return { status: 'none' };
-  if (p.x <= Math.floor(Date.now() / 1000)) return { status: 'none' };
-  if (!isRole(p.r)) return { status: 'none' };
-  if (p.r !== 'platform') return { status: 'forbidden', role: p.r };
-  if (!isPlatformAdmin(p.m) || p.v !== (await credentialVersion())) return { status: 'none' };
-  return { status: 'ok', email: p.m };
+  const row = await readSession(cookieValue, 'operator');
+  if (!row || row.purpose !== 'session') return { status: 'none' };
+  if (!isPlatformAdmin(row.email)) return { status: 'none' };
+  return { status: 'ok', email: row.email };
 }

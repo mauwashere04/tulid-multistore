@@ -74,7 +74,7 @@ describe('capabilityFor', () => {
 });
 
 describe('isPublicAdminPath', () => {
-  it.each(['/app/login', '/app/verify', '/app/jump', '/app/login/'])('%s is reachable without a session', (path) => {
+  it.each(['/app/login', '/app/code', '/app/forgot', '/app/reset', '/app/verify', '/app/jump', '/app/login/'])('%s is reachable without a session', (path) => {
     expect(isPublicAdminPath(path)).toBe(true);
   });
 

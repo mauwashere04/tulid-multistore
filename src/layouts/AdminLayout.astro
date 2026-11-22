@@ -159,6 +159,8 @@ const currentLabel = nav.find((n) => n.key === active)?.label ?? 'Menu';
         <div class="mt-4 flex gap-4 text-xs uppercase tracking-widest text-gray-400 sm:mt-8 sm:flex-col sm:gap-2">
           <a href="/" class="hover:text-brand">&larr; View store</a>
           {admin && <span class="normal-case tracking-normal" data-admin-role={admin.role}>{admin.email} · {admin.role}</span>}
+          {showLogout && <a href={adminPath('/stores')} class="hover:text-brand">Stores</a>}
+          {showLogout && <a href={adminPath('/security')} class="hover:text-brand">Security</a>}
           {showLogout && <a href={adminPath('/logout')} class="hover:text-brand">Log out</a>}
         </div>
       </aside>

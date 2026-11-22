@@ -162,10 +162,12 @@ declare namespace Cloudflare {
     // There are NO provider env vars; two Worker secrets are required below and
     // the cache-purge secret between them is optional.
     //
-    // Customer accounts (config.features.accounts) + admin sessions: signs the
-    // magic-link login token + session cookies (HMAC). Set via wrangler secret;
-    // never commit the value.
+    // Customer accounts and the remaining signed tokens (invites, jumps). Set via
+    // wrangler secret; never commit the value.
     AUTH_SECRET?: string;
+    // Pepper mixed into password hashes (PBKDF2). A Worker secret. Never log it,
+    // never commit it, never put it in D1. `wrangler secret put AUTH_PASSWORD_PEPPER`.
+    AUTH_PASSWORD_PEPPER?: string;
     // Optional dedicated secret for the signed post-deploy cache purge. Prefer
     // this on long-lived instances so deploy access never requires distributing
     // or rotating AUTH_SECRET. The deploy command accepts AUTH_SECRET as a

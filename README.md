@@ -106,7 +106,7 @@ When the server is listening it prints a banner with the local URLs:
 | Store admin on the platform host | http://localhost:8787/app and http://platform.localhost:8787/app |
 | A store on its own hostname | `http://<store>.localhost:8787/` (storefront) and `http://<store>.localhost:8787/app` (admin) |
 | The same store in path mode | `http://platform.localhost:8787/s/<slug>` |
-| Sign-in links | http://localhost:8787/api/dev-links |
+| Sign-in codes (dev) | http://localhost:8787/api/dev-links |
 
 `*.localhost` resolves to this machine. The sample stores from `npm run db:seed` are `alpha`, `beta` and `gamma`.
 
@@ -121,13 +121,25 @@ npm run db:seed       # alpha, beta, gamma
 
 `node tools/reset-local-db.mjs` wipes local D1 and R2, then migrates and seeds. Stop the dev server first: it has the database file open. If the banner says the database has no stores, run the migrate and seed commands, or that reset script. `npm run e2e:setup` is the one-time Playwright install; `npm run e2e` then resets and seeds its own stores.
 
-### Sign-in links
+### Signing in
 
-There are no passwords. With `BENCH_ENABLED=1` in `.dev.vars`, links are not emailed. Submit the sign-in form, then open http://localhost:8787/api/dev-links (the same path on `platform.localhost` works too). The viewer returns JSON. Operator links are stored under the slug `_platform`.
+| Who | URL | How |
+|---|---|---|
+| Operator | http://localhost:8787/op/login | Email and password. "Email me a code" is the other way. |
+| Store admin | http://localhost:8787/app/login or `http://<store>.localhost:8787/app/login` | Same. One sign-in covers every store that email owns; the next page is the store switcher. |
+| Customer | `http://<store>.localhost:8787/account/login` | 6-digit code only. No password. |
+
+The e2e seed password for `operator@tulid.test` and the seeded store owners is `local-dev-password-1`. Sample stores from `npm run db:seed` have no owner until you create one in `/op`.
+
+In development the 6-digit code is shown on the page after you ask for it, with a "Sign in now" button. Codes last 10 minutes. http://localhost:8787/api/dev-links lists the newest codes first (JSON is at `?format=json`). That page exists only when `BENCH_ENABLED=1`.
+
+To sign in as yourself, add your email to `PLATFORM_ADMINS` in `.dev.vars` (comma separated) and restart. The first time, use "Email me a code", then set a password.
+
+Password hashes use `AUTH_PASSWORD_PEPPER`. Put a long random value in `.dev.vars` (see `.dev.vars.example`). In production set it with `wrangler secret put AUTH_PASSWORD_PEPPER`. It is never written to the database and never logged. On http (local dev and the e2e suite) the session cookies are `sp-op`, `sp-app` and `sp-acct`. On https they are `__Host-sp-op`, `__Host-sp-app` and `__Host-sp-acct` (Secure, HttpOnly, SameSite=Lax, Path=/, no Domain).
 
 ## E2E tests
 
-A Playwright suite (`e2e/`) drives the real app in a browser: sign-in by emailed link, the operator console, and every storefront customisation (announcement bar, popups, SEO, footer, categories, emails, content pages, blog) plus browsing, cart, robots/sitemaps, store isolation and an accessibility smoke test. It runs at a desktop size (1440x900) and a phone size (390x844), in Chromium only.
+A Playwright suite (`e2e/`) drives the real app in a browser: sign-in by password and by on-page code, the operator console, and every storefront customisation (announcement bar, popups, SEO, footer, categories, emails, content pages, blog) plus browsing, cart, robots/sitemaps, store isolation and an accessibility smoke test. It runs at a desktop size (1440x900) and a phone size (390x844), in Chromium only.
 
 ```sh
 npm run e2e:setup   # once: installs the Playwright package and its Chromium
@@ -136,7 +148,7 @@ npm run e2e:smoke   # desktop only, the @smoke tests (one key path per area)
 ```
 
 - **It resets your LOCAL database.** `npm run e2e` starts its own `astro dev` on port 8787 (stop any dev server first) after wiping `.wrangler/state` D1 and R2 and re-seeding (`tools/reset-local-db.mjs`), then adds two test stores: `e2e-a` on `e2e-a.localhost` and a slug-only `e2e-b` at `/s/e2e-b`. Nothing here can touch a remote database. The first start is slow on Windows (a fresh migration run).
-- **Needs** `.dev.vars` with `BENCH_ENABLED=1`, `PLATFORM_ADMINS=operator@tulid.test` and `STOREPIER_BASE_ORIGIN=http://platform.localhost:8787` (see `.dev.vars.example`). Sign-in links are read from the dev-only link viewer; no auth is bypassed.
+- **Needs** `.dev.vars` with `BENCH_ENABLED=1`, `AUTH_PASSWORD_PEPPER`, `PLATFORM_ADMINS=operator@tulid.test,operator-desktop@tulid.test,operator-mobile@tulid.test` and `STOREPIER_BASE_ORIGIN=http://platform.localhost:8787` (see `.dev.vars.example`). The seeded password is `local-dev-password-1`. In development the sign-in code is shown on the page. No auth is bypassed.
 - **Watch it live (headed):** `npm run e2e -- --headed` (add `--project=desktop` to run one size, or a file name such as `e2e/c8-blog.spec.ts` for one area).
 - **Report:** `e2e-report/index.html` (it opens by itself after a failing run in a terminal; open it later with `npx playwright show-report e2e-report`). Every test has screenshots; failures also keep a video and a trace under `e2e-results/`. Both folders are git-ignored.
 - A test marked `test.fail()` with a `BUG:` comment documents a real app bug: the suite stays green, and the test starts failing the day the bug is fixed (remove the marker then).
@@ -169,7 +181,7 @@ Everything below runs from the repo root. The shell scripts (`*.sh`) need bash; 
 | `npm run db:seed` | Seed the sample stores in `tools/sample-tenants.json` (alpha, beta, gamma). Safe to re-run |
 | `npm run db:seed:storefront-states` | Seed one browsable store with every storefront state |
 | `npm run add-store -- --slug acme --name "Acme Mugs"` | Add a store. `--hostname` is optional; without it the store is slug-only, at `/s/<slug>`. Also `--owner`, `--currency`, `--theme`, `--seed`, `--force` |
-| `npm run admin:reset -- <store> <email> [owner\|staff]` | Print a fresh owner or staff sign-in invitation (there are no admin passwords) |
+| `npm run admin:reset -- <store> <email> [owner\|staff]` | Print a fresh owner or staff invitation. They sign in with a code, then set a password |
 | `npm run reset:store -- <store>` | Delete one store's data and keep its registry rows, so the others are untouched |
 | `npm run provision:local` / `destroy:local` | Build, migrate and seed a local platform / wipe all local D1 and R2 state |
 | `node tools/reset-local-db.mjs` | Wipe local state, then migrate and re-seed every sample store (stop `wrangler dev` first) |
@@ -204,7 +216,7 @@ This describes the intended launch mode. **It has not been run**, so expect to f
 
 1. Create the resources and put their ids in `wrangler.jsonc`: the D1 database (`wrangler d1 create storepier-pool`, replacing the placeholder `database_id`), the `PLATFORM_KV` namespace, and the R2 buckets.
 2. Choose the Worker name once (`storepier` in `wrangler.jsonc`); it becomes the hostname `storepier.<account>.workers.dev`. `workers_dev` is set explicitly and there are no `routes` (adding routes would switch workers.dev off on the next deploy).
-3. Set the secrets with `wrangler secret put`: `AUTH_SECRET`, `SECRETS_KEK`, `STOREPIER_MASTER_KEY`, `BREVO_API_KEY`.
+3. Set the secrets with `wrangler secret put`: `AUTH_SECRET`, `AUTH_PASSWORD_PEPPER`, `SECRETS_KEK`, `STOREPIER_MASTER_KEY`, `BREVO_API_KEY`. `AUTH_PASSWORD_PEPPER` is the password pepper. Never log it.
 4. Set the variables (`vars` in `wrangler.jsonc`): `STOREPIER_BASE_ORIGIN` (the workers.dev origin), `BREVO_SENDER_EMAIL` (an address verified in Brevo), `PLATFORM_ADMINS` (operator emails), and optionally `STOREPIER_EDITION=hosted`.
 5. `npm run db:migrate:remote`, then `npm run deploy`.
 

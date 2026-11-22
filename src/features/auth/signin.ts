@@ -80,7 +80,7 @@ export async function platformSignInReply<Account>(
   const outcome = await requestSignInLinks(rawEmail, deps);
   const html =
     outcome === 'sent'
-      ? neutralDocument('Sign in', sentBody('Sign in', LOGIN_LINK_MINUTES))
+      ? neutralDocument('Sign in', sentBody('Sign in'))
       : neutralDocument('Sign in', signInFormBody({ action, heading: 'Sign in', label: 'Email', error: SIGNIN_COPY.badEmail }));
   return { status: 200, headers: { ...SIGNIN_HEADERS }, html };
 }

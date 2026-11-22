@@ -1,7 +1,7 @@
 ---
 export const prerender = false;
-import { clearCustomerSession } from '../../features/auth/customer';
-// Clear the customer session cookie and return to the storefront.
-clearCustomerSession(Astro.cookies);
-return Astro.redirect('/', 303);
+import { accountsEnabled } from '../../features/auth/customer';
+import { authResponse } from '../../features/auth/flow';
+if (!(await accountsEnabled())) return Astro.redirect('/', 303);
+return authResponse('customer', 'logout', Astro);
 ---

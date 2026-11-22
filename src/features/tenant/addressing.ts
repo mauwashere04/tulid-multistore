@@ -74,6 +74,8 @@ const NOT_FOUND: Address = { kind: 'notfound' };
 
 /** Admin pages whose signed token (query or, for verify, the POST body) names the store. */
 const TOKEN_ENTRY = new Set(['/app/verify', '/app/jump']);
+/** Sign-in pages. A cookie must not pick a store here: the page is the same for every visitor. */
+const PUBLIC_AUTH = new Set(['/app/login', '/app/code', '/app/forgot', '/app/reset']);
 /** Pages that spend a token from the POST body. /app/jump has no POST handler, so a posted token there is ignored. */
 const POSTED_TOKEN = new Set(['/app/verify']);
 
@@ -128,20 +130,41 @@ export function tenantIdHint(value: string | null | undefined): string | null {
  * a slug that did not exist, ask "which store?"), which told anyone which slugs exist. Sign-in on the platform host is
  * the generic email-only page instead (see resolveAddress).
  */
+interface AdminSessionHint {
+  purpose: string;
+  active_tenant_id: string | null;
+}
+
+/** The admin session row, if this cookie is an opaque id we issued. HMAC-shaped cookies are not sessions. */
+async function adminSessionHint(cookie: string | null | undefined, db: PlatformDb): Promise<AdminSessionHint | null> {
+  if (!cookie || cookie.length > 128 || cookie.includes('.')) return null;
+  try {
+    const row = await db
+      .prepare(`SELECT purpose, active_tenant_id FROM auth_sessions WHERE id = ?1 AND kind = 'admin'`)
+      .bind(cookie)
+      .first<AdminSessionHint>();
+    return row ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function adminTenant(
   input: AddressInput,
   inner: string,
   db: PlatformDb,
 ): Promise<TenantEntry | null> {
+  const path = inner.replace(/\/+$/, '') || '/';
   // Only the two pages that SPEND a token read its store hint. /app/login takes none: a forged hint there would otherwise
   // show a real store's sign-in page and nothing for a store that does not exist.
-  if (TOKEN_ENTRY.has(inner.replace(/\/+$/, ''))) {
-    // Same hint either way: the query (a GET, or a client that also put it in the URL) or the POST body the confirm
-    // button actually sends. HMAC verification still happens on the page that spends the link, not here.
+  if (TOKEN_ENTRY.has(path)) {
     const fromToken = await activeTenantById(tenantIdHint(submittedToken(input)), db);
     if (fromToken) return fromToken;
   }
-  return activeTenantById(tenantIdHint(input.adminCookie), db);
+  if (PUBLIC_AUTH.has(path)) return null;
+  const session = await adminSessionHint(input.adminCookie, db);
+  if (!session || session.purpose !== 'session' || !session.active_tenant_id) return null;
+  return activeTenantById(session.active_tenant_id, db);
 }
 
 /** A draft page or post preview. No session here is a 404, not a redirect to sign-in (that would reveal the draft). */
@@ -227,11 +250,26 @@ export async function resolveAddress(input: AddressInput, db: PlatformDb): Promi
         // Draft preview without a session names no store and must not redirect to the sign-in page (that would
         // tell the two apart). The route itself 404s a signed-in admin of the wrong store.
         if (isDraftPreview(entry)) return NOT_FOUND;
-        if (entry === `${ADDRESSING.adminPrefix}/login`) return { kind: 'platform-signin' };
+        if (PUBLIC_AUTH.has(entry)) return { kind: 'platform-signin' };
         // A token that names no store — in the query or the POST body — gets the same neutral page as a bad link.
         // A verify POST with no token at all still falls through to the sign-in redirect below.
         if ((entry === `${ADDRESSING.adminPrefix}/verify` || entry === `${ADDRESSING.adminPrefix}/jump`) && submittedToken(input) != null) {
           return { kind: 'platform-signin', invalidLink: true };
+        }
+        const session = await adminSessionHint(input.adminCookie, db);
+        if (session && session.purpose !== 'session') {
+          if (entry === `${ADDRESSING.adminPrefix}/logout`) return { kind: 'platform-signin' };
+          return { kind: 'redirect', to: `${ADDRESSING.adminPrefix}/reset`, temporary: true };
+        }
+        if (session && !session.active_tenant_id) {
+          if (
+            entry === `${ADDRESSING.adminPrefix}/stores` ||
+            entry === `${ADDRESSING.adminPrefix}/logout` ||
+            entry === `${ADDRESSING.adminPrefix}/security`
+          ) {
+            return { kind: 'platform-signin' };
+          }
+          return { kind: 'redirect', to: `${ADDRESSING.adminPrefix}/stores`, temporary: true };
         }
         return { kind: 'redirect', to: `${ADDRESSING.adminPrefix}/login`, temporary: true };
       }

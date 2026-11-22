@@ -5,7 +5,6 @@ import { ADMIN_STORES_SQL, storesForAdminEmail } from '../tenant/adminDirectory'
 import { platformRobotsTxt } from '../tenant/storeUrl';
 import { rateLimitBucket, rateLimitedResponse } from './rateLimit';
 import {
-  LOGIN_LINK_MINUTES,
   platformSignInForm,
   platformSignInReply,
   requestSignInLinks,
@@ -153,8 +152,8 @@ describe('the platform host sign-in reply', () => {
       expect(reply.html).toBe(replies[0].html);
       expect(reply.headers).toEqual(replies[0].headers);
     }
-    expect(replies[0].html).toContain('If that account exists, we sent a link.');
-    expect(replies[0].html).toContain(`expires in ${LOGIN_LINK_MINUTES} minutes`);
+    expect(replies[0].html).toContain(SIGNIN_COPY.sent);
+    expect(replies[0].html).toContain(SIGNIN_COPY.codeLife);
   });
 
   it('never contains a store name, slug or hostname, for any address', async () => {
@@ -185,10 +184,12 @@ describe('the platform host sign-in reply', () => {
     expect(platformSignInForm(ACTION).html).toContain('name="email"');
   });
 
-  it('the sign-in form posts to the generic path and asks for nothing but an email', () => {
+  it('the sign-in form posts to the generic path and does not ask which store', () => {
     const html = signInFormBody({ action: ACTION, heading: 'Sign in', label: 'Email' });
     expect(html).toContain('action="/app/login"');
-    expect([...html.matchAll(/<input[^>]*name="([^"]+)"/g)].map((m) => m[1])).toEqual(['email']);
+    expect(html).toContain('name="email"');
+    expect(html).toContain('name="password"');
+    expect(html).not.toContain('name="store"');
   });
 });
 
@@ -205,7 +206,7 @@ describe('the sign-in pages escape what they are given', () => {
     expect(html).not.toContain('<img');
     expect(html).not.toContain('<b>');
     expect(html).toContain('&lt;script&gt;');
-    expect(sentBody('Sign in', 15)).toContain('If that account exists');
+    expect(sentBody('Sign in')).toContain('If that account exists');
   });
 
   it('every way a link can fail shows one message', () => {
@@ -213,7 +214,8 @@ describe('the sign-in pages escape what they are given', () => {
     const verifyPage = readFileSync(new URL('../../pages/app/verify.astro', import.meta.url), 'utf8');
     expect(verifyPage).not.toContain('cannot sign in');
     const opVerify = readFileSync(new URL('../../pages/op/verify.astro', import.meta.url), 'utf8');
-    expect(opVerify).toContain('SIGNIN_COPY.invalidLink');
+    expect(opVerify).toContain('invalidLinkBody');
+    expect(opVerify).not.toContain('startOperatorSession');
   });
 });
 

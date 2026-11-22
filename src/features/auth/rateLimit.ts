@@ -18,11 +18,16 @@ export function rateLimitBucket(
   if (method !== 'POST') return null;
   if (
     pathname === '/app/login' ||
-    // Spending an emailed sign-in or invitation link: the token is HMAC-signed, but guessing is still capped.
+    pathname === '/app/code' ||
+    pathname === '/app/forgot' ||
+    pathname === '/app/reset' ||
     pathname === '/app/verify' ||
     pathname === '/account/login' ||
-    // Operator sign-in on the platform host (src/middleware.ts platformRoute).
+    pathname === '/account/code' ||
     pathname === '/op/login' ||
+    pathname === '/op/code' ||
+    pathname === '/op/forgot' ||
+    pathname === '/op/reset' ||
     pathname === '/op/verify'
   ) {
     return 'auth';

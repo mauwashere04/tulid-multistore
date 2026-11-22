@@ -1,12 +1,5 @@
 ---
 export const prerender = false;
-import { clearSession } from '../../features/auth/adminSession';
-import { audit } from '../../features/auth/audit';
-import { adminPath } from '../../config/addressing';
-// Clears this host's admin session cookie and returns to the sign-in form. Reached only when already
-// authenticated (it's under the protected /app/* path). Other devices stay signed in; "sign out everywhere"
-// lives on /app/users.
-await audit(Astro.locals.admin, 'logout', Astro.locals.admin?.email, undefined, Astro.request);
-clearSession(Astro.cookies);
-return Astro.redirect(adminPath('/login'), 303);
+import { authResponse } from '../../features/auth/flow';
+return authResponse('admin', 'logout', Astro);
 ---

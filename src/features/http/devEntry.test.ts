@@ -33,7 +33,7 @@ describe('platform 404', () => {
     const dev = platformNotFoundHtml(true);
     const prod = platformNotFoundHtml(false);
     for (const html of [dev, prod]) {
-      expect(html).toContain('<h1>Page not found</h1>');
+      expect(html).toContain('>Page not found</h1>');
       expect(html).toContain('tulid platform');
       expect(html).not.toContain('alpha');
       expect(html).not.toContain('/s/');

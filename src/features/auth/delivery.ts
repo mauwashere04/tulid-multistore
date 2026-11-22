@@ -20,6 +20,8 @@ export interface CapturedLink {
   email: string;
   kind: 'login' | 'invite';
   url: string;
+  /** Present only in local capture. Never written to a log line. */
+  code?: string;
 }
 
 const captured: CapturedLink[] = [];

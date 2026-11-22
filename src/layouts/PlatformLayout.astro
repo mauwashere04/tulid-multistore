@@ -26,10 +26,11 @@ const operator = Astro.locals.platformAdmin;
         <a href={operatorPath()} class="font-serif text-xl tracking-tight">tulid platform</a>
         {
           operator && (
-            <form method="POST" action={operatorPath('/logout')} class="flex items-center gap-3 text-xs uppercase tracking-widest text-gray-500">
+            <div class="flex items-center gap-3 text-xs uppercase tracking-widest text-gray-500">
               <span class="normal-case tracking-normal">{operator}</span>
-              <button type="submit" class="hover:text-brand">Sign out</button>
-            </form>
+              <a href={operatorPath('/security')} class="hover:text-brand">Security</a>
+              <a href={operatorPath('/logout')} class="hover:text-brand">Sign out</a>
+            </div>
           )
         }
       </header>

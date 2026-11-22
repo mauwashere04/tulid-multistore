@@ -89,5 +89,12 @@ export function capabilityFor(pathname: string): Capability {
 /** Paths reachable without a session (they establish one). */
 export function isPublicAdminPath(pathname: string): boolean {
   const p = pathname.replace(/\/+$/, '') || '/';
-  return p === '/app/login' || p === '/app/verify' || p === '/app/jump';
+  return (
+    p === '/app/login' ||
+    p === '/app/code' ||
+    p === '/app/forgot' ||
+    p === '/app/reset' ||
+    p === '/app/verify' ||
+    p === '/app/jump'
+  );
 }

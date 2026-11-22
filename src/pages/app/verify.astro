@@ -1,24 +1,14 @@
 ---
 export const prerender = false;
 import { consumeLink, readLink } from '../../features/auth/links';
-import { startUserSession } from '../../features/auth/adminSession';
-import { acceptInvite, getUserByEmail, touchLogin } from '../../features/auth/users';
+import { acceptInvite } from '../../features/auth/users';
 import { audit } from '../../features/auth/audit';
-import { getStoreSettings } from '../../features/settings/db';
-import { tenantDb } from '../../features/tenant/context';
 import { adminPath } from '../../config/addressing';
 import { SIGNIN_HEADERS, confirmBody, invalidLinkBody, neutralDocument } from '../../features/auth/signinPages';
 
-// Landing page for emailed sign-in and invitation links.
-//   GET  /app/verify?token=...  shows a confirmation button only. Mail scanners and link previewers fetch
-//                                 GET URLs, so a GET must not spend the single-use link.
-//   POST /app/verify            spends the link and starts a host-only session.
-//
-// The page is a neutral document (features/auth/signinPages.ts), not the storefront layout, and says nothing about the
-// store. Every way a link can fail (forged, expired, already used, wrong store, account disabled or removed) shows the
-// same page, and so does the platform host for a token that names no store at all, so this page cannot be used to find
-// out which stores or accounts exist.
-const secure = Astro.url.protocol === 'https:';
+// GET never signs anyone in. A login link only opens this page, which tells the person to request a code.
+// An invitation shows a confirm button. POST accepts the invitation and sends them to sign in with a code.
+// It does not start a session.
 let token = Astro.url.searchParams.get('token');
 let failed = false;
 
@@ -26,47 +16,29 @@ if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   token = String(form.get('token') ?? '');
   const payload = await consumeLink(token);
-  if (!payload) {
+  if (!payload || payload.k !== 'invite') {
     failed = true;
-  } else if (payload.k === 'login') {
-    const user = await getUserByEmail(payload.e);
-    if (!user || user.status !== 'active') {
-      failed = true;
-      await audit(null, 'login_failed', payload.e, 'no active user', Astro.request);
-    } else {
-      await startUserSession(Astro.cookies, user, secure);
-      await touchLogin(user.id);
-      await audit(user, 'login', user.email, undefined, Astro.request);
-      return Astro.redirect(adminPath(), 303);
-    }
   } else {
-    // Invitation. The signed payload carries the role the issuer was allowed to grant.
     const user = await acceptInvite(payload.e, payload.r ?? 'staff');
-    await startUserSession(Astro.cookies, user, secure);
-    await touchLogin(user.id);
     await audit(user, 'invite_accepted', user.email, { role: user.role }, Astro.request);
-    const settings = await getStoreSettings(tenantDb());
-    return Astro.redirect(user.role === 'owner' && !settings.setupComplete ? adminPath('/setup') : adminPath(), 303);
+    return Astro.redirect(`${adminPath('/login')}?email=${encodeURIComponent(user.email)}`, 303);
   }
 }
 
-// Preview for the confirmation page: signature and expiry only, nothing is spent.
 const preview = failed ? null : await readLink(token);
 const login = adminPath('/login');
-const body = preview
-  ? confirmBody({
-      heading: preview.k === 'invite' ? 'Accept your invitation' : 'Sign in',
-      action: adminPath('/verify'),
-      token: token ?? '',
-      summary:
-        preview.k === 'invite'
-          ? `Join as ${preview.r ?? 'staff'} using ${preview.e}.`
-          : `Continue to the admin as ${preview.e}.`,
-      button: preview.k === 'invite' ? 'Accept invitation' : 'Continue',
-    })
-  : invalidLinkBody('Sign in', login);
+const body =
+  preview && preview.k === 'invite'
+    ? confirmBody({
+        heading: 'Accept your invitation',
+        action: adminPath('/verify'),
+        token: token ?? '',
+        summary: `Join as ${preview.r ?? 'staff'} using ${preview.e}. Then sign in with a code and set a password.`,
+        button: 'Accept invitation',
+      })
+    : invalidLinkBody('Sign in', login);
 
-const html = neutralDocument('Sign in', body);
+const html = neutralDocument(preview?.k === 'invite' ? 'Accept your invitation' : 'Sign in', body);
 for (const [name, value] of Object.entries(SIGNIN_HEADERS)) Astro.response.headers.set(name, value);
 ---
 

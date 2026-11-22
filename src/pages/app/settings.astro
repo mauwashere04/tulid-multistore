@@ -412,7 +412,7 @@ const baseFeatureRows: { key: string; label: string; desc: string; on: boolean }
   {
     key: 'accounts_enabled',
     label: 'Customer accounts',
-    desc: 'Passwordless (magic-link) customer login. Needs AUTH_SECRET + email configured.',
+    desc: 'Customer sign-in by emailed 6-digit code. Needs AUTH_SECRET. Email delivery is used in production.',
     on: settings.accountsEnabled ?? cfg.features.accounts,
   },
   {

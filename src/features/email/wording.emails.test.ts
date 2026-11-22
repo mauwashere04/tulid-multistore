@@ -111,7 +111,7 @@ const CASES: Case[] = [
   {
     kind: 'customer_sign_in',
     build: (w) => loginLinkEmail('buyer@example.com', SIGN_IN_LINK, 'Acme', w),
-    tags: { store_name: 'Acme', customer_email: 'buyer@example.com', expires_in: '15 minutes' },
+    tags: { store_name: 'Acme', customer_email: 'buyer@example.com', expires_in: '10 minutes' },
   },
 ];
 
@@ -191,10 +191,10 @@ describe('the built-in text is what these emails always said', () => {
     const msg = CASES[5].build();
     expect(msg.subject).toBe('Sign in to Acme');
     expect(msg.text).toBe(
-      `Click to sign in to Acme:\n\n${SIGN_IN_LINK}\n\nThis link expires in 15 minutes. If you didn't request it, ignore this email.`,
+      `Your code\n\n${SIGN_IN_LINK}\n\nIf you didn't request this, you can ignore this email.`,
     );
-    expect(msg.html).toContain('This link expires in 15 minutes and can only be used once.');
-    expect(msg.html).toContain("If you didn't request this, you can safely ignore this email.");
+    expect(msg.html).toContain('Codes last 10 minutes and work once. Opening the page does not sign you in.');
+    expect(msg.html).toContain("If you didn't request this, you can ignore this email.");
   });
 
   it.each(CASES)('$kind: the catalog templates are the built-in text, so the admin page shows the truth', ({ kind, build, tags }) => {
@@ -353,6 +353,6 @@ describe('emails with more than one built-in form', () => {
 
   it('the sign-in expiry tag says how long the link works', () => {
     const msg = CASES[5].build(wordingOf('customer_sign_in', { intro: 'Quick: it works for {{expires_in}}.' }));
-    expect(msg.html).toContain('Quick: it works for 15 minutes.');
+    expect(msg.html).toContain('Quick: it works for 10 minutes.');
   });
 });

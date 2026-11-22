@@ -71,6 +71,19 @@ function resolve(host: string, url: string, extra: Partial<AddressInput> = {}): 
   return resolveAddress({ host, pathname: u.pathname, searchParams: u.searchParams, baseOrigin: '', ...extra }, platform);
 }
 const signedFor = (tenantId: string) => `${b64urlEncode(JSON.stringify({ s: tenantId, u: 1 }))}.deadbeef`;
+
+async function sessionFor(tenantId: string): Promise<string> {
+  const id = `s-${tenantId}-${Math.random().toString(36).slice(2, 8)}`;
+  const now = Math.floor(Date.now() / 1000);
+  await platform
+    .prepare(
+      `INSERT INTO auth_sessions (id, kind, email, purpose, active_tenant_id, via_platform, created_at, last_seen_at, absolute_expires_at)
+       VALUES (?1, 'admin', ?2, 'session', ?3, 0, ?4, ?4, ?5)`,
+    )
+    .bind(id, `${tenantId}@example.test`, tenantId, now, now + 7 * 24 * 3600)
+    .run();
+  return id;
+}
 const idOf = (a: Address) => (a.kind === 'tenant' ? a.tenant.id : null);
 
 describe('creating a slug-only store', () => {
@@ -148,7 +161,7 @@ describe('a store with no hostname is fully reachable at /s/<slug>', () => {
   });
 
   it('serves its admin through /app: by session, and by the token of an emailed link (never by ?store=<slug>)', async () => {
-    const withSession = await resolve(PLATFORM_HOST, '/app/orders', { adminCookie: signedFor('mugs') });
+    const withSession = await resolve(PLATFORM_HOST, '/app/orders', { adminCookie: await sessionFor('mugs') });
     expect(withSession).toMatchObject({ kind: 'tenant', mode: 'path', area: 'admin', inner: '/app/orders' });
     expect(idOf(withSession)).toBe('mugs');
 
@@ -286,7 +299,7 @@ describe('adding, changing and clearing a domain later', () => {
     expect(await resolve(PLATFORM_HOST, '/s/rover/products/mug')).toEqual({ kind: 'redirect', to: 'https://rover.example.com/products/mug' });
     expect(await resolve(PLATFORM_HOST, '/s/rover')).toEqual({ kind: 'redirect', to: 'https://rover.example.com/' });
     // The admin moves with it; API calls and webhooks keep answering in place, because a provider will not follow a redirect.
-    expect(await resolve(PLATFORM_HOST, '/app/orders', { adminCookie: signedFor('rover') })).toEqual({ kind: 'redirect', to: 'https://rover.example.com/app/orders' });
+    expect(await resolve(PLATFORM_HOST, '/app/orders', { adminCookie: await sessionFor('rover') })).toEqual({ kind: 'redirect', to: 'https://rover.example.com/app/orders' });
     expect(await resolve(PLATFORM_HOST, '/api/v1/stores/rover/products')).toMatchObject({ kind: 'tenant', area: 'api' });
     expect(await resolve(PLATFORM_HOST, '/hooks/rover/stripe')).toMatchObject({ kind: 'tenant', area: 'hook' });
     // Its own /s/ address on its own domain goes to the short form.

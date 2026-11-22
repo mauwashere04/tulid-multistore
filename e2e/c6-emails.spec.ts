@@ -77,7 +77,7 @@ test('the customer sign-in email can be reworded too, and a merge tag can be ins
   await expect(subject).toHaveValue('E2E sign in to {{store_name}}');
   await form.getByLabel('Heading', { exact: true }).fill(`E2E welcome back ${id}`);
   await form.getByRole('button', { name: /^Save the/ }).click();
-  await expect(page.locator('[data-flash]')).toHaveText('Customer sign-in link saved.');
+  await expect(page.locator('[data-flash]')).toHaveText('Customer sign-in code saved.');
   await expect(section(page, 'customer_sign_in').getByRole('complementary').locator('[data-preview="subject"]')).toHaveText(`E2E sign in to ${activeStore().name}`);
   await expect(section(page, 'customer_sign_in').getByRole('complementary').locator('[data-preview="heading"]')).toHaveText(`E2E welcome back ${id}`);
 });

@@ -1,17 +1,19 @@
 import type { APIRoute } from 'astro';
+import { authResponse } from '../../features/auth/flow';
 import { platformAudit } from '../../features/platform/actions';
-import { bumpPlatformVersion, clearOperatorSession } from '../../features/platform/platformAuth';
-import { operatorPath } from '../../config/addressing';
+import { deleteOtherSessions } from '../../features/auth/store';
 
 export const prerender = false;
 
-// POST /op/logout   clears this browser's session. With everywhere=1 it also ends every operator session.
-// (The middleware has already required a valid operator session and a same-origin POST.)
-export const POST: APIRoute = async ({ cookies, locals, redirect, request }) => {
-  const operator = locals.platformAdmin ?? 'unknown';
-  const form = await request.formData().catch(() => null);
-  if (form?.get('everywhere') === '1') await bumpPlatformVersion();
-  clearOperatorSession(cookies);
+export const GET: APIRoute = (context) => authResponse('operator', 'logout', context);
+
+// POST /op/logout clears this browser's session. everywhere=1 also ends every operator session for this email.
+export const POST: APIRoute = async (context) => {
+  const operator = context.locals.platformAdmin ?? 'unknown';
+  const form = await context.request.clone().formData().catch(() => null);
+  if (form?.get('everywhere') === '1' && operator !== 'unknown') {
+    await deleteOtherSessions('operator', operator, null);
+  }
   await platformAudit(operator, 'logout', null, form?.get('everywhere') === '1' ? { everywhere: true } : undefined);
-  return redirect(operatorPath('/login'), 303);
+  return authResponse('operator', 'logout', context);
 };

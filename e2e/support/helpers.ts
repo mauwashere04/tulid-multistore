@@ -2,9 +2,9 @@ import { expect, type APIRequestContext, type Page, type TestInfo } from '@playw
 import { deflateSync } from 'node:zlib';
 import { join } from 'node:path';
 import { signSession } from '../../tools/lib/links.mjs';
-import { PLATFORM_ORIGIN, STORE_A, STORE_B } from './fixtures.mjs';
+import { DEV_PASSWORD, PLATFORM_ORIGIN, STORE_A, STORE_B } from './fixtures.mjs';
 
-export { B_IDS, BOTH_OWNER, OPERATOR, PLATFORM_ORIGIN, STORE_A, STORE_B, authAccount } from './fixtures.mjs';
+export { B_IDS, BOTH_OWNER, DEV_PASSWORD, OPERATOR, PLATFORM_ORIGIN, STORE_A, STORE_B, authAccount, operatorEmail } from './fixtures.mjs';
 
 export interface Store {
   slug: string;
@@ -41,17 +41,17 @@ export const authFile = (persona: 'operator') => join(AUTH_DIR, `${persona}.json
 
 const SESSION_TTL = 7 * 24 * 60 * 60;
 
-/** Host-only admin_session cookie (path /app). A slug-only store's cookie is on the platform host. */
+/** Opaque admin session cookie (sp-app, Path=/). A slug-only store's cookie is on the platform host. */
 export function sessionFor(store: Store, ttlSeconds = SESSION_TTL) {
   const value = signSession({ slug: store.slug, userId: store.userId, role: 'owner', version: 1, ttlSeconds });
   const domain = store.host ? store.host.replace(/:\d+$/, '') : 'platform.localhost';
   return {
     cookies: [
       {
-        name: 'admin_session',
+        name: 'sp-app',
         value,
         domain,
-        path: '/app',
+        path: '/',
         httpOnly: true,
         secure: false,
         sameSite: 'Lax' as const,
@@ -109,8 +109,8 @@ export async function requestLink(
   const known = new Set((await capturedLinks(request, opts.who, opts.linksEmail ?? opts.email)).map((l) => l.url));
   await page.goto(opts.loginUrl);
   await emailField(page).fill(opts.email);
-  await page.getByRole('button', { name: /sign-in link/i }).click();
-  await expect(page.getByText('If that account exists, we sent a link.')).toBeVisible();
+  await page.getByRole('button', { name: 'Email me a code' }).click();
+  await expect(page.getByText('If that account exists, we sent a code.')).toBeVisible();
   let fresh: CapturedLink | undefined;
   await expect
     .poll(
@@ -132,14 +132,16 @@ export async function spendLink(page: Page, url: string): Promise<void> {
   await page.getByRole('button', { name: 'Continue' }).click();
 }
 
-/** Full real sign-in: request the link, open it, confirm. Leaves the page signed in. */
+/** Sign in with the documented local password. Leaves the page on `landing`. */
 export async function signIn(
   page: Page,
-  request: APIRequestContext,
-  opts: { loginUrl: string; who: Store | 'operator'; email: string; landing: RegExp },
+  _request: APIRequestContext,
+  opts: { loginUrl: string; who: Store | 'operator'; email: string; landing: RegExp; password?: string },
 ): Promise<void> {
-  const url = await requestLink(page, request, opts);
-  await spendLink(page, url);
+  await page.goto(opts.loginUrl);
+  await page.locator('#email').fill(opts.email);
+  await page.locator('#password').fill(opts.password ?? DEV_PASSWORD);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(opts.landing);
 }
 

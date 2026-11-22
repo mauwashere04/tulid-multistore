@@ -4,7 +4,8 @@
 //   token = base64url(JSON payload) + "." + hex(HMAC-SHA256(derivedHexString as UTF-8 key, base64url part))
 // tools/auth-check.mjs proves they agree by having the running Worker accept an invite made here.
 import { createHmac, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,14 +43,47 @@ export function signPlatformCookie({ role = 'platform', email = 'operator@tulid.
   return `${body}.${sign(derive(secret, 'psession', '_platform'), body)}`;
 }
 
+/** The local pooled D1 file that holds auth_sessions. Never a remote database. */
+function poolSqlite() {
+  const dir = join(root, '.wrangler', 'state', 'v3', 'd1', 'miniflare-D1DatabaseObject');
+  if (!existsSync(dir)) throw new Error('local D1 directory is missing');
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith('.sqlite') || name === 'metadata.sqlite') continue;
+    const file = join(dir, name);
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      const table = db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'auth_sessions'").get();
+      if (table) return file;
+    } finally {
+      db.close();
+    }
+  }
+  throw new Error('local D1 has no auth_sessions table');
+}
+
 /**
- * Mirror of src/features/auth/adminSession.ts signSession. Payload key order is s, u, r, v, x.
- * The key is derive(AUTH_SECRET, 'session', slug): hex(HMAC-SHA256(AUTH_SECRET, `session:${slug}`)), then HMAC-SHA256
- * of that hex string (UTF-8) over the base64url body.
+ * Mint an admin session the Worker will accept. The cookie value is an opaque id. The row is inserted into the
+ * local pooled database (auth_sessions), bound to this store. role, version, ttl and secret are ignored: expiry
+ * lives on the row (7 days) and the email comes from admin_users.
  */
-export function signSession({ slug, userId, role, version, ttlSeconds, secret = devAuthSecret() }) {
-  const body = enc({ s: slug, u: userId, r: role, v: version, x: Math.floor(Date.now() / 1000) + ttlSeconds });
-  return `${body}.${sign(derive(secret, 'session', slug), body)}`;
+export function signSession({ slug, userId }) {
+  const idNum = Number(userId);
+  if (!Number.isInteger(idNum)) throw new Error(`signSession: userId must be an integer, got ${userId}`);
+  const db = new DatabaseSync(poolSqlite());
+  try {
+    db.exec('PRAGMA busy_timeout = 5000');
+    const row = db.prepare('SELECT email FROM admin_users WHERE tenant_id = ? AND id = ?').get(String(slug), idNum);
+    if (!row?.email) throw new Error(`signSession: no admin user ${idNum} on ${slug}`);
+    const id = randomBytes(32).toString('base64url');
+    const now = Math.floor(Date.now() / 1000);
+    db.prepare(
+      `INSERT INTO auth_sessions (id, kind, email, purpose, active_tenant_id, via_platform, created_at, last_seen_at, absolute_expires_at)
+       VALUES (?, 'admin', ?, 'session', ?, 0, ?, ?, ?)`,
+    ).run(id, String(row.email), String(slug), now, now, now + 7 * 24 * 3600);
+    return id;
+  } finally {
+    db.close();
+  }
 }
 
 /** Mirror of src/features/platform/jump.ts signJump, for forging expired or foreign tokens in checks. */
