@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SIGNIN_COPY } from './signinPages';
 import {
+  asStoreScreen,
   clearDevCodes,
   operatorCodeScreen,
   operatorDevCode,
@@ -24,7 +25,7 @@ describe('operator dev hints stay off in production', () => {
 
   it('the sign-in page only prints the hint from the dev gate', () => {
     const src = readFileSync(new URL('../../components/op/OperatorAuth.astro', import.meta.url), 'utf8');
-    expect(src).toContain('operatorDevHint(import.meta.env.DEV === true && screen.devHint)');
+    expect(src).toContain('operatorDevHint(import.meta.env.DEV === true && screen.devHint, screen.devEmail)');
     expect(src).toContain('operatorDevCode(import.meta.env.DEV === true, screen.devCode)');
     expect(src).not.toContain('local-dev-password-1');
   });
@@ -32,6 +33,20 @@ describe('operator dev hints stay off in production', () => {
   it('returns the local hint only when dev is true', () => {
     expect(operatorDevHint(true)).toEqual({ email: 'operator@tulid.test', password: 'local-dev-password-1' });
     expect(login(true).devHint).toBe(true);
+  });
+
+  it('does not put a store fill-in on a production store screen', () => {
+    expect(operatorDevHint(false, 'owner@shop.test')).toBeNull();
+    const quiet = asStoreScreen(login(false), { name: 'Shop', domain: 'shop.test' }, 'owner@shop.test');
+    expect(quiet.heading).toBe('Sign in to your store');
+    expect(quiet.devEmail).toBeNull();
+    expect(quiet.devCode).toBeNull();
+    expect(JSON.stringify(quiet)).not.toContain('owner@shop.test');
+    expect(JSON.stringify(quiet)).not.toContain('local-dev-password-1');
+    expect(JSON.stringify(quiet)).not.toContain('Fill in');
+    const live = asStoreScreen(login(true), { name: 'Shop', domain: 'shop.test' }, 'owner@shop.test');
+    expect(operatorDevHint(true, live.devEmail)).toEqual({ email: 'owner@shop.test', password: 'local-dev-password-1' });
+    expect(operatorDevCode(false, '123456')).toBeNull();
   });
 
   it('does not reveal a code when dev is false', () => {

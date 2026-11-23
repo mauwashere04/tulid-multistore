@@ -3,131 +3,304 @@ import { tenantDb } from '../../features/tenant/context';
 import AdminLayout from '../../layouts/AdminLayout.astro';
 import { formatPrice, getConfig } from '../../config';
 import { countAllProducts, lowStockProducts } from '../../features/products/db';
-import { listOrders, orderStats, dailyOrderTotals } from '../../features/orders/db';
+import {
+  listOrders,
+  orderStats,
+  dailyOrderTotals,
+  topSellingProducts,
+  countOrders,
+  countUnresolvedInventoryExceptions,
+} from '../../features/orders/db';
 import { countCustomers } from '../../features/customers/db';
+import { orderFilterClause } from '../../features/orders/filter';
 import { orderReference } from '../../features/orders/number';
-import RevenueChart from '../../components/RevenueChart.astro';
+import { paymentsInDemoMode } from '../../features/payments';
+import { shippingFor } from '../../features/shipping/effective';
 import { adminPath } from '../../config/addressing';
+import Button from '../../components/sp/Button.astro';
+import KpiCard from '../../components/sp/KpiCard.astro';
 
-// First-run onboarding: bounce to the setup wizard until it's been completed.
-// (settings is populated by middleware; absent/incomplete → wizard.)
-if (!Astro.locals.settings?.setupComplete) return Astro.redirect(adminPath('/setup'), 302);
-
-const stats = await orderStats(tenantDb());
-const productCount = await countAllProducts(tenantDb());
-const customerCount = await countCustomers(tenantDb());
-const daily = await dailyOrderTotals(tenantDb(), 14);
-const recent = await listOrders(tenantDb(), 5);
-const lowStock = await lowStockProducts(tenantDb(), 5, 8);
+const db = tenantDb();
+const previewNew = import.meta.env.DEV === true && Astro.url.searchParams.get('preview') === 'new';
+const stats = await orderStats(db);
+const productCount = await countAllProducts(db);
+const customerCount = await countCustomers(db);
+const daily = await dailyOrderTotals(db, 14);
+const recent = await listOrders(db, 5);
+const tops = await topSellingProducts(db, 5);
+const lowStock = await lowStockProducts(db, 5, 8);
+const unfulfilled = await countOrders(
+  db,
+  orderFilterClause({ status: null, fulfillment: 'unfulfilled', method: null, review: false }),
+);
+const inventoryExceptions = await countUnresolvedInventoryExceptions(db);
 const onCfg = getConfig().orderNumber;
+const settings = Astro.locals.settings;
+const tenant = Astro.locals.tenant;
+const theme = Astro.locals.theme;
+const domain = tenant?.hostnames[0] || (tenant ? `/s/${tenant.urlSlug}` : '');
+const fresh = previewNew || stats.count === 0;
+const chart = previewNew ? daily.map((day) => ({ ...day, orders: 0, total_cents: 0 })) : daily;
+const orders = previewNew ? [] : recent;
+const ranked = previewNew ? [] : tops;
+const peak = chart.reduce((max, day) => Math.max(max, day.total_cents), 0);
+const average = stats.count > 0 ? Math.round(stats.revenue_cents / stats.count) : 0;
+const when = new Intl.DateTimeFormat('en-GB', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  timeZone: 'UTC',
+}).format(new Date());
+const sub = fresh
+  ? domain
+    ? `Your store is live at ${domain}`
+    : when
+  : domain
+    ? `${when} · ${domain}`
+    : when;
+const paymentsReady = Boolean(settings) && !paymentsInDemoMode(settings!);
+const shippingIssue = shippingFor(settings).issue;
 
-const cards = [
+const attention: { href: string; title: string; detail: string }[] = [];
+if (unfulfilled > 0) {
+  attention.push({
+    href: adminPath('/orders'),
+    title: `${unfulfilled} order${unfulfilled === 1 ? '' : 's'} to fulfil`,
+    detail: 'Unfulfilled',
+  });
+}
+if (lowStock.length > 0) {
+  attention.push({
+    href: adminPath('/products?sort=stock&dir=asc'),
+    title: `${lowStock.length} product${lowStock.length === 1 ? '' : 's'} low on stock`,
+    detail: lowStock.map((product) => product.name).join(', '),
+  });
+}
+if (inventoryExceptions > 0) {
+  attention.push({
+    href: adminPath('/orders#inventory-exceptions'),
+    title: 'Inventory needs a look',
+    detail: `${inventoryExceptions} paid line${inventoryExceptions === 1 ? '' : 's'} could not be fully deducted`,
+  });
+}
+if (settings && paymentsInDemoMode(settings)) {
+  attention.push({
+    href: adminPath('/settings') + '#payments',
+    title: 'Only demo checkout can take payment',
+    detail: 'No real payment method is configured',
+  });
+}
+if (shippingIssue) {
+  attention.push({
+    href: adminPath('/shipping'),
+    title: 'Shipping checkout is blocked',
+    detail: shippingIssue.reason,
+  });
+}
+
+const setup = [
   {
-    label: 'Net revenue',
-    value: formatPrice(stats.revenue_cents),
-    sub: stats.refunded_cents > 0 ? `${formatPrice(stats.refunded_cents)} refunded` : null,
+    title: 'Add a product',
+    detail: productCount > 0 ? `${productCount} in the catalog` : 'Nothing in the catalog yet',
+    href: adminPath('/products'),
+    action: productCount > 0 ? 'Review' : 'Add a product',
+    done: productCount > 0,
   },
-  { label: 'Orders', value: String(stats.count), sub: null },
-  { label: 'Products', value: String(productCount), sub: null },
-  { label: 'Customers', value: String(customerCount), sub: null },
+  {
+    title: 'Pick a theme',
+    detail: theme ? `${theme.name} is live` : 'No live theme yet',
+    href: adminPath('/theme'),
+    action: theme ? 'Review' : 'Choose a theme',
+    done: Boolean(theme),
+  },
+  {
+    title: 'Set up payments',
+    detail: paymentsReady ? 'A real payment method is on' : 'Demo checkout is the only way to pay',
+    href: `${adminPath('/settings')}#payments`,
+    action: paymentsReady ? 'Review' : 'Set up payments',
+    done: paymentsReady,
+  },
+  {
+    title: 'Domain',
+    detail: tenant?.hostnames[0] ? tenant.hostnames[0] : domain ? `Reachable at ${domain}` : 'No address on file',
+    href: '/',
+    action: 'View store',
+    done: (tenant?.hostnames.length ?? 0) > 0,
+  },
 ];
+const topMax = ranked.reduce((max, row) => Math.max(max, row.units), 0);
 ---
 
-<AdminLayout title="Dashboard" active="dashboard">
-  <h1 class="mb-8 font-serif text-3xl tracking-tight">Dashboard</h1>
+<AdminLayout title="Home" active="dashboard">
+  <div class="stack">
+    <div class="ph">
+      <div>
+        <h1>Home</h1>
+        <p class="sub">{sub}</p>
+      </div>
+      <div class="acts">
+        <Button href="/" variant="secondary">View store</Button>
+      </div>
+    </div>
 
-  <div class="mb-12 grid grid-cols-2 gap-4 sm:grid-cols-4">
+    <div class="kpi-grid">
+      <KpiCard
+        label="Net revenue"
+        value={formatPrice(stats.revenue_cents)}
+        delta={stats.count === 0 ? 'No sales yet' : stats.refunded_cents > 0 ? `${formatPrice(stats.refunded_cents)} refunded` : ''}
+        flat={stats.count === 0 || stats.refunded_cents > 0}
+      />
+      <KpiCard label="Orders" value={String(stats.count)} delta={stats.count === 0 ? 'No sales yet' : ''} flat={stats.count === 0} />
+      <KpiCard
+        label="Average order"
+        value={formatPrice(average)}
+        delta={stats.count === 0 ? 'No sales yet' : ''}
+        flat={stats.count === 0}
+      />
+      <KpiCard label="Customers" value={String(customerCount)} />
+    </div>
+
     {
-      cards.map((c) => (
-        <div class="rounded-lg border border-line p-5">
-          <p class="text-xs uppercase tracking-widest text-gray-400">{c.label}</p>
-          <p class="mt-2 font-serif text-2xl tabular-nums">{c.value}</p>
-          {c.sub && <p class="mt-1 text-xs tabular-nums text-gray-400">{c.sub}</p>}
-        </div>
-      ))
+      fresh && (
+        <section class="card">
+          <div class="card-h"><h2>Set up your store</h2></div>
+          <div class="card-b">
+            <ol class="steps">
+              {
+                setup.map((step) => (
+                  <li class={step.done ? 'done' : undefined}>
+                    <span>
+                      <b>{step.title}{step.done ? ' · Done' : ''}</b>
+                      <span>{step.detail}</span>
+                    </span>
+                    <Button variant="secondary" size="sm" href={step.href}>{step.action}</Button>
+                  </li>
+                ))
+              }
+            </ol>
+          </div>
+        </section>
+      )
     }
-  </div>
 
-  <div class="mb-12 rounded-lg border border-line p-5">
-    <RevenueChart data={daily} />
-  </div>
+    <div class="split">
+      <section class="card">
+        <div class="card-h">
+          <h2>Revenue</h2>
+          <span class="s2">Last 14 days</span>
+        </div>
+        <div class="card-b">
+          <div class="bars" role="img" aria-label={peak > 0 ? `Revenue per day for the last 14 days. Peak ${formatPrice(peak)}.` : 'Revenue per day for the last 14 days. No sales yet.'}>
+            {
+              chart.map((day, index) => (
+                <i
+                  class={index === chart.length - 1 ? 'today' : undefined}
+                  style={`height:${peak > 0 ? Math.max(4, Math.round((day.total_cents / peak) * 100)) : 0}%`}
+                  title={`${day.day}: ${formatPrice(day.total_cents)}`}
+                />
+              ))
+            }
+          </div>
+          <p class="s2 chart-note">{peak > 0 ? `Peak day ${formatPrice(peak)}` : 'Your first sale will show here'}</p>
+        </div>
+      </section>
 
-  <div class="grid gap-12 lg:grid-cols-2">
-    <section>
-      <div class="mb-3 flex items-baseline justify-between">
-        <h2 class="text-xs uppercase tracking-widest text-gray-400">Recent orders</h2>
-        <a href={adminPath('/orders')} class="text-xs uppercase tracking-widest text-accent hover:underline">
-          View all
-        </a>
-      </div>
-      <table class="w-full text-left text-sm">
-        <tbody>
+      <section class="card">
+        <div class="card-h"><h2>Needs attention</h2></div>
+        <div class="card-b">
           {
-            recent.map((o) => (
-              <tr class="border-b border-line">
-                <td class="py-2 pr-4">
-                  <a
-                    href={adminPath(`/orders/${o.public_id}`)}
-                    class="text-accent tabular-nums hover:underline"
-                  >
-                    #{orderReference(o.public_id, o.id, onCfg)}
-                  </a>
-                </td>
-                <td class="py-2 pr-4 text-gray-500">{o.email ?? '—'}</td>
-                <td class="py-2 text-right tabular-nums">
-                  {formatPrice(o.amount_total_cents, o.currency)}
-                </td>
-              </tr>
-            ))
-          }
-          {
-            recent.length === 0 && (
-              <tr>
-                <td class="py-6 text-center text-gray-400">No orders yet.</td>
-              </tr>
+            attention.length === 0 ? (
+              <p class="s2">Nothing needs attention right now.</p>
+            ) : (
+              <ul class="attn">
+                {attention.map((item) => (
+                  <li>
+                    <a href={item.href}>
+                      <span><b>{item.title}</b><span>{item.detail}</span></span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
             )
           }
-        </tbody>
-      </table>
-    </section>
+        </div>
+      </section>
+    </div>
 
-    <section>
-      <div class="mb-3 flex items-baseline justify-between">
-        <h2 class="text-xs uppercase tracking-widest text-gray-400">Low stock</h2>
-        <a
-          href={adminPath('/products?sort=stock&dir=asc')}
-          class="text-xs uppercase tracking-widest text-accent hover:underline"
-        >
-          View all
-        </a>
-      </div>
-      <table class="w-full text-left text-sm">
-        <tbody>
+    <div class="split">
+      <section class="card">
+        <div class="card-h">
+          <h2>Recent orders</h2>
+          <Button href={adminPath('/orders')} variant="ghost" size="sm">View all</Button>
+        </div>
+        {
+          orders.length === 0 ? (
+            <div class="card-b"><p class="s2">No orders yet.</p></div>
+          ) : (
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Customer</th>
+                  <th>Status</th>
+                  <th class="n">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {
+                  orders.map((order) => (
+                    <tr>
+                      <td>
+                        <a class="rl" href={adminPath(`/orders/${order.public_id}`)}>
+                          #{orderReference(order.public_id, order.id, onCfg)}
+                        </a>
+                      </td>
+                      <td class="s2">{order.email ?? '—'}</td>
+                      <td class="s2">{order.fulfillment_status === 'fulfilled' ? 'Fulfilled' : 'Unfulfilled'}</td>
+                      <td class="n money">{formatPrice(order.amount_total_cents, order.currency)}</td>
+                    </tr>
+                  ))
+                }
+              </tbody>
+            </table>
+          )
+        }
+      </section>
+
+      <section class="card">
+        <div class="card-h">
+          <h2>Top products</h2>
+          <Button href={adminPath('/products')} variant="ghost" size="sm">View all</Button>
+        </div>
+        <div class="card-b">
           {
-            lowStock.map((p) => (
-              <tr class="border-b border-line">
-                <td class="py-2 pr-4">
-                  <a href={adminPath(`/products/${p.public_id}/edit`)} class="hover:text-brand">
-                    {p.name}
-                  </a>
-                </td>
-                <td class="py-2 text-right tabular-nums">
-                  <span class={0 >= p.stock ? 'text-red-600' : 'text-amber-700'}>
-                    {p.stock} left
-                  </span>
-                </td>
-              </tr>
-            ))
-          }
-          {
-            lowStock.length === 0 && (
-              <tr>
-                <td class="py-6 text-center text-gray-400">Everything's well-stocked.</td>
-              </tr>
+            ranked.length === 0 ? (
+              <p class="s2">No sales yet.</p>
+            ) : (
+              <ol class="rank">
+                {
+                  ranked.map((row, index) => (
+                    <li>
+                      <span class="idx">{String(index + 1).padStart(2, '0')}</span>
+                      <span>
+                        {
+                          row.public_id ? (
+                            <a class="rl" href={adminPath(`/products/${row.public_id}/edit`)}>{row.name}</a>
+                          ) : (
+                            <b>{row.name}</b>
+                          )
+                        }
+                        <span class="bar" aria-hidden="true"><i style={`width:${topMax > 0 ? Math.max(8, Math.round((row.units / topMax) * 100)) : 0}%`}></i></span>
+                      </span>
+                      <span class="n">{row.units} sold · {formatPrice(row.cents)}</span>
+                    </li>
+                  ))
+                }
+              </ol>
             )
           }
-        </tbody>
-      </table>
-    </section>
+        </div>
+      </section>
+    </div>
   </div>
 </AdminLayout>

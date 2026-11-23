@@ -70,7 +70,11 @@ test('password sign-in on /app, then sign out, and /app asks for a sign-in again
   await screen(page, testInfo, 'app-login');
   await signInWithPassword(page, `${A.origin}/app/login`, email);
   await expect(page).toHaveURL(`${A.origin}/app`);
-  await page.getByRole('link', { name: 'Log out' }).click();
+  await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('link', { name: 'Sign out', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Sign out' })).toBeVisible();
   await screen(page, testInfo, 'logout-confirm');
   await page.getByRole('button', { name: 'Sign out' }).click();
@@ -110,14 +114,16 @@ test('operator signs in from /op/login and lands on the stores dashboard @smoke'
 test('store admin signs in with the on-page code, on its own host and on the platform host', async ({ page }, testInfo) => {
   const hostCode = await requestCode(page, `${A.origin}/app/login`, authAccount('both', testInfo.project.name));
   expect(hostCode).toMatch(/^\d{6}$/);
-  await page.getByRole('button', { name: 'Sign in now' }).click();
+  await page.getByRole('button', { name: 'Fill in code' }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(`${A.origin}/app`);
 
   await page.context().clearCookies();
   const platformCode = await requestCode(page, `${PLATFORM_ORIGIN}/app/login`, authAccount('b', testInfo.project.name));
   expect(platformCode).toMatch(/^\d{6}$/);
   await screen(page, testInfo, 'app-code-sent');
-  await page.getByRole('button', { name: 'Sign in now' }).click();
+  await page.getByRole('button', { name: 'Fill in code' }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(/\/app\/?$/);
   expect(new URL(page.url()).searchParams.has('store')).toBe(false);
   await page.goto(`${PLATFORM_ORIGIN}/app/users`);
@@ -167,13 +173,13 @@ test('auth screens: forgot password, code entry, a bad code, and the platform 40
 
   await page.goto(`${PLATFORM_ORIGIN}/app/code`);
   await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Send a new code' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Use a different email' })).toBeVisible();
   await screen(page, testInfo, 'code-entry');
 
   await page.locator('#email').fill(A.owner);
   await page.locator('#code').fill('000000');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByText('That code is invalid, expired, or already used.')).toBeVisible();
+  await expect(page.locator('.note.er')).toHaveText('That code is invalid, expired, or already used.');
   await screen(page, testInfo, 'code-rejected');
 
   await page.goto(`${A.origin}/app/reset`);

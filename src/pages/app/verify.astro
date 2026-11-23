@@ -4,7 +4,9 @@ import { consumeLink, readLink } from '../../features/auth/links';
 import { acceptInvite } from '../../features/auth/users';
 import { audit } from '../../features/auth/audit';
 import { adminPath } from '../../config/addressing';
-import { SIGNIN_HEADERS, confirmBody, invalidLinkBody, neutralDocument } from '../../features/auth/signinPages';
+import OperatorAuth from '../../components/op/OperatorAuth.astro';
+import { asStoreScreen, operatorInvalidScreen, type OperatorScreen } from '../../features/auth/operatorScreen';
+import { SIGNIN_HEADERS, confirmBody, neutralDocument } from '../../features/auth/signinPages';
 
 // GET never signs anyone in. A login link only opens this page, which tells the person to request a code.
 // An invitation shows a confirm button. POST accepts the invitation and sends them to sign in with a code.
@@ -27,19 +29,27 @@ if (Astro.request.method === 'POST') {
 
 const preview = failed ? null : await readLink(token);
 const login = adminPath('/login');
-const body =
-  preview && preview.k === 'invite'
-    ? confirmBody({
-        heading: 'Accept your invitation',
-        action: adminPath('/verify'),
-        token: token ?? '',
-        summary: `Join as ${preview.r ?? 'staff'} using ${preview.e}. Then sign in with a code and set a password.`,
-        button: 'Accept invitation',
-      })
-    : invalidLinkBody('Sign in', login);
-
-const html = neutralDocument(preview?.k === 'invite' ? 'Accept your invitation' : 'Sign in', body);
-for (const [name, value] of Object.entries(SIGNIN_HEADERS)) Astro.response.headers.set(name, value);
+const invite = Boolean(preview && preview.k === 'invite');
+let screen: OperatorScreen | null = null;
+let html = '';
+if (!invite) {
+  const tenant = Astro.locals.tenant;
+  const domain = tenant?.hostnames?.[0] || (tenant ? `/s/${tenant.urlSlug || tenant.slug}` : '');
+  const store = tenant?.name && domain ? { name: tenant.name, domain } : undefined;
+  screen = asStoreScreen(operatorInvalidScreen({ loginHref: login }), store);
+} else if (preview && preview.k === 'invite') {
+  html = neutralDocument(
+    'Accept your invitation',
+    confirmBody({
+      heading: 'Accept your invitation',
+      action: adminPath('/verify'),
+      token: token ?? '',
+      summary: `Join as ${preview.r ?? 'staff'} using ${preview.e}. Then sign in with a code and set a password.`,
+      button: 'Accept invitation',
+    }),
+  );
+  for (const [name, value] of Object.entries(SIGNIN_HEADERS)) Astro.response.headers.set(name, value);
+}
 ---
 
-<Fragment set:html={html} />
+{screen ? <OperatorAuth screen={screen} /> : <Fragment set:html={html} />}

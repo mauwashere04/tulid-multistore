@@ -4,13 +4,14 @@ import Alert from '../sp/Alert.astro';
 import Button from '../sp/Button.astro';
 import PasswordInput from '../sp/PasswordInput.astro';
 import TextInput from '../sp/TextInput.astro';
-import { operatorDevCode, operatorDevHint, type OperatorScreen } from '../../features/auth/operatorScreen';
+import { operatorDevCode, operatorDevHint, platformPanel, type OperatorScreen } from '../../features/auth/operatorScreen';
 
 interface Props {
   screen: OperatorScreen;
 }
 const { screen } = Astro.props;
-const hint = operatorDevHint(import.meta.env.DEV === true && screen.devHint);
+const panel = screen.panel ?? platformPanel();
+const hint = operatorDevHint(import.meta.env.DEV === true && screen.devHint, screen.devEmail);
 const devCode = operatorDevCode(import.meta.env.DEV === true, screen.devCode);
 const form = screen.form;
 ---
@@ -39,10 +40,21 @@ const form = screen.form;
             </svg>
           </span>
           Storepier
-          <small>Platform</small>
+          {panel.kicker && <small>{panel.kicker}</small>}
         </div>
-        <h2>Run every store from one sign-in.</h2>
-        <p>Password first. A 6-digit email code is the other way in.</p>
+        <h2>{panel.headline}</h2>
+        <p>{panel.sub}</p>
+        {
+          panel.store && (
+            <div class="auth-store">
+              <span class="av">{panel.store.name.trim().charAt(0).toUpperCase() || '?'}</span>
+              <span>
+                <b>{panel.store.name}</b>
+                <span>{panel.store.domain}</span>
+              </span>
+            </div>
+          )
+        }
       </div>
       <div class="auth-stage">
         <div class="auth-box">

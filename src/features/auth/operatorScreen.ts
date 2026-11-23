@@ -48,12 +48,60 @@ export interface OperatorScreen {
   extra?: { action: string; hidden: { name: string; value: string }[]; label: string; pending: string };
   /** Envelope shown above the check-email heading. */
   icon?: 'mail';
+  /** Left panel. Omitted on the platform screens, which use the platform wording. */
+  panel?: AuthPanel;
+  /** Local-dev fill-in address. Ignored unless `devHint` is true. */
+  devEmail?: string | null;
+}
+
+export interface AuthPanel {
+  kicker: string;
+  headline: string;
+  sub: string;
+  store?: { name: string; domain: string };
+}
+
+export function platformPanel(): AuthPanel {
+  return {
+    kicker: 'Platform',
+    headline: 'Run every store from one sign-in.',
+    sub: 'Password first. A 6-digit email code is the other way in.',
+  };
+}
+
+export function storePanel(store?: { name: string; domain: string }): AuthPanel {
+  return {
+    kicker: '',
+    headline: 'Run your store from one sign-in.',
+    sub: 'Password first. A 6-digit email code is the other way in.',
+    store,
+  };
+}
+
+/** The store-admin variant of a screen the operator console already describes. */
+export function asStoreScreen(
+  screen: OperatorScreen,
+  store?: { name: string; domain: string },
+  devEmail?: string | null,
+): OperatorScreen {
+  const login = screen.heading === 'Sign in';
+  return {
+    ...screen,
+    heading: login ? 'Sign in to your store' : screen.heading,
+    lead: login
+      ? store
+        ? `Enter the email you use for ${store.name} admin.`
+        : 'Enter the email you use for your store admin.'
+      : screen.lead,
+    panel: storePanel(store),
+    devEmail: screen.devHint ? devEmail ?? null : null,
+  };
 }
 
 /** The quiet local-dev credentials. Empty when `dev` is false, so production HTML cannot include them. */
-export function operatorDevHint(dev: boolean): { email: string; password: string } | null {
+export function operatorDevHint(dev: boolean, email?: string | null): { email: string; password: string } | null {
   if (!dev) return null;
-  return { email: DEV_OPERATOR_EMAIL, password: DEV_OPERATOR_PASSWORD };
+  return { email: email || DEV_OPERATOR_EMAIL, password: DEV_OPERATOR_PASSWORD };
 }
 
 /** The 6-digit code a local dev page may show. Empty unless `dev` is true and the code is 6 digits. */
@@ -264,6 +312,7 @@ export function operatorSecurityScreen(opts: {
   homeHref: string;
   error?: string;
   notice?: string;
+  backLabel?: string;
 }): OperatorScreen {
   const screen = operatorResetScreen({
     action: opts.action,
@@ -272,7 +321,7 @@ export function operatorSecurityScreen(opts: {
     loginHref: opts.homeHref,
     current: true,
   });
-  screen.links = [{ href: opts.homeHref, label: 'Back to stores' }];
+  screen.links = [{ href: opts.homeHref, label: opts.backLabel ?? 'Back to stores' }];
   screen.extra = {
     action: opts.action,
     hidden: [{ name: 'everywhere', value: '1' }],

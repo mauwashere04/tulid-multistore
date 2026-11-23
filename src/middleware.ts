@@ -3,7 +3,7 @@ import type { APIContext, MiddlewareNext } from 'astro';
 import { env } from 'cloudflare:workers';
 import { resolveAdmin } from './features/auth/adminSession';
 import { sessionCookieName } from './features/auth/cookies';
-import { authResponse, type AuthScreen } from './features/auth/flow';
+import { type AuthScreen } from './features/auth/flow';
 import { can, capabilityFor, isPublicAdminPath } from './features/auth/roles';
 import { HAS_PUBLIC_POST_SQL } from './features/blog/db';
 import { toDbTime } from './features/blog/validation';
@@ -38,7 +38,6 @@ import { hstsHeader } from './features/http/hsts';
 import { postedToken, resolveAddress, type Address } from './features/tenant/addressing';
 import { ADDRESSING, getBaseOrigin, toPublicPath, toPublicSrcset, type LinkContext } from './config/addressing';
 import { platformDb, runWithTenant, tenantDb } from './features/tenant/context';
-import { SIGNIN_HEADERS, invalidLinkBody, neutralDocument } from './features/auth/signinPages';
 import { resolveOperator } from './features/platform/platformAuth';
 import { readSession } from './features/auth/store';
 import { PLATFORM_HOST_DEV_PATHS } from './dev-routes/paths';
@@ -467,17 +466,10 @@ function platformAuthScreen(pathname: string): AuthScreen | null {
 }
 
 /**
- * /app sign-in on the shared platform host, when no session has named a store yet.
- * Password and email code, the store switcher, and logout. A link that names no store gets the same neutral page.
+ * Rate limit and origin check for /app sign-in on the platform host, before the page renders.
+ * The page itself draws the screen. A path that is not a sign-in page still goes to login.
  */
-async function platformSignIn(context: APIContext, invalidLink: boolean): Promise<Response> {
-  const login = `${ADDRESSING.adminPrefix}/login`;
-  if (invalidLink) {
-    return new Response(neutralDocument('Sign in', invalidLinkBody('Sign in', login)), {
-      status: 200,
-      headers: { ...SIGNIN_HEADERS },
-    });
-  }
+async function platformSignInGate(context: APIContext): Promise<Response | null> {
   const path = context.url.pathname.replace(/\/+$/, '') || '/';
   if (isForbiddenFormOrigin(context.request, context.url)) {
     return new Response(`Cross-site ${context.request.method} form submissions are forbidden`, { status: 403 });
@@ -490,9 +482,7 @@ async function platformSignIn(context: APIContext, invalidLink: boolean): Promis
       console.error(JSON.stringify({ event: 'rate_limit_error', bucket, path, message: error instanceof Error ? error.message : String(error) }));
     }
   }
-  const screen = platformAuthScreen(path);
-  if (!screen) return context.redirect(login, 303);
-  return authResponse('admin', screen, context);
+  return null;
 }
 
 interface RewriterElement {
@@ -631,8 +621,15 @@ const addressing = defineMiddleware(async (context, next) => {
     case 'landing':
       // There is no public landing page yet: the platform host's front door is the operator console.
       return withSecurityHeaders(redirectTo(context, ADDRESSING.operatorPrefix, true), context.request, address);
-    case 'platform-signin':
-      return withSecurityHeaders(await platformSignIn(context, address.invalidLink === true), context.request, address);
+    case 'platform-signin': {
+      const gated = await platformSignInGate(context);
+      if (gated) return withSecurityHeaders(gated, context.request, address);
+      const path = context.url.pathname.replace(/\/+$/, '') || '/';
+      if (!address.invalidLink && !platformAuthScreen(path)) {
+        return withSecurityHeaders(context.redirect(`${ADDRESSING.adminPrefix}/login`, 303), context.request, address);
+      }
+      return withSecurityHeaders(await next(), context.request, address);
+    }
     case 'platform-robots': {
       // Lists no store: the platform host does not tell an anonymous visitor which stores it serves.
       const body = platformRobotsTxt(getBaseOrigin() || context.url.origin);

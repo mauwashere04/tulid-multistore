@@ -3,13 +3,14 @@ import { tenantDb } from '../features/tenant/context';
 import { getConfig } from '../config';
 import { paymentsInDemoMode } from '../features/payments';
 import { shippingFor } from '../features/shipping/effective';
-import { countUnresolvedInventoryExceptions } from '../features/orders/db';
+import { countOrders, countUnresolvedInventoryExceptions } from '../features/orders/db';
+import { orderFilterClause } from '../features/orders/filter';
 import { can, capabilityFor } from '../features/auth/roles';
-// Admin's OWN stylesheet — never global.css, which carries the active
-// storefront set's tokens and base-layer rules. A dark set would otherwise
-// restyle every authenticated Admin page (see src/styles/admin.css).
-import '../styles/admin.css';
 import { adminPath } from '../config/addressing';
+import Alert from '../components/sp/Alert.astro';
+import Button from '../components/sp/Button.astro';
+import '../styles/admin.css';
+import '../styles/sp.css';
 
 type Section =
   | 'dashboard'
@@ -40,190 +41,196 @@ interface Props {
 const { title, active } = Astro.props;
 const config = getConfig();
 const storeName = Astro.locals.settings?.storeName ?? config.storeName;
-// Nudge to finish first-run setup — except while on the wizard itself.
-const showSetupNudge =
-  !Astro.locals.settings?.setupComplete && Astro.url.pathname !== '/app/setup';
-// The signed-in admin (set by the gate). "Log out" shows whenever there is a session to clear.
+const showSetupNudge = !Astro.locals.settings?.setupComplete && Astro.url.pathname !== '/app/setup';
 const admin = Astro.locals.admin;
-const showLogout = !!admin;
+const tenant = Astro.locals.tenant;
+const domain = tenant?.hostnames[0] || (tenant ? `/s/${tenant.urlSlug}` : '');
 const pageTitle = title ? `${title} — ${storeName} admin` : `${storeName} admin`;
-// Configuration that fails closed blocks checkout for physical orders, and the only
-// other signal is a Worker log nobody is watching. Surface it on EVERY admin page,
-// not just the shipping one — the merchant should not have to go looking to find
-// out that they cannot take orders. Resolution is already loaded for this request,
-// so this costs no query.
 const shippingIssue = shippingFor(Astro.locals.settings).issue;
 const inventoryExceptionCount = await countUnresolvedInventoryExceptions(tenantDb());
+const openOrders = await countOrders(
+  tenantDb(),
+  orderFilterClause({ status: null, fulfillment: 'unfulfilled', method: null, review: false }),
+);
 
-const allNav: { key: Section; label: string; href: string }[] = [
-  { key: 'dashboard', label: 'Dashboard', href: adminPath() },
-  { key: 'products', label: 'Products', href: adminPath('/products') },
-  { key: 'stock', label: 'Stock', href: adminPath('/stock') },
-  { key: 'orders', label: 'Orders', href: adminPath('/orders') },
-  { key: 'customers', label: 'Customers', href: adminPath('/customers') },
-  { key: 'categories', label: 'Categories', href: adminPath('/categories') },
-  { key: 'pages', label: 'Pages', href: adminPath('/pages') },
-  { key: 'blog', label: 'Blog posts', href: adminPath('/blog') },
-  { key: 'navigation', label: 'Navigation', href: adminPath('/navigation') },
-  { key: 'theme', label: 'Theme', href: adminPath('/theme') },
-  { key: 'shipping', label: 'Shipping', href: adminPath('/shipping') },
-  { key: 'announcement', label: 'Announcement bar', href: adminPath('/announcement') },
-  { key: 'popups', label: 'Popups', href: adminPath('/popups') },
-  { key: 'seo', label: 'SEO', href: adminPath('/seo') },
-  { key: 'footer', label: 'Footer', href: adminPath('/footer') },
-  { key: 'emails', label: 'Emails', href: adminPath('/emails') },
-  { key: 'media', label: 'Media', href: adminPath('/media') },
-  { key: 'users', label: 'Users', href: adminPath('/users') },
-  { key: 'settings', label: 'Settings', href: adminPath('/settings') },
+const allNav: { key: Section; label: string; href: string; group: 'shop' | 'design' | 'more' }[] = [
+  { key: 'dashboard', label: 'Home', href: adminPath(), group: 'shop' },
+  { key: 'orders', label: 'Orders', href: adminPath('/orders'), group: 'shop' },
+  { key: 'products', label: 'Products', href: adminPath('/products'), group: 'shop' },
+  { key: 'categories', label: 'Categories', href: adminPath('/categories'), group: 'shop' },
+  { key: 'customers', label: 'Customers', href: adminPath('/customers'), group: 'shop' },
+  { key: 'theme', label: 'Theme', href: adminPath('/theme'), group: 'design' },
+  { key: 'pages', label: 'Pages', href: adminPath('/pages'), group: 'design' },
+  { key: 'blog', label: 'Blog posts', href: adminPath('/blog'), group: 'design' },
+  { key: 'navigation', label: 'Navigation', href: adminPath('/navigation'), group: 'design' },
+  { key: 'shipping', label: 'Shipping', href: adminPath('/shipping'), group: 'design' },
+  { key: 'announcement', label: 'Announcement', href: adminPath('/announcement'), group: 'more' },
+  { key: 'popups', label: 'Popups', href: adminPath('/popups'), group: 'more' },
+  { key: 'seo', label: 'SEO', href: adminPath('/seo'), group: 'more' },
+  { key: 'footer', label: 'Footer', href: adminPath('/footer'), group: 'more' },
+  { key: 'emails', label: 'Emails', href: adminPath('/emails'), group: 'more' },
+  { key: 'media', label: 'Media', href: adminPath('/media'), group: 'more' },
+  { key: 'stock', label: 'Stock', href: adminPath('/stock'), group: 'more' },
+  { key: 'users', label: 'Users', href: adminPath('/users'), group: 'more' },
+  { key: 'settings', label: 'Settings', href: adminPath('/settings'), group: 'more' },
 ];
-// Only the links this role may open (the gate enforces the same rule on the server).
 const nav = allNav.filter((n) => can(admin?.role, capabilityFor(n.href)));
-// Label of the section we're on — shown in the collapsed mobile disclosure.
-const currentLabel = nav.find((n) => n.key === active)?.label ?? 'Menu';
+const currentLabel = nav.find((n) => n.key === active)?.label ?? title ?? 'Home';
+const initial = (admin?.email ?? storeName).trim().charAt(0).toUpperCase() || '?';
+const mark = storeName.trim().charAt(0).toUpperCase() || '?';
+
+const icon: Record<Section, string> = {
+  dashboard: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
+  orders: '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>',
+  products: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
+  categories: '<path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r="1.2"/>',
+  customers: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  theme: '<path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1a1.6 1.6 0 0 1 1.7-1.7h2c3 0 5.5-2.5 5.5-5.5C22 6 17.5 2 12 2z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7" r="1"/><circle cx="15.5" cy="7.5" r="1"/>',
+  pages: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+  shipping: '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
+  settings: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  blog: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+  navigation: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  announcement: '<path d="M4 10v4M8 8v8M12 5v14M16 8v8M20 10v4"/>',
+  popups: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  seo: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  footer: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  emails: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+  media: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>',
+  stock: '<path d="M3 7h18M3 12h18M3 17h18"/>',
+  users: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+};
+const groups = [
+  { id: 'shop', label: '' },
+  { id: 'design', label: 'Store design' },
+  { id: 'more', label: 'More' },
+] as const;
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en" class="sp">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="preload" href="/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/sp-fonts.css" />
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>{pageTitle}</title>
   </head>
-  <body class="min-h-screen bg-paper text-ink antialiased">
-    <div class="mx-auto flex max-w-6xl flex-col gap-8 px-6 py-8 sm:flex-row sm:gap-10">
-      <aside class="w-full shrink-0 sm:w-52 sm:border-r sm:border-line sm:pr-6">
-        <a href="/" class="mb-4 block font-serif text-xl tracking-tight sm:mb-8">{storeName}</a>
-
-        {/* Pure-CSS disclosure (a hidden checkbox toggle). On mobile the list is
-            collapsed by default and the labelled summary card expands it — no JS,
-            and each SSR page load resets it, so it always reflects the page you're
-            on. At sm+ the checkbox/summary are hidden and the list is shown inline
-            as the vertical sidebar. (We deliberately avoid <details>: Chromium
-            doesn't paint closed-<details> content even when CSS forces it visible,
-            which blanks the desktop sidebar.) */}
-        <input
-          type="checkbox"
-          id="admin-nav"
-          data-admin-nav-toggle
-          class="peer sr-only"
-          aria-label="Toggle admin sections"
-        />
-        <label
-          for="admin-nav"
-          data-admin-nav-summary
-          class="flex cursor-pointer select-none items-center justify-between gap-3 rounded-md border border-line bg-white/60 px-4 py-3 transition hover:border-brand sm:hidden"
-        >
-          <span class="flex flex-col gap-0.5">
-            <span class="text-[0.625rem] uppercase tracking-[0.25em] text-gray-400">Admin</span>
-            <span class="font-serif text-lg leading-none tracking-tight text-gray-900">{currentLabel}</span>
+  <body class="bg-paper text-ink antialiased">
+    <div class="app">
+      <input type="checkbox" id="admin-nav" data-admin-nav-toggle class="vh" />
+      <aside class="side">
+        <a class="brand" href={adminPath()}>
+          <span class="mk" aria-hidden="true">
+            <svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 4.5 4h15L21 9"></path><path d="M3 9h18v1.5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"></path><path d="M5 13v8h14v-8"></path></svg>
           </span>
-          <svg
-            data-admin-nav-chevron
-            class="size-4 shrink-0 text-gray-400 transition-transform duration-300"
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            aria-hidden="true"
-          >
-            <path d="M5 7.5 10 12.5 15 7.5" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </label>
-
-        <nav
-          data-admin-nav-list
-          class="mt-2 hidden overflow-hidden rounded-md border border-line bg-white/60 text-xs uppercase tracking-widest peer-checked:block sm:mt-0 sm:block sm:space-y-0.5 sm:rounded-none sm:border-0 sm:bg-transparent"
-        >
-          {
-            nav.map((n) => (
-              <a
-                href={n.href}
-                aria-current={active === n.key ? 'page' : undefined}
-                class={`flex items-center justify-between border-b border-l-2 border-line px-4 py-3 transition last:border-b-0 sm:block sm:border-b-0 sm:px-3 sm:py-1.5 ${
-                  active === n.key
-                    ? 'border-l-brand bg-paper font-medium text-brand sm:bg-transparent'
-                    : 'border-l-transparent text-gray-500 hover:bg-paper hover:text-brand sm:hover:bg-transparent'
-                }`}
-              >
-                <span>{n.label}</span>
-                {active === n.key && (
-                  <span aria-hidden="true" class="size-1.5 rounded-full bg-brand sm:hidden" />
-                )}
-              </a>
-            ))
-          }
-        </nav>
-
-        <div class="mt-4 flex gap-4 text-xs uppercase tracking-widest text-gray-400 sm:mt-8 sm:flex-col sm:gap-2">
-          <a href="/" class="hover:text-brand">&larr; View store</a>
-          {admin && <span class="normal-case tracking-normal" data-admin-role={admin.role}>{admin.email} · {admin.role}</span>}
-          {showLogout && <a href={adminPath('/stores')} class="hover:text-brand">Stores</a>}
-          {showLogout && <a href={adminPath('/security')} class="hover:text-brand">Security</a>}
-          {showLogout && <a href={adminPath('/logout')} class="hover:text-brand">Log out</a>}
-        </div>
-      </aside>
-
-      <main class="min-w-0 flex-1">
+          Storepier
+        </a>
         {
-          showSetupNudge && (
-            <a
-              href={adminPath('/setup')}
-              class="mb-6 flex items-center justify-between gap-3 rounded-md border border-brand/30 bg-brand/5 px-4 py-3 text-sm text-gray-700 transition hover:border-brand"
-            >
-              <span>
-                <strong class="font-semibold">Finish setting up your store</strong> — store name,
-                payment status, and more.
-              </span>
-              <span aria-hidden="true" class="text-brand">&rarr;</span>
+          can(admin?.role, capabilityFor(adminPath('/stores'))) ? (
+            <a class="switch" href={adminPath('/stores')}>
+              <span class="av">{mark}</span>
+              <span><b>{storeName}</b><span>{domain || 'This store'}</span></span>
+              <svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 9 5 5 5-5"></path></svg>
             </a>
-          )
-        }
-        {
-          Astro.locals.settings && paymentsInDemoMode(Astro.locals.settings) && (
-            <div class="mb-6 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-              <strong class="font-semibold">No real payment method configured.</strong> Only{' '}
-              <strong>Demo checkout</strong> can take orders right now — they're recorded and tagged{' '}
-              <code class="rounded bg-amber-100 px-1 text-xs">demo</code>. Shoppers see setup links
-              for Card &amp; Lightning until you add a key. Demo stays available alongside real rails.
+          ) : (
+            <div class="switch" aria-disabled="true">
+              <span class="av">{mark}</span>
+              <span><b>{storeName}</b><span>{domain || 'This store'}</span></span>
             </div>
           )
         }
-        {
-          shippingIssue && (
-            <a
-              href={adminPath('/shipping')}
-              class="mb-6 flex items-center justify-between gap-3 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 transition hover:border-red-500"
-            >
-              <span>
-                <strong class="font-semibold">Shipping checkout is blocked by invalid configuration:</strong>{' '}
-                {shippingIssue.reason}
-              </span>
-              <span aria-hidden="true">&rarr;</span>
-            </a>
-          )
-        }
-        {
-          inventoryExceptionCount > 0 && (
-            <a
-              href={adminPath('/orders#inventory-exceptions')}
-              class="mb-6 flex items-center justify-between gap-3 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 transition hover:border-red-500"
-            >
-              <span>
-                <strong class="font-semibold">Inventory needs attention.</strong>{' '}
-                {inventoryExceptionCount} paid order line{inventoryExceptionCount === 1 ? '' : 's'} arrived after its stock hold ended and could not be fully deducted. Open the affected orders and reconcile stock.
-              </span>
-              <span aria-hidden="true">&rarr;</span>
-            </a>
-          )
-        }
-        <slot />
-        <!-- File inputs in MediaPicker point here so they are not controls of the page's own form. -->
-        <form id="media-picker-files" hidden></form>
-      </main>
+        <nav class="nav" aria-label="Store admin">
+          {
+            groups.map((group) => {
+              const items = nav.filter((item) => item.group === group.id);
+              if (items.length === 0) return null;
+              return (
+                <div class="nav-g">
+                  {group.label && <div class="nav-l">{group.label}</div>}
+                  {items.map((item) => (
+                    <a href={item.href} aria-current={active === item.key ? 'page' : undefined}>
+                      <svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" set:html={icon[item.key]} />
+                      <span>{item.label}</span>
+                      {item.key === 'orders' && openOrders > 0 && <span class="cnt">{openOrders}</span>}
+                    </a>
+                  ))}
+                </div>
+              );
+            })
+          }
+        </nav>
+        <div class="side-foot">
+          <a href="/">
+            <svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>
+            View store
+          </a>
+          {admin && <p class="who" data-admin-role={admin.role}>{admin.email}</p>}
+          {admin && <a href={adminPath('/logout')}>Sign out</a>}
+          {
+            admin && (
+              <form method="POST" action={adminPath('/security')}>
+                <input type="hidden" name="everywhere" value="1" />
+                <Button type="submit" variant="ghost">Sign out of all sessions</Button>
+              </form>
+            )
+          }
+        </div>
+      </aside>
+      <div class="main">
+        <header class="top">
+          <label for="admin-nav" class="ibtn menu" aria-label="Open menu">
+            <svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+          </label>
+          <span class="ttl">{currentLabel}</span>
+          <span class="sp"></span>
+          <a class="view" href="/">View store</a>
+          <span class="me" aria-label={admin?.email ?? storeName}>{initial}</span>
+        </header>
+        <main class="content">
+          {
+            showSetupNudge && (
+              <div class="section-gap">
+                <Alert tone="info">
+                  <a href={adminPath('/setup')}>Finish setting up your store. Store name, payment status, and more.</a>
+                </Alert>
+              </div>
+            )
+          }
+          {
+            Astro.locals.settings && paymentsInDemoMode(Astro.locals.settings) && (
+              <div class="section-gap">
+                <Alert tone="warning">No real payment method configured. Only Demo checkout can take orders right now.</Alert>
+              </div>
+            )
+          }
+          {
+            shippingIssue && (
+              <div class="section-gap">
+                <Alert tone="error">
+                  <a href={adminPath('/shipping')}>Shipping checkout is blocked by invalid configuration: {shippingIssue.reason}</a>
+                </Alert>
+              </div>
+            )
+          }
+          {
+            inventoryExceptionCount > 0 && (
+              <div class="section-gap">
+                <Alert tone="error">
+                  <a href={adminPath('/orders#inventory-exceptions')}>
+                    Inventory needs attention. {inventoryExceptionCount} paid order line{inventoryExceptionCount === 1 ? '' : 's'} arrived after its stock hold ended and could not be fully deducted.
+                  </a>
+                </Alert>
+              </div>
+            )
+          }
+          <slot />
+          <form id="media-picker-files" hidden></form>
+        </main>
+      </div>
     </div>
   </body>
 </html>

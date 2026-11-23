@@ -1,5 +1,10 @@
 ---
 export const prerender = false;
+import OperatorAuth from '../../components/op/OperatorAuth.astro';
 import { authResponse } from '../../features/auth/flow';
-return authResponse('admin', 'security', Astro);
+
+const result = await authResponse('admin', 'security', Astro);
+if (result instanceof Response) return result;
 ---
+
+<OperatorAuth screen={result} />

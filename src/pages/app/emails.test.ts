@@ -77,7 +77,7 @@ describe('the Emails page', () => {
 
   it('is in the admin menu, between Footer and Media', () => {
     expect(layout).toMatch(/\| 'emails'/);
-    expect(layout).toMatch(/\{ key: 'emails', label: 'Emails', href: adminPath\('\/emails'\) \}/);
+    expect(layout).toMatch(/\{ key: 'emails', label: 'Emails', href: adminPath\('\/emails'\)/);
     expect(layout.indexOf("key: 'footer'")).toBeLessThan(layout.indexOf("key: 'emails'"));
     expect(layout.indexOf("key: 'emails'")).toBeLessThan(layout.indexOf("key: 'media'"));
   });

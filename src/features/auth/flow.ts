@@ -33,6 +33,7 @@ import {
 } from './store';
 import { judgeCode } from './codes';
 import {
+  asStoreScreen,
   operatorCodeScreen,
   operatorForgotScreen,
   operatorLoginScreen,
@@ -67,7 +68,18 @@ export interface AuthAstro {
   url: URL;
   cookies: AstroCookies;
   redirect: (path: string, status?: 301 | 302 | 303 | 307 | 308) => Response;
-  locals: { tenant?: { id: string; slug: string }; cfContext?: { waitUntil?: (p: Promise<unknown>) => void } };
+  locals: {
+    tenant?: { id: string; slug: string; name?: string; urlSlug?: string; hostnames?: string[] };
+    cfContext?: { waitUntil?: (p: Promise<unknown>) => void };
+  };
+}
+
+function present(audience: Audience, astro: AuthAstro, screen: OperatorScreen): OperatorScreen {
+  if (audience !== 'admin') return screen;
+  const tenant = astro.locals.tenant;
+  const domain = tenant?.hostnames?.[0] || (tenant?.urlSlug || tenant?.slug ? `/s/${tenant?.urlSlug || tenant?.slug}` : '');
+  const store = tenant?.name && domain ? { name: tenant.name, domain } : undefined;
+  return asStoreScreen(screen, store, tenant?.slug ? `owner@${tenant.slug}.test` : null);
 }
 
 const KICKER: Record<Audience, string> = {
@@ -162,12 +174,12 @@ async function land(audience: Audience, email: string, sessionId: string, tenant
   return p.stores;
 }
 
-function sent(audience: Audience, dev: boolean, code: string | null, email: string, next: 'code' | 'reset'): Response | OperatorScreen {
+function sent(audience: Audience, astro: AuthAstro, dev: boolean, code: string | null, email: string, next: 'code' | 'reset'): Response | OperatorScreen {
   const p = paths(audience);
   const action = next === 'reset' ? p.reset : p.code;
-  if (audience === 'operator') {
+  if (audience === 'operator' || audience === 'admin') {
     if (dev && code) rememberDevCode(true, audience, email, code);
-    return operatorCodeScreen({
+    return present(audience, astro, operatorCodeScreen({
       dev,
       action,
       email,
@@ -176,7 +188,7 @@ function sent(audience: Audience, dev: boolean, code: string | null, email: stri
       backHref: p.login,
       forgotHref: p.forgot,
       resend: { action: next === 'reset' ? p.forgot : p.login, seconds: 60, intent: next === 'reset' ? undefined : 'code' },
-    });
+    }));
   }
   const body = screen({
     kicker: KICKER[audience],
@@ -204,7 +216,7 @@ async function issueCode(
     secret = pepper();
   } catch {
     console.error(JSON.stringify({ event: 'auth_unconfigured' }));
-    return sent(audience, false, null, email, purpose === 'reset' ? 'reset' : 'code');
+    return sent(audience, astro, false, null, email, purpose === 'reset' ? 'reset' : 'code');
   }
   if (exists && decision === 'ok') {
     code = randomCode();
@@ -223,7 +235,7 @@ async function issueCode(
     await hashCode('000000', secret).catch(() => undefined);
   }
   const dev = import.meta.env.DEV === true;
-  return sent(audience, dev, dev ? code : null, email, purpose === 'reset' ? 'reset' : 'code');
+  return sent(audience, astro, dev, dev ? code : null, email, purpose === 'reset' ? 'reset' : 'code');
 }
 
 function deliver(audience: Audience, email: string, code: string, link: string, astro: AuthAstro): void {
@@ -274,10 +286,10 @@ async function sendChangedMail(email: string, astro: AuthAstro): Promise<void> {
   if (wait) wait(work);
 }
 
-function loginScreen(audience: Audience, error?: string, notice?: string, email = ''): Response | OperatorScreen {
+function loginScreen(audience: Audience, astro: AuthAstro, error?: string, notice?: string, email = ''): Response | OperatorScreen {
   const p = paths(audience);
-  if (audience === 'operator') {
-    return operatorLoginScreen({ dev: import.meta.env.DEV === true, email, error, notice, action: p.login, forgotHref: p.forgot });
+  if (audience === 'operator' || audience === 'admin') {
+    return present(audience, astro, operatorLoginScreen({ dev: import.meta.env.DEV === true, email, error, notice, action: p.login, forgotHref: p.forgot }));
   }
   const customer = audience === 'customer';
   const body = screen({
@@ -291,21 +303,21 @@ function loginScreen(audience: Audience, error?: string, notice?: string, email 
   return page('Sign in', body);
 }
 
-function codeScreen(audience: Audience, email: string | undefined, error?: string, action?: string): Response | OperatorScreen {
+function codeScreen(audience: Audience, astro: AuthAstro, email: string | undefined, error?: string, action?: string): Response | OperatorScreen {
   const p = paths(audience);
-  if (audience === 'operator') {
+  if (audience === 'operator' || audience === 'admin') {
     const dev = import.meta.env.DEV === true;
     const reset = action === p.reset;
-    return operatorCodeScreen({
+    return present(audience, astro, operatorCodeScreen({
       dev,
       action: action ?? p.code,
       email,
       error,
-      code: peekDevCode(dev, 'operator', email),
+      code: peekDevCode(dev, audience, email),
       backHref: p.login,
       forgotHref: reset ? undefined : p.forgot,
       resend: email ? { action: reset ? p.forgot : p.login, seconds: 0, intent: reset ? undefined : 'code' } : undefined,
-    });
+    }));
   }
   const body = screen({
     kicker: KICKER[audience],
@@ -317,9 +329,11 @@ function codeScreen(audience: Audience, email: string | undefined, error?: strin
   return page('Enter your code', body);
 }
 
-function forgotScreen(audience: Audience, error?: string, email = ''): Response | OperatorScreen {
+function forgotScreen(audience: Audience, astro: AuthAstro, error?: string, email = ''): Response | OperatorScreen {
   const p = paths(audience);
-  if (audience === 'operator') return operatorForgotScreen({ email, error, action: p.forgot, loginHref: p.login });
+  if (audience === 'operator' || audience === 'admin') {
+    return present(audience, astro, operatorForgotScreen({ email, error, action: p.forgot, loginHref: p.login }));
+  }
   const body = screen({
     kicker: KICKER[audience],
     heading: 'Forgot password',
@@ -330,9 +344,11 @@ function forgotScreen(audience: Audience, error?: string, email = ''): Response 
   return page('Forgot password', body);
 }
 
-function resetScreen(audience: Audience, error?: string): Response | OperatorScreen {
+function resetScreen(audience: Audience, astro: AuthAstro, error?: string): Response | OperatorScreen {
   const p = paths(audience);
-  if (audience === 'operator') return operatorResetScreen({ action: p.reset, error, loginHref: p.login });
+  if (audience === 'operator' || audience === 'admin') {
+    return present(audience, astro, operatorResetScreen({ action: p.reset, error, loginHref: p.login }));
+  }
   const body = screen({
     kicker: KICKER[audience],
     heading: 'Set a password',
@@ -343,8 +359,8 @@ function resetScreen(audience: Audience, error?: string): Response | OperatorScr
   return page('Set a password', body);
 }
 
-export function authResponse(audience: 'admin' | 'customer', which: AuthScreen, astro: AuthAstro): Promise<Response>;
-export function authResponse(audience: 'operator', which: AuthScreen, astro: AuthAstro): Promise<Response | OperatorScreen>;
+export function authResponse(audience: 'customer', which: AuthScreen, astro: AuthAstro): Promise<Response>;
+export function authResponse(audience: 'admin' | 'operator', which: AuthScreen, astro: AuthAstro): Promise<Response | OperatorScreen>;
 export async function authResponse(audience: Audience, which: AuthScreen, astro: AuthAstro): Promise<Response | OperatorScreen> {
   const p = paths(audience);
   const secure = secureOf(astro.url);
@@ -356,23 +372,23 @@ export async function authResponse(audience: Audience, which: AuthScreen, astro:
   if (which === 'login' && astro.request.method === 'GET') {
     if (session?.purpose === 'session') return astro.redirect(audience === 'admin' ? await land(audience, session.email, session.id, tenantId) : p.home, 303);
     const notice = astro.url.searchParams.get('saved') === '1' ? SIGNIN_COPY.passwordSaved : undefined;
-    return loginScreen(audience, undefined, notice);
+    return loginScreen(audience, astro, undefined, notice);
   }
 
   if (which === 'login' && form) {
     const email = normalizeAddress(String(form.get('email') ?? ''));
-    if (!looksLikeEmail(email)) return loginScreen(audience, SIGNIN_COPY.badEmail, undefined, email);
+    if (!looksLikeEmail(email)) return loginScreen(audience, astro, SIGNIN_COPY.badEmail, undefined, email);
     if (intent === 'code' || audience === 'customer') return issueCode(audience, email, 'login', tenantId, astro);
     return passwordSignIn(audience, email, String(form.get('password') ?? ''), tenantId, astro);
   }
 
-  if (which === 'code' && astro.request.method === 'GET') return codeScreen(audience, astro.url.searchParams.get('email') ?? undefined);
+  if (which === 'code' && astro.request.method === 'GET') return codeScreen(audience, astro, astro.url.searchParams.get('email') ?? undefined);
   if (which === 'code' && form) return submitCode(audience, form, 'login', tenantId, astro);
 
   if (which === 'forgot' && audience !== 'customer') {
-    if (astro.request.method === 'GET') return forgotScreen(audience);
+    if (astro.request.method === 'GET') return forgotScreen(audience, astro);
     const email = normalizeAddress(String(form?.get('email') ?? ''));
-    if (!looksLikeEmail(email)) return forgotScreen(audience, SIGNIN_COPY.badEmail, email);
+    if (!looksLikeEmail(email)) return forgotScreen(audience, astro, SIGNIN_COPY.badEmail, email);
     return issueCode(audience, email, 'reset', tenantId, astro);
   }
 
@@ -381,9 +397,9 @@ export async function authResponse(audience: Audience, which: AuthScreen, astro:
     if (!ready && form?.get('code')) return submitCode(audience, form, 'reset', tenantId, astro);
     if (!ready) {
       const email = String(form?.get('email') ?? astro.url.searchParams.get('email') ?? '') || undefined;
-      return codeScreen(audience, email, astro.request.method === 'POST' ? SIGNIN_COPY.badCode : undefined, p.reset);
+      return codeScreen(audience, astro, email, astro.request.method === 'POST' ? SIGNIN_COPY.badCode : undefined, p.reset);
     }
-    if (astro.request.method === 'GET') return resetScreen(audience);
+    if (astro.request.method === 'GET') return resetScreen(audience, astro);
     return saveNewPassword(audience, session, form, astro);
   }
 
@@ -391,7 +407,9 @@ export async function authResponse(audience: Audience, which: AuthScreen, astro:
     if (astro.request.method === 'GET') {
       if (!session) return astro.redirect(p.login, 303);
       const cancelHref = session.purpose === 'session' ? p.home : p.login;
-      if (audience === 'operator') return operatorLogoutScreen({ action: p.logout, cancelHref });
+      if (audience === 'operator' || audience === 'admin') {
+        return present(audience, astro, operatorLogoutScreen({ action: p.logout, cancelHref }));
+      }
       const body = screen({
         kicker: KICKER[audience],
         heading: 'Sign out',
@@ -419,8 +437,18 @@ export async function authResponse(audience: Audience, which: AuthScreen, astro:
       if (outcome === 'ok') notice = SIGNIN_COPY.passwordChanged;
       else error = outcome;
     }
-    if (audience === 'operator') {
-      return operatorSecurityScreen({ action: p.security, homeHref: p.home, error: error || undefined, notice: notice || undefined });
+    if (audience === 'operator' || audience === 'admin') {
+      return present(
+        audience,
+        astro,
+        operatorSecurityScreen({
+          action: p.security,
+          homeHref: p.home,
+          error: error || undefined,
+          notice: notice || undefined,
+          backLabel: audience === 'admin' ? 'Back to home' : 'Back to stores',
+        }),
+      );
     }
     const body = screen({
       kicker: KICKER[audience],
@@ -470,13 +498,13 @@ async function passwordSignIn(audience: Audience, email: string, password: strin
   const now = Math.floor(Date.now() / 1000);
   const kv = rateKv();
   const wait = await passwordCooldown(kv, email, ip, now);
-  if (wait > 0) return loginScreen(audience, SIGNIN_COPY.passwordWait(Math.max(1, Math.ceil(wait / 60))), undefined, email);
+  if (wait > 0) return loginScreen(audience, astro, SIGNIN_COPY.passwordWait(Math.max(1, Math.ceil(wait / 60))), undefined, email);
   let secret: string;
   try {
     secret = pepper();
   } catch {
     console.error(JSON.stringify({ event: 'auth_unconfigured' }));
-    return loginScreen(audience, SIGNIN_COPY.badPassword, undefined, email);
+    return loginScreen(audience, astro, SIGNIN_COPY.badPassword, undefined, email);
   }
   const account = await getAccount(email);
   const stored = account?.password_record;
@@ -484,7 +512,7 @@ async function passwordSignIn(audience: Audience, email: string, password: strin
   if (!stored) await verifyPassword(password, await dummyHashFor(secret), secret);
   if (!result.ok || !(await allowed(audience, email, tenantId))) {
     if (!result.ok) await recordPasswordFailure(kv, email, ip, now);
-    return loginScreen(audience, SIGNIN_COPY.badPassword, undefined, email);
+    return loginScreen(audience, astro, SIGNIN_COPY.badPassword, undefined, email);
   }
   await clearPasswordFailures(kv, email, ip);
   if (result.rehash) await savePassword(email, await hashPassword(password, secret));
@@ -500,13 +528,13 @@ async function submitCode(audience: Audience, form: FormData, purpose: 'login' |
   const code = String(form.get('code') ?? '').trim();
   const scopedTenant = audience === 'customer' ? tenantId : null;
   const again = purpose === 'reset' ? paths(audience).reset : paths(audience).code;
-  if (!looksLikeEmail(email) || !/^\d{6}$/.test(code)) return codeScreen(audience, email, SIGNIN_COPY.badCode, again);
+  if (!looksLikeEmail(email) || !/^\d{6}$/.test(code)) return codeScreen(audience, astro, email, SIGNIN_COPY.badCode, again);
   let secret: string;
   try {
     secret = pepper();
   } catch {
     console.error(JSON.stringify({ event: 'auth_unconfigured' }));
-    return codeScreen(audience, email, SIGNIN_COPY.badCode, again);
+    return codeScreen(audience, astro, email, SIGNIN_COPY.badCode, again);
   }
   const row = await latestCode(email, audience, purpose, scopedTenant);
   const verdict = judgeCode(
@@ -515,7 +543,7 @@ async function submitCode(audience: Audience, form: FormData, purpose: 'login' |
     Math.floor(Date.now() / 1000),
   );
   if (row && verdict.row) await applyCodeVerdict(row.id, verdict.row);
-  if (verdict.verdict !== 'ok' || !(await allowed(audience, email, tenantId))) return codeScreen(audience, email, SIGNIN_COPY.badCode, again);
+  if (verdict.verdict !== 'ok' || !(await allowed(audience, email, tenantId))) return codeScreen(audience, astro, email, SIGNIN_COPY.badCode, again);
   const account = await getAccount(email);
   const needsPassword = audience !== 'customer' && (!account?.password_record || account.must_set_password === 1);
   const sessionPurpose = purpose === 'reset' ? 'reset' : needsPassword ? 'set-password' : 'session';
@@ -529,14 +557,14 @@ async function saveNewPassword(audience: Audience, session: SessionRow, form: Fo
   const password = String(form?.get('password') ?? '');
   const confirm = String(form?.get('confirm') ?? '');
   const policy = passwordPolicyMessage(passwordPolicy(password));
-  if (policy) return resetScreen(audience, policy);
-  if (password !== confirm) return resetScreen(audience, SIGNIN_COPY.passwordMismatch);
+  if (policy) return resetScreen(audience, astro, policy);
+  if (password !== confirm) return resetScreen(audience, astro, SIGNIN_COPY.passwordMismatch);
   let secret: string;
   try {
     secret = pepper();
   } catch {
     console.error(JSON.stringify({ event: 'auth_unconfigured' }));
-    return resetScreen(audience, 'Sign-in is not available right now.');
+    return resetScreen(audience, astro, 'Sign-in is not available right now.');
   }
   await savePassword(session.email, await hashPassword(password, secret));
   const resetting = session.purpose === 'reset';

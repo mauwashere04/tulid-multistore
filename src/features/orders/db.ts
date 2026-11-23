@@ -320,6 +320,33 @@ export async function orderStats(
   };
 }
 
+export interface TopProduct {
+  name: string;
+  public_id: string | null;
+  units: number;
+  cents: number;
+}
+
+/** Paid units, highest first. Names come from the order line, which is what was sold. */
+export async function topSellingProducts(db: TenantDb, limit = 5): Promise<TopProduct[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT oi.name AS name, MAX(p.public_id) AS public_id,
+              SUM(oi.quantity) AS units,
+              SUM(oi.quantity * oi.price_cents) AS cents
+         FROM order_items oi
+         JOIN orders o ON o.tenant_id = :tenant AND o.id = oi.order_id
+         LEFT JOIN products p ON p.tenant_id = :tenant AND p.id = oi.product_id
+        WHERE oi.tenant_id = :tenant AND o.status = 'paid'
+        GROUP BY oi.product_id, oi.name
+        ORDER BY units DESC
+        LIMIT ?`,
+    )
+    .bind(limit)
+    .all<TopProduct>();
+  return results ?? [];
+}
+
 /** Single order by id, or null if missing. */
 export async function getOrder(db: TenantDb, id: number): Promise<Order | null> {
   return db.prepare('SELECT * FROM orders WHERE tenant_id = :tenant AND id = ?').bind(id).first<Order>();

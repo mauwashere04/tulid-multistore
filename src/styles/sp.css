@@ -852,6 +852,174 @@
   flex: none;
 }
 .sp .auth-panel p { margin: 16px 0 0; color: var(--sp-side-icon); max-width: 380px; font-size: 16px; }
+.sp .auth-store {
+  margin-top: 40px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid var(--sp-switch-border);
+  padding-top: 20px;
+}
+.sp .auth-store .av {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--sp-accent-50);
+  color: var(--sp-forest);
+  display: grid;
+  place-items: center;
+  font: 800 16px var(--sp-font-display);
+  flex: none;
+}
+.sp .auth-store b { color: var(--sp-surface); display: block; }
+.sp .auth-store span span { font-size: 13px; color: var(--sp-side-muted); }
+
+.sp .app { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; background: var(--sp-canvas); }
+.sp .app > .side {
+  background: var(--sp-side-bg);
+  color: var(--sp-side-text);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 12px;
+  min-height: 100vh;
+  max-height: 100vh;
+  position: sticky;
+  top: 0;
+  overflow: hidden;
+}
+.sp .app > .side .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 14px;
+  font: 800 18px/1 var(--sp-font-display);
+  letter-spacing: -0.01em;
+  color: var(--sp-surface);
+  text-decoration: none;
+}
+.sp .app > .side .brand .mk {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--sp-accent);
+  color: var(--sp-on-accent);
+  display: grid;
+  place-items: center;
+}
+.sp .app > .side .switch { width: auto; }
+.sp .app > .side .nav { background: transparent; padding: 0; border-radius: 0; gap: 0; flex: 1; overflow: auto; min-height: 0; }
+.sp .nav-g { display: contents; }
+.sp .app > .side .nav a .ic { color: var(--sp-side-icon); }
+.sp .app > .side .nav a[aria-current="page"] .ic { color: var(--sp-surface); }
+.sp .nav-l {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sp-side-muted);
+  padding: 14px 10px 6px;
+  font-weight: 600;
+}
+.sp .nav .cnt {
+  margin-left: auto;
+  background: var(--sp-accent);
+  color: var(--sp-on-accent);
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: var(--sp-radius-pill);
+  padding: 0 8px;
+  line-height: 20px;
+}
+.sp .side-foot { margin-top: auto; border-top: 1px solid var(--sp-side-border); padding-top: 12px; }
+.sp .side-foot a, .sp .side-foot .who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--sp-side-text);
+  text-decoration: none;
+  min-height: 40px;
+  padding: 0 10px;
+  font-weight: 500;
+  margin: 0;
+}
+.sp .side-foot .btn { color: var(--sp-side-text); width: 100%; justify-content: flex-start; padding: 0 10px; }
+.sp .main { min-width: 0; display: flex; flex-direction: column; }
+.sp .top {
+  height: 60px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 32px;
+  background: var(--sp-surface);
+  border-bottom: 1px solid var(--sp-border);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+.sp .top .menu {
+  display: none;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: var(--sp-radius-btn);
+  color: var(--sp-text);
+  cursor: pointer;
+}
+.sp .top .ttl { display: none; font: 700 17px var(--sp-font-display); align-items: center; gap: 8px; }
+.sp .top .sp { flex: 1; }
+.sp .top .view {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: var(--sp-radius-btn);
+  color: var(--sp-link);
+  font-weight: 600;
+  text-decoration: none;
+}
+.sp .content { padding: 28px 32px 48px; width: 100%; }
+.sp .chart { width: 100%; height: 220px; display: block; }
+.sp .bars { display: flex; align-items: flex-end; gap: 6px; height: 180px; }
+.sp .bars i { flex: 1; background: var(--sp-chart-bar); border-radius: 4px 4px 0 0; min-height: 2px; }
+.sp .bars i.today { background: var(--sp-chart-today); outline: 1.5px dashed var(--sp-forest-600); }
+.sp .chart-note { margin: 12px 0 0; }
+.sp .attn { list-style: none; margin: 0; padding: 0; }
+.sp .attn a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--sp-border);
+  color: inherit;
+  text-decoration: none;
+}
+.sp .attn li:last-child a { border-bottom: 0; }
+.sp .attn b { display: block; font-weight: 600; }
+.sp .attn span span { color: var(--sp-text-2); font-size: var(--sp-size-sm); }
+.sp .rank { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.sp .rank li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.sp .rank .idx { font: 700 13px var(--sp-font-display); color: var(--sp-text-2); }
+.sp .rank .bar { display: block; height: 6px; margin-top: 6px; background: var(--sp-sunken); border-radius: var(--sp-radius-pill); }
+.sp .rank .bar i { display: block; height: 100%; background: var(--sp-forest-600); border-radius: var(--sp-radius-pill); }
+.sp .rank .n { font-size: var(--sp-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 1023px) {
+  .sp .app { grid-template-columns: minmax(0, 1fr); }
+  .sp .app > .side { display: none; }
+  .sp .app:has(#admin-nav:checked) .side {
+    display: flex;
+    position: fixed;
+    z-index: 30;
+    inset: 0 auto 0 0;
+    width: 248px;
+    overflow: auto;
+  }
+  .sp .top { padding: 0 16px; }
+  .sp .top .menu { display: inline-grid; }
+  .sp .top .ttl { display: flex; }
+  .sp .top .view { display: none; }
+  .sp .content { padding: 20px 16px 40px; }
+}
 .sp .mail { color: var(--sp-forest-600); margin-bottom: 16px; }
 .sp .auth-stage {
   display: flex;
@@ -930,7 +1098,7 @@
   .sp .op-nav a[aria-current="page"]::after { top: 0; bottom: auto; border-radius: 0 0 3px 3px; }
   .sp .op-body { padding-bottom: 64px; }
   .sp .op-w { height: 56px; }
-  .sp .me { width: 44px; height: 44px; }
+  .sp .me, .sp .top .menu { width: 44px; height: 44px; }
   .sp .auth-split { grid-template-columns: minmax(0, 1fr); }
   .sp .auth-panel { padding: 20px var(--sp-space-4); }
   .sp .auth-panel h2, .sp .auth-panel p { display: none; }
