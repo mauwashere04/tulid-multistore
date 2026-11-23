@@ -101,6 +101,8 @@ const themeAssets = {
 
 export default defineConfig({
   output: 'server',
+  // Screenshot runs set STOREPIER_E2E (e2e/support/start-server.mjs). The toolbar is position:fixed and was covering fields.
+  devToolbar: { enabled: process.env.STOREPIER_E2E !== '1' },
   // Wrangler/workerd, on the port e2e already uses. `npm run dev` must not fall back to Astro's 4321.
   server: { port: 8787 },
   integrations: [themeStamp, devOnlyRoutes, themeAssets, devBanner],

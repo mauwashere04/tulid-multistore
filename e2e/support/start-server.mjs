@@ -62,6 +62,11 @@ try {
 
 // 3. the dev server ----------------------------------------------------------------------------------------------
 console.log(`[e2e] starting astro dev on port ${PORT} ...`);
-const dev = spawn(`npm run dev -- --port ${PORT}`, { cwd: root, stdio: 'inherit', shell: true });
+const dev = spawn(`npm run dev -- --port ${PORT}`, {
+  cwd: root,
+  stdio: 'inherit',
+  shell: true,
+  env: { ...process.env, STOREPIER_E2E: '1' },
+});
 dev.on('exit', (code) => process.exit(code ?? 0));
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => dev.kill());

@@ -9,6 +9,7 @@ interface Props {
   empty?: boolean;
 }
 const { name, host, href = '#', disabled = false, loading = false, error, empty = false } = Astro.props;
+const mark = name.trim().slice(0, 1) || '?';
 ---
 {
   empty ? (
@@ -16,11 +17,18 @@ const { name, host, href = '#', disabled = false, loading = false, error, empty 
   ) : error ? (
     <p class="note er" role="alert">{error}</p>
   ) : loading ? (
-    <span class="switch" aria-busy="true"><span class="skel"></span></span>
+    <span class="switch" aria-busy="true">
+      <span class="skel av" aria-hidden="true"></span>
+      <span class="switch-skel">
+        <span class="skel w" aria-hidden="true"></span>
+        <span class="skel short" aria-hidden="true"></span>
+      </span>
+    </span>
   ) : (
     <a class="switch" href={disabled ? undefined : href} aria-disabled={disabled ? 'true' : undefined}>
-      <span class="av">{name.slice(0, 1)}</span>
+      <span class="av">{mark}</span>
       <span><b>{name}</b><span>{host}</span></span>
+      <svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 9 5 5 5-5"></path></svg>
     </a>
   )
 }

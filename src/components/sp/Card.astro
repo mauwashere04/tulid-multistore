@@ -10,7 +10,15 @@ const { title, loading = false, error } = Astro.props;
   {title && <div class="card-h"><h2>{title}</h2></div>}
   <div class="card-b">
     {error && <p class="note er" role="alert">{error}</p>}
-    {loading ? <div class="skel" aria-hidden="true"></div> : <slot />}
+    {loading ? (
+      <div class="skel-stack" aria-hidden="true">
+        <span class="skel w"></span>
+        <span class="skel"></span>
+        <span class="skel short"></span>
+      </div>
+    ) : (
+      <slot />
+    )}
   </div>
   {Astro.slots.has('footer') && <div class="card-f"><slot name="footer" /></div>}
 </section>

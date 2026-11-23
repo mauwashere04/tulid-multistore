@@ -5,12 +5,13 @@ interface Props {
   checked?: boolean;
   indeterminate?: boolean;
   disabled?: boolean;
+  hideLabel?: boolean;
 }
-const { id, label, checked = false, indeterminate = false, disabled = false } = Astro.props;
+const { id, label, checked = false, indeterminate = false, disabled = false, hideLabel = false } = Astro.props;
 ---
 <label class="cb-row" for={id}>
   <input class="cb" id={id} type="checkbox" checked={checked} disabled={disabled} data-indeterminate={indeterminate ? '' : undefined} />
-  <span>{label}</span>
+  <span class={hideLabel ? 'vh' : undefined}>{label}</span>
 </label>
 <script>
   document.querySelectorAll<HTMLInputElement>('[data-indeterminate]').forEach((box) => {

@@ -5,8 +5,11 @@ interface Props {
   disabled?: boolean;
   loading?: boolean;
   href?: string;
+  size?: 'md' | 'sm';
+  iconOnly?: boolean;
+  label?: string;
 }
-const { variant = 'primary', type = 'button', disabled = false, loading = false, href } = Astro.props;
+const { variant = 'primary', type = 'button', disabled = false, loading = false, href, size = 'md', iconOnly = false, label } = Astro.props;
 const names = {
   primary: 'btn btn-p',
   secondary: 'btn btn-s',
@@ -14,16 +17,16 @@ const names = {
   danger: 'btn btn-d',
   'danger-solid': 'btn btn-dd',
 } as const;
-const cls = names[variant];
+const cls = [names[variant], size === 'sm' ? 'btn-sm' : '', iconOnly ? 'ib32' : ''].filter(Boolean).join(' ');
 const off = disabled || loading;
 ---
 {
   href && !off ? (
-    <a class={cls} href={href}>
+    <a class={cls} href={href} aria-label={label}>
       <slot />
     </a>
   ) : (
-    <button class={cls} type={type} disabled={off} aria-busy={loading ? 'true' : undefined}>
+    <button class={cls} type={type} disabled={off} aria-busy={loading ? 'true' : undefined} aria-label={label}>
       {loading ? 'Saving…' : <slot />}
     </button>
   )

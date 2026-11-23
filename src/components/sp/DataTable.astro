@@ -1,36 +1,55 @@
 ---
-interface Column {
-  key: string;
-  label: string;
-  numeric?: boolean;
-  sort?: 'ascending' | 'descending' | 'none';
+import Checkbox from './Checkbox.astro';
+interface ProductRow {
+  id: string;
+  name: string;
+  sku: string;
+  status: string;
+  statusTone?: 'neutral' | 'ok' | 'wa' | 'er' | 'inf';
+  stock: number;
+  category: string;
+  units: number;
+  points?: string;
+  price: string;
+  selected?: boolean;
 }
 interface Props {
-  columns: Column[];
-  rows?: Record<string, string>[];
+  rows?: ProductRow[];
   loading?: boolean;
   error?: string;
   empty?: boolean;
 }
-const { columns, rows = [], loading = false, error, empty = false } = Astro.props;
+const { rows = [], loading = false, error, empty = false } = Astro.props;
+const uid = `p${Math.random().toString(36).slice(2, 8)}`;
+const selected = rows.filter((row) => row.selected).length;
+const allSelected = rows.length > 0 && selected === rows.length;
+const someSelected = selected > 0 && !allSelected;
+const tone = (row: ProductRow) => (row.statusTone && row.statusTone !== 'neutral' ? row.statusTone : '');
+function stockCell(qty: number): { cls: string; text: string } {
+  if (qty === 0) return { cls: 'chip er', text: 'Out of stock' };
+  if (qty < 7) return { cls: 'chip wa', text: `${qty} left` };
+  return { cls: 's2 num stock-ok', text: `${qty} in stock` };
+}
 ---
 {
   empty ? (
     <slot name="empty" />
   ) : (
-    <div>
+    <div class="tbl-wrap">
       {error && <p class="note er" role="alert">{error}</p>}
-      <table class="tbl">
+      <table class="tbl" aria-busy={loading ? 'true' : undefined}>
         <thead>
           <tr>
-            {columns.map((column) => (
-              <th class={column.numeric ? 'n' : undefined} aria-sort={column.sort ?? 'none'}>
-                <button type="button">
-                  {column.label}
-                  <span aria-hidden="true">{column.sort === 'ascending' ? '↑' : column.sort === 'descending' ? '↓' : ''}</span>
-                </button>
-              </th>
-            ))}
+            <th class="cbx">
+              <Checkbox id={`${uid}-all`} label="Select all products" hideLabel checked={allSelected} indeterminate={someSelected} />
+            </th>
+            <th>Product</th>
+            <th>Status</th>
+            <th>Inventory</th>
+            <th class="lp">Category</th>
+            <th class="lp">Units, 14 days</th>
+            <th class="n">Price</th>
+            <th><span class="vh">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -38,22 +57,69 @@ const { columns, rows = [], loading = false, error, empty = false } = Astro.prop
             loading
               ? Array.from({ length: 5 }).map(() => (
                   <tr>
-                    {columns.map(() => (
-                      <td><span class="skel" aria-hidden="true"></span></td>
-                    ))}
+                    <td class="cbx"><span class="skel sq" aria-hidden="true"></span></td>
+                    <td class="k">
+                      <span class="cell">
+                        <span class="skel av" aria-hidden="true"></span>
+                        <span class="nm">
+                          <span class="skel w" aria-hidden="true"></span>
+                          <span class="skel short" aria-hidden="true"></span>
+                        </span>
+                      </span>
+                    </td>
+                    <td class="st"><span class="skel pill" aria-hidden="true"></span></td>
+                    <td class="st"><span class="skel pill" aria-hidden="true"></span></td>
+                    <td class="lp hm"><span class="skel short" aria-hidden="true"></span></td>
+                    <td class="lp hm"><span class="skel spark" aria-hidden="true"></span></td>
+                    <td class="n"><span class="skel short" aria-hidden="true"></span></td>
+                    <td class="hm"><span class="skel sq" aria-hidden="true"></span></td>
                   </tr>
                 ))
               : rows.length === 0
                 ? (
                     <tr class="empty-row">
-                      <td colspan={columns.length}>Nothing in this list.</td>
+                      <td colspan="8">Nothing in this list.</td>
                     </tr>
                   )
                 : rows.map((row) => (
                     <tr>
-                      {columns.map((column) => (
-                        <td class={column.numeric ? 'n num' : undefined}>{row[column.key]}</td>
-                      ))}
+                      <td class="cbx">
+                        <Checkbox id={`${uid}-${row.id}`} label={`Select ${row.name}`} hideLabel checked={row.selected} />
+                      </td>
+                      <td class="k">
+                        <div class="cell">
+                          <span class="thumb" aria-hidden="true"></span>
+                          <div class="nm">
+                            <a class="rl" href="#">{row.name}</a>
+                            <div class="s2">{row.sku}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="st"><span class:list={['chip', tone(row)]}>{row.status}</span></td>
+                      <td class="st"><span class={stockCell(row.stock).cls}>{stockCell(row.stock).text}</span></td>
+                      <td class="lp hm">{row.category}</td>
+                      <td class="lp hm">
+                        {row.points ? (
+                          <span class="units">
+                            <svg class="spark" width="72" height="22" viewBox="0 0 72 22" aria-hidden="true">
+                              <polyline points={row.points} fill="none" stroke="var(--sp-forest-600)" stroke-width="1.6" stroke-linejoin="round" />
+                            </svg>
+                            <span class="s2">{row.units}</span>
+                          </span>
+                        ) : (
+                          <span class="s2">No sales</span>
+                        )}
+                      </td>
+                      <td class="n money">{row.price}</td>
+                      <td class="hm">
+                        <button class="btn btn-s btn-sm ib32" type="button" aria-label={`More actions for ${row.name}`}>
+                          <svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="5" cy="12" r="1"></circle>
+                            <circle cx="12" cy="12" r="1"></circle>
+                            <circle cx="19" cy="12" r="1"></circle>
+                          </svg>
+                        </button>
+                      </td>
                     </tr>
                   ))
           }

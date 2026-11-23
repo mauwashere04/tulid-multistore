@@ -20,15 +20,49 @@ if (styleguideStatus(import.meta.env.DEV) === 404) {
   return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'private, no-store' } });
 }
 
-const spark = '2.0,17.0 7.2,12.8 12.5,19.0 17.7,10.0 22.9,14.4 28.2,4.6 33.4,7.6 38.6,15.7 43.8,11.5 49.1,17.7 54.3,9.0 59.5,3.0 64.8,6.9 70.0,13.0';
-const columns = [
-  { key: 'name', label: 'Product', sort: 'ascending' as const },
-  { key: 'price', label: 'Price', numeric: true, sort: 'none' as const },
-  { key: 'stock', label: 'Stock', sort: 'none' as const },
+function spark(vals: number[], w = 72, h = 22): string {
+  const mx = Math.max(...vals);
+  const mn = Math.min(...vals);
+  return vals
+    .map((v, i) => {
+      const x = 2 + (i * (w - 4)) / (vals.length - 1);
+      const y = h - 3 - ((v - mn) / (mx - mn || 1)) * (h - 6);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+}
+const peso = (n: number) => `₱${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const rev = [8420, 12960, 6310, 15880, 11240, 21730, 18450, 9870, 14320, 7650, 16990, 23410, 19280, 12740];
+const orders = [4, 6, 3, 7, 5, 8, 7, 4, 6, 3, 7, 9, 8, 5];
+const aov = [2100, 2160, 2103, 2268, 2248, 2716, 2635, 2467, 2386, 2550, 2427, 2601, 2410, 2548];
+const repeat = [40, 41, 40, 39, 40, 39, 38, 39, 38, 37, 38, 38, 37, 38];
+const catalog: { name: string; sku: string; price: number; stock: number; status: string; statusTone: 'ok' | 'neutral'; category: string; sales: number[]; selected?: boolean }[] = [
+  { name: 'Stoneware mug', sku: 'TH-MUG-01', price: 495, stock: 42, status: 'Active', statusTone: 'ok', category: 'Kitchen', sales: [3, 5, 2, 6, 4, 7, 5, 3, 6, 4, 8, 9, 7, 5] },
+  { name: 'Rattan basket', sku: 'TH-BSK-02', price: 1380, stock: 6, status: 'Active', statusTone: 'ok', category: 'Storage', sales: [1, 2, 0, 3, 1, 2, 2, 1, 3, 2, 1, 4, 3, 2], selected: true },
+  { name: 'Enamel-rim bowls, set of 3', sku: 'TH-BWL-03', price: 1250, stock: 18, status: 'Active', statusTone: 'ok', category: 'Kitchen', sales: [2, 1, 3, 2, 4, 3, 2, 5, 3, 4, 3, 6, 4, 3] },
+  { name: 'Cotton towels, set of 4', sku: 'TH-TWL-04', price: 1290, stock: 24, status: 'Active', statusTone: 'ok', category: 'Bath', sales: [2, 3, 2, 4, 3, 2, 4, 3, 5, 3, 4, 5, 4, 6] },
+  { name: 'Glass jar with bamboo lid', sku: 'TH-JAR-05', price: 560, stock: 3, status: 'Active', statusTone: 'ok', category: 'Storage', sales: [4, 3, 5, 4, 6, 5, 4, 6, 5, 7, 6, 5, 7, 8], selected: true },
+  { name: 'Stoneware plates, set of 3', sku: 'TH-PLT-06', price: 1890, stock: 11, status: 'Active', statusTone: 'ok', category: 'Kitchen', sales: [1, 0, 2, 1, 1, 2, 3, 1, 2, 1, 2, 3, 2, 1] },
+  { name: 'Glass carafe', sku: 'TH-CRF-07', price: 890, stock: 0, status: 'Active', statusTone: 'ok', category: 'Kitchen', sales: [2, 3, 1, 2, 2, 1, 3, 2, 1, 0, 0, 0, 0, 0] },
+  { name: 'Sage cushion cover', sku: 'TH-CSH-08', price: 1150, stock: 15, status: 'Draft', statusTone: 'neutral', category: 'Living', sales: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
 ];
-const rows = [
-  { name: 'Rattan basket', price: '₱1,380.00', stock: '6' },
-  { name: 'Clay cup', price: '₱420.00', stock: '18' },
+const products = catalog.map((row, index) => ({
+  id: String(index + 1),
+  name: row.name,
+  sku: row.sku,
+  status: row.status,
+  statusTone: row.statusTone,
+  stock: row.stock,
+  category: row.category,
+  units: row.sales.reduce((sum, n) => sum + n, 0),
+  points: row.sales.some((n) => n > 0) ? spark(row.sales) : '',
+  price: peso(row.price),
+  selected: row.selected,
+}));
+const emptySteps = [
+  { title: 'Add a photo, price and stock', detail: 'One product takes about two minutes' },
+  { title: 'Group products into categories', detail: 'Shoppers filter by category in your store', action: 'Add category' },
+  { title: 'Bring your list from a spreadsheet', detail: 'Import name, price, SKU and stock from CSV', action: 'Import CSV' },
 ];
 const options = [
   { value: 'all', label: 'All' },
@@ -105,26 +139,50 @@ const options = [
 
       <section class="block" data-shot="kpis">
         <h2>KPI cards</h2>
-        <div class="row">
-          <KpiCard label="Revenue, 14 days" value="₱199,250" delta="+30% vs prior" points={spark} />
-          <KpiCard label="Repeat customers" value="38%" delta="−2 pts vs prior" down points={spark} />
+        <div class="kpi-grid" data-shot="kpi-row">
+          <KpiCard label="Revenue, 14 days" value="₱199,250" delta="+30% vs prior" points={spark(rev)} />
+          <KpiCard label="Orders" value="74" delta="+19% vs prior" points={spark(orders)} />
+          <KpiCard label="Average order" value="₱2,693" delta="+9% vs prior" points={spark(aov)} />
+          <KpiCard label="Repeat customers" value="38%" delta="−2 pts vs prior" down points={spark(repeat)} />
+        </div>
+        <div class="kpi-grid">
           <KpiCard label="Revenue, 14 days" loading />
           <KpiCard label="Revenue, 14 days" error="Couldn't load sales." />
           <KpiCard label="Revenue, 14 days" empty />
+          <KpiCard label="Orders" value="0" delta="Share your store link" flat />
         </div>
       </section>
 
       <section class="block" data-shot="table">
         <h2>Table</h2>
         <Card title="Products">
-          <DataTable columns={columns} rows={rows} />
+          <DataTable rows={products} />
         </Card>
-        <DataTable columns={columns} rows={[]} />
-        <DataTable columns={columns} loading />
-        <DataTable columns={columns} rows={rows} error="Couldn't load products." />
-        <DataTable columns={columns} empty>
-          <EmptyState slot="empty" title="No products yet" reason="Products you add show up here." action="Add product" steps={[{ title: 'Add a product', detail: 'Name, price, and a photo.' }]} />
+      </section>
+      <section class="block">
+        <DataTable rows={[]} />
+        <DataTable loading />
+        <DataTable rows={products} error="Couldn't load products." />
+        <DataTable empty>
+          <EmptyState slot="empty" title="No products yet" reason="Products you add show up here." action="Add product" steps={emptySteps} />
         </DataTable>
+      </section>
+
+      <section class="block" data-shot="empty">
+        <h2>Empty state</h2>
+        <EmptyState title="Add your first product" reason="Products you add here show in your store as soon as you set them to Active." action="Add product" steps={emptySteps}>
+          <div slot="sample" class="sample-pane">
+            <p class="sample-hd">How products show in your store<span class="sample">Sample</span></p>
+            <div class="sample-tiles">
+              {catalog.slice(0, 3).map((item) => (
+                <figure>
+                  <div class="tile"></div>
+                  <figcaption><b>{item.name}</b><span class="s2">{peso(item.price)}</span></figcaption>
+                </figure>
+              ))}
+            </div>
+          </div>
+        </EmptyState>
       </section>
 
       <section class="block" data-shot="card">
