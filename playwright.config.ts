@@ -49,7 +49,7 @@ export default defineConfig({
   webServer: {
     command: 'node e2e/support/start-server.mjs',
     port: PORT,
-    reuseExistingServer: false,
+    reuseExistingServer: !!process.env.E2E_FAST,
     // A fresh migration run is slow on Windows, and the first request compiles the app.
     timeout: 15 * 60_000,
     stdout: 'pipe',

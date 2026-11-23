@@ -5,17 +5,25 @@ small, full-Cloudflare ecommerce store (Astro 7 SSR on Workers + D1 + R2 +
 Stripe / Lightning). Read this before editing. It's the map, the rules, the
 recipes, and the traps.
 
-## The loop (run this constantly)
+## The loop (Storepier)
 
-```sh
-nvm use 22         # REQUIRED — the supported toolchain runs on Node 22
-npm run verify     # complete storefront + D1 + MCP green/red gate
-```
+## Command rules (no other commands)
+Allowed, no args, PowerShell: npm run round:start | npm run e2e:fast | npm run milestone | npm run build | npm run test:changed | npm run e2e:setup.
+Only when the prompt says so: npm test | npm run check | npm run e2e:smoke | npm run e2e | npm run milestone:full.
+No pipes, no npx, no extra args, no git commands (commits only through npm run milestone). Never push. Never use --remote or touch remote D1. Never run npm run verify or deploy.
+Use built-in file tools to read/search/edit, not shell commands.
 
-`npm run verify` is the single signal that a change is sound: it runs unit tests,
-full Astro diagnostics, the production build, the clean-room D1 integration, and
-the MCP typecheck/deployment dry run. If it's green, the change holds together.
-Run it after every meaningful edit, not just at the end.
+## Test plan (every build session)
+0. FIRST action of the session, before reading anything: run `npm run round:start` (starts the timing log).
+1. Make ALL edits for every screen in the prompt first. Between screens run nothing; run `npm run build` only if you changed a shared component or layout.
+2. Tag the round's spec test(s) `@round` (remove @round from older specs). Sign-in stays covered by `@signin`.
+3. Stop any npm run dev you started. Run `npm run e2e:fast` once.
+4. Write .milestone-msg, run `npm run milestone` once (it runs test:changed, check, build, then commits as mauwashere04 <mauricealforque@gmail.com> and prints the timing table). Do not run those steps separately first.
+5. If a command fails: fix the cause (the class, not the instance), re-run only that command. Never re-run a passing command. Never raise timeouts.
+6. If e2e:fast fails on leftover data (duplicate names, missing seed rows), run `npm run e2e:smoke` once (it resets the DB).
+7. The final report always ends with the timing table exactly as milestone printed it (with its Total row).
+
+npm run verify, npm run e2e and npm run milestone:full run only before a push, never during a build session.
 
 Other commands: `npm run dev` (astro dev), `npm run preview` (wrangler dev =
 production mode), `npm run db:migrate` / `npm run db:seed` (the local pooled D1 and

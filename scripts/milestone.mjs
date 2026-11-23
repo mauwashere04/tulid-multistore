@@ -2,8 +2,8 @@
 /**
  * `npm run milestone`: the one way a finished task gets committed.
  *
- *   1. npm test, npm run check, npm run build, in that order. The first failure stops everything: nothing is staged
- *      and nothing is committed.
+ *   1. By default: npm run test:changed, npm run check, npm run build. With --full: npm test, npm run check,
+ *      npm run build. The first failure stops everything: nothing is staged and nothing is committed.
  *   2. Only if all three pass: git add -A, then one commit whose message is the contents of .milestone-msg, authored
  *      (and committed) as mauwashere04. It never pushes, never touches git config, and refuses a message that carries
  *      an AI/tool co-author or attribution line.
@@ -16,6 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mark, printTable } from './round-timing.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const LOG = join(root, '.milestone.log');
@@ -27,6 +28,7 @@ const plain = (text) => text.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '');
 
 function fail(message) {
   console.error(`\nmilestone: ${message}`);
+  printTable();
   process.exit(1);
 }
 
@@ -48,24 +50,33 @@ function run(command, args, { shell = false, env = process.env } = {}) {
   return { ok: result.status === 0, status: result.status, output, error: result.error };
 }
 
+const testSummary = (out) => [out.match(/^\s*Test Files\s.*$/m)?.[0], out.match(/^\s*Tests\s.*$/m)?.[0]];
 const summaries = {
-  'npm test': (out) => [out.match(/^\s*Test Files\s.*$/m)?.[0], out.match(/^\s*Tests\s.*$/m)?.[0]],
+  'npm test': testSummary,
+  'npm run test:changed': (out) => (/No test files found/i.test(out) ? ['No test files found'] : testSummary(out)),
   'npm run check': (out) => out.match(/^- \d+ (?:errors?|warnings?|hints?)\s*$/gm) ?? [],
   'npm run build': (out) => [/\bComplete!/.test(out) ? 'build complete' : 'build finished'],
 };
 
-for (const step of ['npm test', 'npm run check', 'npm run build']) {
+const full = process.argv.includes('--full');
+const steps = full ? ['npm test', 'npm run check', 'npm run build'] : ['npm run test:changed', 'npm run check', 'npm run build'];
+console.log(`\nmilestone: ${full ? 'full' : 'test:changed'}`);
+
+for (const step of steps) {
   console.log(`\n== ${step}`);
   const started = Date.now();
   const result = run(step.split(' ')[0], step.split(' ').slice(1), { shell: true });
-  log(`\n\n===== ${step} (exit ${result.status}, ${Math.round((Date.now() - started) / 1000)}s) =====\n${result.output}`);
-  if (!result.ok) {
+  const seconds = (Date.now() - started) / 1000;
+  log(`\n\n===== ${step} (exit ${result.status}, ${Math.round(seconds)}s) =====\n${result.output}`);
+  mark(`milestone: ${step}`, seconds);
+  const noTests = step === 'npm run test:changed' && /No test files found/i.test(result.output);
+  if (!result.ok && !noTests) {
     const tail = result.output.trimEnd().split(/\r?\n/).slice(-60).join('\n');
     console.error(`${tail}\n`);
     fail(`${step} failed (exit ${result.status}). Nothing was committed. Full output: .milestone.log`);
   }
   for (const line of summaries[step](result.output)) if (line) console.log(`   ${line.trim()}`);
-  console.log(`   ${step}: passed in ${Math.round((Date.now() - started) / 1000)}s`);
+  console.log(`   ${step}: passed in ${Math.round(seconds)}s`);
 }
 
 const identity = {
@@ -77,15 +88,24 @@ const identity = {
 };
 
 console.log('\n== commit');
+const commitStarted = Date.now();
 const added = run('git', ['add', '-A']);
-if (!added.ok) fail(`git add failed:\n${added.output}`);
+if (!added.ok) {
+  mark('milestone: commit', (Date.now() - commitStarted) / 1000);
+  fail(`git add failed:\n${added.output}`);
+}
 const staged = run('git', ['diff', '--cached', '--stat']);
 console.log(staged.output.trimEnd().split(/\r?\n/).slice(-40).join('\n'));
 
 const committed = run('git', ['commit', '-F', MESSAGE_FILE, '--author', `${AUTHOR.name} <${AUTHOR.email}>`], { env: identity });
 log(`\n\n===== git commit (exit ${committed.status}) =====\n${committed.output}`);
-if (!committed.ok) fail(`git commit failed:\n${committed.output}`);
+if (!committed.ok) {
+  mark('milestone: commit', (Date.now() - commitStarted) / 1000);
+  fail(`git commit failed:\n${committed.output}`);
+}
 
 const shown = run('git', ['log', '-1', '--format=%H%n%an <%ae>%n%s']);
 const [hash, author, subject] = shown.output.trim().split(/\r?\n/);
 console.log(`\ncommit  ${hash}\nauthor  ${author}\nsubject ${subject}`);
+mark('milestone: commit', (Date.now() - commitStarted) / 1000);
+printTable();

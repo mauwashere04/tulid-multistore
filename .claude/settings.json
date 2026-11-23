@@ -1,0 +1,39 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(npm test)",
+      "Bash(npm test)",
+      "PowerShell(npm run check)",
+      "Bash(npm run check)",
+      "PowerShell(npm run build)",
+      "Bash(npm run build)",
+      "PowerShell(npm run milestone)",
+      "Bash(npm run milestone)",
+      "PowerShell(npm run milestone:full)",
+      "Bash(npm run milestone:full)",
+      "PowerShell(npm run test:changed)",
+      "Bash(npm run test:changed)",
+      "PowerShell(npm run e2e:fast)",
+      "Bash(npm run e2e:fast)",
+      "PowerShell(npm run e2e:setup)",
+      "Bash(npm run e2e:setup)",
+      "PowerShell(npm run e2e)",
+      "Bash(npm run e2e)",
+      "PowerShell(npm run e2e:smoke)",
+      "Bash(npm run e2e:smoke)",
+      "PowerShell(npm run round:start)",
+      "Bash(npm run round:start)"
+    ],
+    "deny": [
+      "PowerShell(git push *)",
+      "Bash(git push *)",
+      "PowerShell(* --remote*)",
+      "Bash(* --remote*)",
+      "PowerShell(npm run deploy*)",
+      "Bash(npm run deploy*)"
+    ]
+  },
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": false
+  }
+}

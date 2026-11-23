@@ -52,7 +52,7 @@ async function signInWithCode(page: Page, email: string): Promise<void> {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
-test('dev Fill in signs in on the store and the platform @smoke', async ({ page }) => {
+test('dev Fill in signs in on the store and the platform @smoke @signin', async ({ page }) => {
   test.setTimeout(180_000);
   const owner = devOwnerEmail('alpha');
 

@@ -109,7 +109,7 @@ function seedEmpty(db: DatabaseSync): void {
 test.describe('design round 4', () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test('products, product edit and categories @smoke', async ({ page }) => {
+  test('products, product edit and categories @smoke @round', async ({ page }) => {
     test.setTimeout(180_000);
     try {
       await page.context().addCookies(sessionFor(A).cookies);
