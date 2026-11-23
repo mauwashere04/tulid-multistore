@@ -1,0 +1,223 @@
+---
+import '../../styles/sp.css';
+import Alert from '../sp/Alert.astro';
+import Button from '../sp/Button.astro';
+import PasswordInput from '../sp/PasswordInput.astro';
+import TextInput from '../sp/TextInput.astro';
+import { operatorDevCode, operatorDevHint, type OperatorScreen } from '../../features/auth/operatorScreen';
+
+interface Props {
+  screen: OperatorScreen;
+}
+const { screen } = Astro.props;
+const hint = operatorDevHint(import.meta.env.DEV === true && screen.devHint);
+const devCode = operatorDevCode(import.meta.env.DEV === true, screen.devCode);
+const form = screen.form;
+---
+
+<!doctype html>
+<html lang="en" class="sp">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="preload" href="/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/sp-fonts.css" />
+    <title>{screen.title} · Storepier</title>
+  </head>
+  <body class="auth-body">
+    <div class="auth-split">
+      <div class="auth-panel">
+        <div class="auth-brand">
+          <span class="mk" aria-hidden="true">
+            <svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 9 4.5 4h15L21 9"></path>
+              <path d="M3 9h18v1.5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"></path>
+              <path d="M5 13v8h14v-8"></path>
+            </svg>
+          </span>
+          Storepier
+          <small>Platform</small>
+        </div>
+        <h2>Run every store from one sign-in.</h2>
+        <p>Password first. A 6-digit email code is the other way in.</p>
+      </div>
+      <div class="auth-stage">
+        <div class="auth-box">
+          {
+            screen.icon === 'mail' && (
+              <svg class="mail ic" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="20" height="16" x="2" y="4" rx="2"></rect>
+                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+              </svg>
+            )
+          }
+          <h1>{screen.heading}</h1>
+          {screen.lead && <p class="lead">{screen.lead}</p>}
+          {screen.banner && <Alert tone={screen.banner.tone}>{screen.banner.text}</Alert>}
+          {screen.sentTo && <p class="sent">{screen.sentTo}</p>}
+          {
+            devCode && (
+              <div class="dev-note">
+                <p>Local dev code</p>
+                <p class="dev-code" data-testid="dev-code">{devCode}</p>
+                <button type="button" class="btn btn-s btn-sm" data-fill-code>Fill in code</button>
+              </div>
+            )
+          }
+          {
+            form && (
+              <form method="POST" action={form.action} class="fs" id="op-auth-form">
+                {form.hidden?.map((field) => <input type="hidden" name={field.name} value={field.value} />)}
+                {
+                  form.email && (
+                    <TextInput
+                      id="email"
+                      name="email"
+                      type="email"
+                      label="Email"
+                      value={form.email.value}
+                      autocomplete={form.email.autocomplete}
+                      error={form.email.error}
+                      required
+                      maxlength={254}
+                      autofocus={form.email.autofocus}
+                    />
+                  )
+                }
+                {
+                  form.passwords?.map((field) => (
+                    <PasswordInput
+                      id={field.id}
+                      name={field.name}
+                      label={field.label}
+                      autocomplete={field.autocomplete}
+                      error={field.error}
+                      required
+                      autofocus={field.autofocus}
+                    />
+                  ))
+                }
+                {
+                  form.code && (
+                    <TextInput
+                      id="code"
+                      name="code"
+                      label="Code"
+                      inputmode="numeric"
+                      autocomplete="one-time-code"
+                      error={form.code.error}
+                      required
+                      minlength={6}
+                      maxlength={6}
+                      pattern="[0-9]{6}"
+                      autofocus={form.code.autofocus}
+                    />
+                  )
+                }
+                <Button type="submit" name="intent" value={form.primary.intent} pending={form.primary.pending}>{form.primary.label}</Button>
+                {
+                  form.secondary && (
+                    <Button type="submit" variant="secondary" name="intent" value={form.secondary.intent} pending={form.secondary.pending} formNoValidate={form.secondary.formNoValidate}>
+                      {form.secondary.label}
+                    </Button>
+                  )
+                }
+              </form>
+            )
+          }
+          {
+            screen.resend && (
+              <form method="POST" action={screen.resend.action} class="fs resend-form">
+                <input type="hidden" name="email" value={screen.resend.email} />
+                {screen.resend.intent && <input type="hidden" name="intent" value={screen.resend.intent} />}
+                <button type="submit" class="btn btn-s" data-resend={screen.resend.seconds} disabled={screen.resend.seconds > 0}>
+                  {screen.resend.seconds > 0 ? `Resend code in ${Math.floor(screen.resend.seconds / 60)}:${String(screen.resend.seconds % 60).padStart(2, '0')}` : 'Resend code'}
+                </button>
+              </form>
+            )
+          }
+          {
+            hint && (
+              <p class="dev-note" data-dev-email={hint.email} data-dev-password={hint.password}>
+                Local dev: {hint.email} / {hint.password}
+                <button type="button" class="btn btn-s btn-sm" data-fill-dev>Fill in</button>
+              </p>
+            )
+          }
+          {screen.fine && <p class="fine">{screen.fine}</p>}
+          {
+            screen.links.length > 0 && (
+              <div class="auth-links">
+                {screen.links.map((link) => (
+                  <Button href={link.href} variant="ghost">{link.label}</Button>
+                ))}
+              </div>
+            )
+          }
+          {
+            screen.extra && (
+              <form method="POST" action={screen.extra.action} class="fs extra-form">
+                {screen.extra.hidden.map((field) => <input type="hidden" name={field.name} value={field.value} />)}
+                <Button type="submit" variant="secondary" pending={screen.extra.pending}>{screen.extra.label}</Button>
+              </form>
+            )
+          }
+        </div>
+      </div>
+    </div>
+    <script>
+      const bad = document.querySelector<HTMLElement>('[aria-invalid="true"]');
+      if (bad) bad.focus();
+
+      document.querySelector('[data-fill-dev]')?.addEventListener('click', () => {
+        const note = document.querySelector('[data-dev-email]');
+        const email = document.querySelector<HTMLInputElement>('#email');
+        const password = document.querySelector<HTMLInputElement>('#password');
+        if (email) email.value = note?.getAttribute('data-dev-email') ?? '';
+        if (password) password.value = note?.getAttribute('data-dev-password') ?? '';
+        (password ?? email)?.focus();
+      });
+
+      document.querySelector('[data-fill-code]')?.addEventListener('click', () => {
+        const code = document.querySelector<HTMLInputElement>('#code');
+        const shown = document.querySelector('[data-testid="dev-code"]')?.textContent?.trim() ?? '';
+        if (code) {
+          code.value = shown;
+          code.focus();
+        }
+      });
+
+      document.querySelectorAll('form').forEach((form) => {
+        form.addEventListener('submit', (event) => {
+          const btn = event.submitter;
+          if (!(btn instanceof HTMLButtonElement)) return;
+          const pending = btn.getAttribute('data-pending');
+          if (!pending) return;
+          btn.setAttribute('aria-busy', 'true');
+          btn.textContent = pending;
+        });
+      });
+
+      const resend = document.querySelector<HTMLButtonElement>('[data-resend]');
+      if (resend) {
+        let left = Number(resend.getAttribute('data-resend')) || 0;
+        const tick = () => {
+          if (left <= 0) {
+            resend.disabled = false;
+            resend.textContent = 'Resend code';
+            return;
+          }
+          const minutes = Math.floor(left / 60);
+          const seconds = String(left % 60).padStart(2, '0');
+          resend.textContent = `Resend code in ${minutes}:${seconds}`;
+          left -= 1;
+          window.setTimeout(tick, 1000);
+        };
+        if (left > 0) tick();
+      }
+    </script>
+  </body>
+</html>

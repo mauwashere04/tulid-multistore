@@ -1,5 +1,16 @@
 ---
 export const prerender = false;
+import OperatorAuth from '../../components/op/OperatorAuth.astro';
+import { operatorPath } from '../../config/addressing';
 import { authResponse } from '../../features/auth/flow';
-return authResponse('operator', 'login', Astro);
+import { operatorCooldownScreen } from '../../features/auth/operatorScreen';
+
+const preview =
+  import.meta.env.DEV === true && Astro.url.searchParams.get('preview') === 'cooldown'
+    ? operatorCooldownScreen({ action: operatorPath('/login'), forgotHref: operatorPath('/forgot'), minutes: 15 })
+    : null;
+const result = preview ?? (await authResponse('operator', 'login', Astro));
+if (result instanceof Response) return result;
 ---
+
+<OperatorAuth screen={result} />

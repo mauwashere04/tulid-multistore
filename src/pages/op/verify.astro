@@ -1,12 +1,17 @@
 ---
 export const prerender = false;
+import OperatorAuth from '../../components/op/OperatorAuth.astro';
 import { operatorPath } from '../../config/addressing';
-import { SIGNIN_HEADERS, invalidLinkBody, neutralDocument } from '../../features/auth/signinPages';
+import { operatorInvalidScreen } from '../../features/auth/operatorScreen';
+
 // A link never signs anyone in. It only opens the code page.
 if (Astro.request.method === 'GET' && !Astro.url.searchParams.get('token')) {
   return Astro.redirect(operatorPath('/code'), 303);
 }
-const html = neutralDocument('Sign in', invalidLinkBody('Sign in', operatorPath('/login')));
-for (const [name, value] of Object.entries(SIGNIN_HEADERS)) Astro.response.headers.set(name, value);
+const screen = operatorInvalidScreen({ loginHref: operatorPath('/login') });
+Astro.response.headers.set('cache-control', 'no-store');
+Astro.response.headers.set('referrer-policy', 'no-referrer');
+Astro.response.headers.set('x-robots-tag', 'noindex, nofollow');
 ---
-<Fragment set:html={html} />
+
+<OperatorAuth screen={screen} />

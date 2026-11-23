@@ -6,4 +6,4 @@ interface Props {
 }
 const { href, label, current = false } = Astro.props;
 ---
-<a href={href} aria-current={current ? 'page' : undefined}>{label}</a>
+<a href={href} aria-current={current ? 'page' : undefined}><slot />{label}</a>

@@ -140,7 +140,9 @@ export default defineConfig({
       // Trace HTML and screenshots land in these folders. Vite treats a new .html file as "page reload …",
       // which Astro logs as `[watch]`. That reload runs while the blog teardown POST is in flight.
       watch: {
-        ignored: ['**/e2e-results/**', '**/e2e-report/**'],
+        // e2e writes screenshots, and local D1 writes SQLite under .wrangler. Watching either restarts the
+        // dev server mid-run, and the next request gets ECONNREFUSED.
+        ignored: ['**/e2e-results/**', '**/e2e-report/**', '**/.wrangler/**', '**/dist/**'],
       },
     },
   },

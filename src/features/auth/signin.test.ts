@@ -214,8 +214,9 @@ describe('the sign-in pages escape what they are given', () => {
     const verifyPage = readFileSync(new URL('../../pages/app/verify.astro', import.meta.url), 'utf8');
     expect(verifyPage).not.toContain('cannot sign in');
     const opVerify = readFileSync(new URL('../../pages/op/verify.astro', import.meta.url), 'utf8');
-    expect(opVerify).toContain('invalidLinkBody');
+    expect(opVerify).toContain('operatorInvalidScreen');
     expect(opVerify).not.toContain('startOperatorSession');
+    expect(opVerify).not.toContain('consumeLink');
   });
 });
 

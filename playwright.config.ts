@@ -17,10 +17,11 @@ export default defineConfig({
   testMatch: '**/*.spec.ts',
   outputDir: './e2e-results',
   globalSetup: './e2e/global-setup.ts',
-  // Three workers, and desktop and mobile at once. Writer specs do not share rows (one store per spec per project).
-  // Smoke is one worker, from E2E_SMOKE set by the e2e:smoke script: a path-mode Vite overlay is broadcast to every open page.
+  // Local D1 is one SQLite file. Desktop finishes before mobile starts, and two workers is the most that write
+  // it at once. A transient SQLITE_BUSY is retried in src/features/tenant/d1Busy.ts. Smoke stays one worker:
+  // a path-mode Vite overlay is broadcast to every open page.
   fullyParallel: true,
-  workers: process.env.E2E_SMOKE ? 1 : 3,
+  workers: process.env.E2E_SMOKE ? 1 : 2,
   retries: 0,
   timeout: 60_000,
   expect: { timeout: 10_000 },
@@ -41,6 +42,7 @@ export default defineConfig({
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
     {
       name: 'mobile',
+      dependencies: ['desktop'],
       use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 },
     },
   ],

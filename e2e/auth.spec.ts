@@ -84,15 +84,27 @@ test('operator signs in with a password and with the on-page code', async ({ pag
   await screen(page, testInfo, 'op-login');
   await signInWithPassword(page, `${PLATFORM_ORIGIN}/op/login`, operatorEmail(testInfo.project.name));
   await expect(page).toHaveURL(`${PLATFORM_ORIGIN}/op`);
-  await page.getByRole('link', { name: 'Sign out' }).click();
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('link', { name: 'Sign out', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL(`${PLATFORM_ORIGIN}/op/login`);
 
   const code = await requestCode(page, `${PLATFORM_ORIGIN}/op/login`, operatorEmail(testInfo.project.name));
   expect(code).toMatch(/^\d{6}$/);
   await screen(page, testInfo, 'op-code-sent');
-  await page.getByRole('button', { name: 'Sign in now' }).click();
+  await page.getByRole('button', { name: 'Fill in code' }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(`${PLATFORM_ORIGIN}/op`);
+});
+
+test('operator signs in from /op/login and lands on the stores dashboard @smoke', async ({ page }, testInfo) => {
+  await signInWithPassword(page, `${PLATFORM_ORIGIN}/op/login`, operatorEmail(testInfo.project.name));
+  await expect(page.getByRole('heading', { name: 'Stores and sites' })).toBeVisible();
+  await expect(page.locator('#stores-table')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('heading', { name: 'Stores and sites' })).toBeVisible();
+  await expect(page.locator('#stores-table')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
 });
 
 test('store admin signs in with the on-page code, on its own host and on the platform host', async ({ page }, testInfo) => {

@@ -1,7 +1,17 @@
 ---
 export const prerender = false;
 import { env } from 'cloudflare:workers';
-import PlatformLayout from '../../layouts/PlatformLayout.astro';
+import Alert from '../../components/sp/Alert.astro';
+import Button from '../../components/sp/Button.astro';
+import DataTable from '../../components/sp/DataTable.astro';
+import type { OpStoreRow } from '../../components/sp/DataTable.astro';
+import EmptyState from '../../components/sp/EmptyState.astro';
+import KpiCard from '../../components/sp/KpiCard.astro';
+import Select from '../../components/sp/Select.astro';
+import { getBaseOrigin, operatorPath } from '../../config/addressing';
+import { setOperatorFlash, takeOperatorFlash } from '../../features/platform/flash';
+import { formatMoney } from '../../money';
+import { storeWindow, summarizeStores, type StoreFact } from '../../features/platform/dashboard';
 import {
   createStore,
   d1Used,
@@ -14,10 +24,10 @@ import {
   revokeInvite,
   startJump,
 } from '../../features/platform/actions';
-import { D1_FREE_LIMIT } from '../../features/platform/cap';
-import { STEPS, type Job, type StoreFieldErrors } from '../../features/platform/provision';
-import { getBaseOrigin, operatorPath } from '../../config/addressing';
-import { SLUG_MAX, SLUG_MIN } from '../../config/slugs';
+import { type Job, type StoreFieldErrors } from '../../features/platform/provision';
+import { platformDb } from '../../features/tenant/context';
+import { listTenants } from '../../features/tenant/registry';
+import PlatformLayout from '../../layouts/PlatformLayout.astro';
 
 // The platform dashboard. The middleware has already required an operator session (role platform) on the platform
 // host; store hosts never reach this file. One page, POST actions (create, resume, resend, revoke, jump), and the
@@ -30,7 +40,6 @@ let notice = '';
 let error = '';
 let job: Job | null = null;
 let inviteUrl = '';
-// Per-field messages for the create form, shown next to the field, and what was typed so the form is not emptied.
 let fieldErrors: StoreFieldErrors = {};
 let typed = { slug: '', store_name: '', owner_email: '', currency: 'usd', hostname: '' };
 
@@ -42,7 +51,6 @@ if (Astro.request.method === 'POST') {
   if (action === 'create') {
     const sim = Number(str('simulate_d1'));
     typed = { slug: str('slug'), store_name: str('store_name'), owner_email: str('owner_email'), currency: str('currency') || 'usd', hostname: str('hostname') };
-    // The slug is required; the domain is optional (empty = a slug-only store at /s/<slug> on this host).
     const res = await createStore(
       {
         slug: typed.slug,
@@ -79,7 +87,6 @@ if (Astro.request.method === 'POST') {
     if ('error' in res) error = res.error;
     else if (wantsJson) return Response.json({ ok: true, url: res.url });
     else {
-      // The token goes in the URL of the store's own host; no cookie crosses hosts and the referrer is dropped.
       return new Response(null, { status: 303, headers: { location: res.url, 'referrer-policy': 'no-referrer' } });
     }
   } else {
@@ -93,15 +100,27 @@ if (Astro.request.method === 'POST') {
     } else if (job.status === 'blocked') notice = `Waiting for your decision at step ${job.stoppedAt}.`;
     else error = `Step ${job.stoppedAt} failed: ${job.steps.find((s) => s.name === job!.stoppedAt)?.error ?? ''}`;
   }
+
+  if (!wantsJson) {
+    const text = notice || error;
+    if (text) {
+      setOperatorFlash(
+        Astro.cookies,
+        { tone: error && !notice ? 'error' : 'success', text, inviteUrl: inviteUrl || undefined },
+        Astro.url.protocol === 'https:',
+      );
+    }
+    return Astro.redirect(operatorPath(), 303);
+  }
 }
 
 const stores = await listStores();
-const d1 = await d1Used();
-const jobs = await listJobs();
-const invites = Object.fromEntries(await Promise.all(stores.map(async (s) => [s.slug, await listStoreInvites(s)] as const)));
-const audit = await recentPlatformAudit(wantsJson ? 100 : 12);
 
 if (wantsJson) {
+  const d1 = await d1Used();
+  const jobs = await listJobs();
+  const invites = Object.fromEntries(await Promise.all(stores.map(async (s) => [s.slug, await listStoreInvites(s)] as const)));
+  const audit = await recentPlatformAudit(100);
   return Response.json({
     operator,
     notice,
@@ -117,222 +136,163 @@ if (wantsJson) {
   });
 }
 
-const full = d1.used >= D1_FREE_LIMIT;
-const nearly = d1.used >= D1_FREE_LIMIT - 2;
-const badge = (s: string) => (s === 'active' ? 'text-green-700' : s === 'suspended' ? 'text-red-700' : 'text-amber-700');
-const stepMark = (s: string) => ({ ok: 'done', failed: 'FAILED', blocked: 'WAITING', pending: '-' })[s] ?? s;
-const inputClass = (field: keyof StoreFieldErrors) =>
-  `rounded-md border px-3 py-2 text-sm normal-case tracking-normal ${fieldErrors[field] ? 'border-red-400' : 'border-gray-300'}`;
+const flashed = takeOperatorFlash(Astro.cookies);
+if (flashed) {
+  if (flashed.tone === 'error') error = flashed.text;
+  else notice = flashed.text;
+  inviteUrl = flashed.inviteUrl ?? '';
+}
+
+const preview = import.meta.env.DEV === true ? Astro.url.searchParams.get('preview') : null;
+const showLoading = preview === 'loading';
+const showEmpty = preview === 'empty';
+let loadError = preview === 'error' ? 'Could not load stores. Refresh the page.' : '';
+
+const statusView = (status: string): { label: string; tone: OpStoreRow['statusTone'] } => {
+  if (status === 'active') return { label: 'Live', tone: 'ok' };
+  if (status === 'provisioning') return { label: 'Setup', tone: 'inf' };
+  if (status === 'suspended') return { label: 'Suspended', tone: 'er' };
+  return { label: status, tone: 'neutral' };
+};
+const planLabel = (plan: string) => (plan ? plan.charAt(0).toUpperCase() + plan.slice(1) : '—');
+const formatCreated = (value: string) => {
+  const raw = value.includes('T') ? value : value.replace(' ', 'T');
+  const dated = raw.length === 10 ? `${raw}T00:00:00Z` : raw.endsWith('Z') ? raw : `${raw}Z`;
+  const date = new Date(dated);
+  if (Number.isNaN(date.getTime())) return value.slice(0, 10) || '—';
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date);
+};
+
+let rows: OpStoreRow[] = [];
+let facts: StoreFact[] = [];
+if (!showLoading && !showEmpty && !loadError) {
+  try {
+    const tenants = new Map((await listTenants(platformDb())).map((tenant) => [tenant.id, tenant]));
+    const loaded = await Promise.all(
+      stores.map(async (store) => {
+        const window = await storeWindow(store.slug);
+        const tenant = tenants.get(store.slug);
+        return { store, window, tenant };
+      }),
+    );
+    facts = loaded.map(({ store, window, tenant }) => ({
+      status: store.status,
+      currency: store.currency,
+      orders: window.orders,
+      salesCents: window.salesCents,
+      name: tenant?.name || store.slug,
+    }));
+    rows = loaded.map(({ store, window, tenant }) => {
+      const name = tenant?.name || store.slug;
+      const view = statusView(store.status);
+      const address = store.hostnames.length > 0 ? store.hostnames.join(', ') : `none · /s/${store.urlSlug}`;
+      return {
+        slug: store.slug,
+        name,
+        initial: name.trim().charAt(0).toUpperCase() || '?',
+        address,
+        href: operatorPath(`/stores/${store.slug}`),
+        owner: window.owner,
+        plan: planLabel(tenant?.plan ?? ''),
+        status: view.label,
+        statusKey: store.status,
+        statusTone: view.tone,
+        orders: `${window.orders} ${window.orders === 1 ? 'order' : 'orders'}`,
+        sales: formatMoney(window.salesCents, store.currency),
+        currency: store.currency.toUpperCase(),
+        created: formatCreated(tenant?.createdAt || store.createdAt),
+        canJump: store.served && store.status === 'active',
+      };
+    });
+  } catch (err) {
+    console.error('operator dashboard:', err instanceof Error ? err.message : err);
+    loadError = 'Could not load stores. Refresh the page.';
+    rows = [];
+    facts = [];
+  }
+}
+
+const kpis = summarizeStores(facts, formatMoney);
+const statusOptions = [
+  { value: '', label: 'All' },
+  { value: 'active', label: 'Live' },
+  { value: 'provisioning', label: 'Setup' },
+  { value: 'suspended', label: 'Suspended' },
+];
+const emptySteps = [
+  { title: 'Name the store and its owner', detail: 'The owner gets an invitation to set a password.' },
+  { title: 'Leave the domain empty to start', detail: 'The store is served at /s/your-slug until a domain is added.' },
+];
 ---
 
 <PlatformLayout title="Stores">
-  {notice && <p class="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800" id="notice">{notice}</p>}
-  {error && <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" id="error">{error}</p>}
+  {notice && <div id="notice"><Alert tone="success">{notice}</Alert></div>}
+  {error && <div id="error"><Alert tone="error">{error}</Alert></div>}
   {
     inviteUrl && (
-      <div class="mb-6 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-        <p class="font-medium">Owner invitation link (shown once; there is no operator email transport yet, so send it yourself):</p>
-        <code class="mt-1 block break-all text-xs" id="invite-url">{inviteUrl}</code>
+      <div class="section-gap">
+        <Alert tone="warning">
+          Owner invitation link (shown once; there is no operator email transport yet, so send it yourself):
+          <code id="invite-url">{inviteUrl}</code>
+        </Alert>
       </div>
     )
   }
-
-  {
-    job && (
-      <section class="mb-8 rounded-md border border-line bg-surface p-4" id="job-result">
-        <h2 class="mb-2 text-sm font-semibold uppercase tracking-widest text-gray-500">Job {job.id} · {job.status}</h2>
-        <ol class="space-y-1 text-sm">
-          {
-            job.steps.map((s) => (
-              <li>
-                <span class="inline-block w-24 text-xs uppercase tracking-widest text-gray-400">{s.name}</span>
-                <span>{stepMark(s.status)}</span>
-                {s.error && <span class="text-red-700"> · {s.error}</span>}
-              </li>
-            ))
-          }
-        </ol>
-      </section>
-    )
-  }
-
-  <div class="mb-6 flex items-end justify-between">
-    <h1 class="font-serif text-3xl tracking-tight">Stores</h1>
-    <p id="d1-counter" class={`text-sm font-medium ${full ? 'text-red-700' : nearly ? 'text-amber-700' : 'text-gray-600'}`}>
-      D1 used: {d1.used}/{d1.limit}
-    </p>
-  </div>
-  {
-    nearly && (
-      <p class={`mb-4 rounded-md border px-3 py-2 text-sm ${full ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
-        {
-          full
-            ? 'The Free plan allows 10 D1 databases per account and all 10 are used. New stores are refused. Choose between Workers Paid ($5/mo) and the shared-database refactor.'
-            : 'Free plan: 10 D1 databases per account, counting every database (demo, control, backup included). The next store will need your confirmation. Nothing upgrades automatically.'
-        }
-      </p>
-    )
-  }
-
-  <div class="sm:overflow-x-auto">
-    <table class="admin-table w-full text-left text-sm sm:min-w-[56rem]" id="stores-table">
-      <thead>
-        <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
-          <th class="py-3 pr-4 font-normal">Slug</th>
-          <th class="py-3 pr-4 font-normal">Domain</th>
-          <th class="py-3 pr-4 font-normal">Status</th>
-          <th class="py-3 pr-4 font-normal">Currency</th>
-          <th class="py-3 pr-4 font-normal">Theme</th>
-          <th class="py-3 pr-4 font-normal">D1 binding</th>
-          <th class="py-3 pr-4 font-normal">Created</th>
-          <th class="py-3 text-right font-normal">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {
-          stores.map((s) => (
-            <tr class="border-b border-line align-top" data-slug={s.slug}>
-              <td class="py-3 pr-4 font-medium">
-                <a href={operatorPath(`/stores/${s.slug}`)} class="hover:underline">{s.slug}</a>
-                {s.source === 'mock' && <span class="ml-1 text-xs text-amber-700">(mock only)</span>}
-              </td>
-              <td class="py-3 pr-4">
-                {s.hostnames.length > 0 ? s.hostnames.join(', ') : <span class="text-gray-400">none · <code class="text-xs">/s/{s.urlSlug}</code></span>}
-              </td>
-              <td class={`py-3 pr-4 ${badge(s.status)}`}>{s.status}</td>
-              <td class="py-3 pr-4 uppercase">{s.currency}</td>
-              <td class="py-3 pr-4">{s.themeId}</td>
-              <td class="py-3 pr-4"><code class="text-xs">{s.dbBinding}</code> <span class="text-xs text-gray-400">{s.dbName}</span></td>
-              <td class="py-3 pr-4">{s.createdAt || '-'}</td>
-              <td class="py-3 text-right">
-                <div class="flex flex-col items-end gap-2">
-                  {
-                    s.served && s.status === 'active' && (
-                      <form method="POST" action={operatorPath()}>
-                        <input type="hidden" name="action" value="jump" />
-                        <input type="hidden" name="slug" value={s.slug} />
-                        <button type="submit" class="text-xs uppercase tracking-widest text-accent hover:underline">Jump to admin</button>
-                      </form>
-                    )
-                  }
-                  {
-                    (s.served || s.source === 'mock') && (
-                      <form method="POST" action={operatorPath()} class="flex items-center gap-2">
-                        <input type="hidden" name="action" value="resend_invite" />
-                        <input type="hidden" name="slug" value={s.slug} />
-                        <input type="email" name="email" required placeholder="owner@example.com" class="w-44 rounded border border-gray-300 px-2 py-1 text-xs" />
-                        <button type="submit" class="text-xs uppercase tracking-widest text-accent hover:underline">Send owner invite</button>
-                      </form>
-                    )
-                  }
-                </div>
-                {
-                  invites[s.slug]?.length > 0 && (
-                    <ul class="mt-2 space-y-1 text-xs text-gray-600">
-                      {invites[s.slug].map((i) => (
-                        <li class="flex items-center justify-end gap-2">
-                          <span>{i.email} · {i.role} · expires {i.expiresAt}</span>
-                          <form method="POST" action={operatorPath()}>
-                            <input type="hidden" name="action" value="revoke_invite" />
-                            <input type="hidden" name="slug" value={s.slug} />
-                            <input type="hidden" name="nonce" value={i.nonce} />
-                            <button type="submit" class="uppercase tracking-widest text-red-600 hover:underline">Revoke</button>
-                          </form>
-                        </li>
-                      ))}
-                    </ul>
-                  )
-                }
-              </td>
-            </tr>
-          ))
-        }
-      </tbody>
-    </table>
+  <div class="ph">
+    <div>
+      <h1>Stores and sites</h1>
+    </div>
+    <div class="acts">
+      <Button href={operatorPath('/stores/new')}>Create site</Button>
+    </div>
   </div>
 
-  <h2 class="mb-3 mt-10 text-sm font-semibold uppercase tracking-widest text-gray-500">Create a store</h2>
-  <form method="POST" action={operatorPath()} class="mb-3 grid max-w-3xl gap-3 sm:grid-cols-2" id="create-form">
-    <input type="hidden" name="action" value="create" />
-    <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">Slug (required)
-      <input name="slug" required minlength={SLUG_MIN} maxlength={SLUG_MAX} pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" value={typed.slug} aria-invalid={fieldErrors.slug ? 'true' : undefined} aria-describedby="slug-help" class={inputClass('slug')} placeholder="gamma" />
-      {fieldErrors.slug ? <span class="text-xs normal-case tracking-normal text-red-700" id="slug-error">{fieldErrors.slug}</span> : null}
-      <span class="text-xs normal-case tracking-normal text-gray-500" id="slug-help">{SLUG_MIN} to {SLUG_MAX} characters: a-z, 0-9 and dashes, not starting or ending with a dash. The store is served at /s/slug.</span>
-    </label>
-    <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">Store name
-      <input name="store_name" required maxlength="80" value={typed.store_name} class={inputClass('storeName')} placeholder="Gamma Store" />
-      {fieldErrors.storeName ? <span class="text-xs normal-case tracking-normal text-red-700">{fieldErrors.storeName}</span> : null}
-    </label>
-    <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">Owner email
-      <input type="email" name="owner_email" required value={typed.owner_email} class={inputClass('ownerEmail')} placeholder="owner@example.com" />
-      {fieldErrors.ownerEmail ? <span class="text-xs normal-case tracking-normal text-red-700">{fieldErrors.ownerEmail}</span> : null}
-    </label>
-    <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">Currency
-      <input name="currency" required maxlength="3" value={typed.currency} class={inputClass('currency')} />
-      {fieldErrors.currency ? <span class="text-xs normal-case tracking-normal text-red-700">{fieldErrors.currency}</span> : null}
-    </label>
-    <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400 sm:col-span-2">Domain (optional)
-      <input name="hostname" value={typed.hostname} autocomplete="off" aria-invalid={fieldErrors.hostname ? 'true' : undefined} aria-describedby="hostname-help" class={inputClass('hostname')} placeholder="shop.example.com" />
-      {fieldErrors.hostname ? <span class="text-xs normal-case tracking-normal text-red-700" id="hostname-error">{fieldErrors.hostname}</span> : null}
-      <span class="text-xs normal-case tracking-normal text-gray-500" id="hostname-help">Leave empty to start on /s/slug. A domain can be added, changed or cleared later on the store's page.</span>
-    </label>
+  <div class="kpi-grid section-gap">
     {
-      devMode && (
-        <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400 sm:col-span-2">
-          Dev only: pretend the account already has this many D1 databases (0 = real count)
-          <input name="simulate_d1" type="number" min="0" max="25" value="0" class="w-24 rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal" />
-        </label>
+      showLoading
+        ? ['Live sites', 'In setup', 'Suspended', 'Store sales, 30 days'].map((label) => <KpiCard label={label} loading />)
+        : loadError
+          ? ['Live sites', 'In setup', 'Suspended', 'Store sales, 30 days'].map((label) => <KpiCard label={label} error={loadError} />)
+          : kpis.map((kpi) => <KpiCard label={kpi.label} value={kpi.value} delta={kpi.delta} flat={kpi.flat} down={kpi.down} />)
+    }
+  </div>
+
+  <section class="card section-gap" aria-labelledby="stores-heading">
+    <h2 id="stores-heading" class="vh">Stores</h2>
+    <div class="toolbar">
+      <label class="srch">
+        <svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input id="store-search" type="search" placeholder="Site name, subdomain or owner email" aria-label="Site name, subdomain or owner email" />
+      </label>
+      <Select id="store-status" label="Status" options={statusOptions} hideLabel />
+    </div>
+    {
+      !showLoading && !loadError && rows.length === 0 ? (
+        <EmptyState title="No stores yet" reason="Create a store to see it here. Orders and sales from the last 30 days show once a store has them." action="Create site" actionHref={operatorPath('/stores/new')} steps={emptySteps} />
+      ) : (
+        <DataTable stores={showLoading ? [] : rows} loading={showLoading} error={loadError || undefined} tableId="stores-table" jumpAction={operatorPath()} />
       )
     }
-    <div class="sm:col-span-2">
-      <button type="submit" class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">
-        Create store
-      </button>
-      <span class="ml-3 text-xs text-gray-500">Mock provisioner: records the steps, creates no real database and changes no deployment.</span>
-    </div>
-  </form>
-
-  <h2 class="mb-3 mt-10 text-sm font-semibold uppercase tracking-widest text-gray-500">Provisioning jobs</h2>
-  <ul class="space-y-3 text-sm" id="jobs">
-    {
-      jobs.map((j) => (
-        <li class="rounded-md border border-line bg-surface p-3" data-job={j.id}>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span><strong>{j.input.slug}</strong> · {j.status}{j.stoppedAt && ` at ${j.stoppedAt}`} · {j.createdAt.slice(0, 19).replace('T', ' ')} UTC</span>
-            {
-              (j.status === 'failed' || j.status === 'blocked') && (
-                <div class="flex gap-3">
-                  <form method="POST" action={operatorPath()}>
-                    <input type="hidden" name="action" value="resume" />
-                    <input type="hidden" name="job_id" value={j.id} />
-                    <button type="submit" class="text-xs uppercase tracking-widest text-accent hover:underline">Resume</button>
-                  </form>
-                  {
-                    j.status === 'blocked' && (
-                      <form method="POST" action={operatorPath()}>
-                        <input type="hidden" name="action" value="acknowledge" />
-                        <input type="hidden" name="job_id" value={j.id} />
-                        <button type="submit" class="text-xs uppercase tracking-widest text-amber-700 hover:underline">I understand, continue</button>
-                      </form>
-                    )
-                  }
-                </div>
-              )
-            }
-          </div>
-          <p class="mt-1 text-xs text-gray-500">
-            {STEPS.map((n) => `${n}: ${stepMark(j.steps.find((s) => s.name === n)?.status ?? 'pending')}`).join(' · ')}
-          </p>
-          {j.status !== 'done' && j.steps.find((s) => s.error)?.error && <p class="mt-1 text-xs text-red-700">{j.steps.find((s) => s.error)?.error}</p>}
-        </li>
-      ))
+    <p id="store-filter-empty" class="filter-empty" hidden>No stores match that search.</p>
+  </section>
+<script>
+  const query = document.querySelector('#store-search') as HTMLInputElement | null;
+  const status = document.querySelector('#store-status') as HTMLSelectElement | null;
+  const empty = document.querySelector('#store-filter-empty') as HTMLElement | null;
+  const apply = () => {
+    const wanted = (query?.value ?? '').trim().toLowerCase();
+    const state = status?.value ?? '';
+    const rows = [...document.querySelectorAll('#stores-table tbody tr[data-slug]')] as HTMLTableRowElement[];
+    let shown = 0;
+    for (const row of rows) {
+      const hay = row.getAttribute('data-search') ?? '';
+      const ok = (!wanted || hay.includes(wanted)) && (!state || row.getAttribute('data-status') === state);
+      row.hidden = !ok;
+      if (ok) shown += 1;
     }
-    {jobs.length === 0 && <li class="text-gray-400">None yet.</li>}
-  </ul>
-
-  <h2 class="mb-3 mt-10 text-sm font-semibold uppercase tracking-widest text-gray-500">Recent platform activity</h2>
-  <ul class="space-y-1 text-xs text-gray-600" id="activity">
-    {audit.map((a) => <li>{a.at.slice(0, 19).replace('T', ' ')} · {a.operator} · {a.action}{a.target ? ` · ${a.target}` : ''}</li>)}
-    {audit.length === 0 && <li class="text-gray-400">Nothing yet.</li>}
-  </ul>
+    if (empty) empty.hidden = shown !== 0 || rows.length === 0;
+  };
+  query?.addEventListener('input', apply);
+  status?.addEventListener('change', apply);
+</script>
 </PlatformLayout>

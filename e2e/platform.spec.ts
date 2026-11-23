@@ -6,12 +6,15 @@ test.use({ storageState: authFile('operator') });
 
 test('the dashboard lists the stores with their address, status and currency', async ({ page }, testInfo) => {
   await page.goto(`${PLATFORM_ORIGIN}/op`);
-  await expect(page.getByRole('heading', { name: 'Stores', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Stores and sites' })).toBeVisible();
+  await page.goto(`${PLATFORM_ORIGIN}/op/tools`);
+  await expect(page.getByRole('heading', { name: 'Platform tools' })).toBeVisible();
   await expect(page.locator('#d1-counter')).toContainText('D1 used:');
+  await page.goto(`${PLATFORM_ORIGIN}/op`);
 
   const rowA = page.locator(`tr[data-slug="${A.slug}"]`);
   await expect(rowA).toContainText('e2e-a.localhost');
-  await expect(rowA).toContainText('active');
+  await expect(rowA).toContainText('Live');
   await expect(rowA).toContainText(/usd/i);
 
   const rowB = page.locator(`tr[data-slug="${B.slug}"]`);
@@ -22,7 +25,7 @@ test('the dashboard lists the stores with their address, status and currency', a
 
 test('adding a store with no domain serves it at /s/<slug> at once, and it has a detail page', async ({ page, request }, testInfo) => {
   const slug = `e2e-new-${unique(testInfo)}`;
-  await page.goto(`${PLATFORM_ORIGIN}/op`);
+  await page.goto(`${PLATFORM_ORIGIN}/op/stores/new`);
 
   const form = page.locator('#create-form');
   await form.getByRole('textbox', { name: /^Slug/ }).fill(slug);
@@ -31,6 +34,8 @@ test('adding a store with no domain serves it at /s/<slug> at once, and it has a
   await form.getByLabel('Currency', { exact: true }).fill('usd');
   // Domain left empty on purpose: the store starts on /s/<slug>.
   await form.getByRole('button', { name: 'Create store' }).click();
+  await expect(page).toHaveURL(`${PLATFORM_ORIGIN}/op`);
+  await expect(page.getByText(`Store ${slug} created.`)).toBeVisible();
 
   const row = page.locator(`tr[data-slug="${slug}"]`);
   await expect(row).toBeVisible();

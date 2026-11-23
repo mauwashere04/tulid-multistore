@@ -1,0 +1,113 @@
+---
+export const prerender = false;
+import Alert from '../../../components/sp/Alert.astro';
+import Button from '../../../components/sp/Button.astro';
+import TextInput from '../../../components/sp/TextInput.astro';
+import { getBaseOrigin, operatorPath } from '../../../config/addressing';
+import { SLUG_MAX, SLUG_MIN } from '../../../config/slugs';
+import { createStore } from '../../../features/platform/actions';
+import { setOperatorFlash } from '../../../features/platform/flash';
+import { STEPS, type StoreFieldErrors } from '../../../features/platform/provision';
+import PlatformLayout from '../../../layouts/PlatformLayout.astro';
+
+const operator = Astro.locals.platformAdmin!;
+let error = '';
+let fieldErrors: StoreFieldErrors = {};
+let typed = { slug: '', store_name: '', owner_email: '', currency: 'usd', hostname: '' };
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const str = (k: string) => String(form.get(k) ?? '').trim();
+  typed = {
+    slug: str('slug'),
+    store_name: str('store_name'),
+    owner_email: str('owner_email'),
+    currency: str('currency') || 'usd',
+    hostname: str('hostname'),
+  };
+  const res = await createStore(
+    {
+      slug: typed.slug,
+      storeName: typed.store_name,
+      ownerEmail: typed.owner_email,
+      currency: typed.currency,
+      hostname: typed.hostname,
+    },
+    operator,
+    getBaseOrigin() || Astro.url.origin,
+  );
+  if ('error' in res) {
+    error = res.error;
+    fieldErrors = res.fields ?? {};
+  } else {
+    const done = res.job.status === 'done';
+    const text = done
+      ? `Store ${res.job.input.slug} created.`
+      : res.job.status === 'blocked'
+        ? `Waiting for your decision at step ${res.job.stoppedAt}.`
+        : `Step ${res.job.stoppedAt} failed: ${res.job.steps.find((s) => s.name === res.job.stoppedAt)?.error ?? ''}`;
+    setOperatorFlash(
+      Astro.cookies,
+      {
+        tone: done || res.job.status === 'blocked' ? 'success' : 'error',
+        text,
+        inviteUrl: done ? res.job.result.inviteUrl : undefined,
+      },
+      Astro.url.protocol === 'https:',
+    );
+    return Astro.redirect(operatorPath(), 303);
+  }
+}
+
+const stepCopy: Record<(typeof STEPS)[number], string> = {
+  validate: 'Check the name, address and owner',
+  register: 'Register the store in the pooled database',
+  invite: 'Store the owner invitation',
+};
+---
+
+<PlatformLayout title="Create a site" current="stores">
+  <a class="crumb" href={operatorPath()}>Stores and sites</a>
+  <div class="ph">
+    <div>
+      <h1>Create a site</h1>
+      <p class="sub">Set it up and invite its owner</p>
+    </div>
+  </div>
+  {error && <div id="error" class="section-gap"><Alert tone="error">{error}</Alert></div>}
+  <div class="split section-gap">
+    <form method="POST" action={operatorPath('/stores/new')} class="stack" id="create-form">
+      <input type="hidden" name="action" value="create" />
+      <section class="card">
+        <div class="card-h"><h2>Store</h2></div>
+        <div class="card-b stack">
+          <div class="row2">
+            <TextInput id="store-name" name="store_name" label="Store name" value={typed.store_name} required maxlength={80} placeholder="Gamma Store" error={fieldErrors.storeName} />
+            <TextInput id="slug" name="slug" label="Slug" value={typed.slug} required minlength={SLUG_MIN} maxlength={SLUG_MAX} pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" placeholder="gamma" error={fieldErrors.slug} hint={`${SLUG_MIN} to ${SLUG_MAX} characters: a-z, 0-9 and dashes. Served at /s/slug until a domain is added.`} />
+          </div>
+          <TextInput id="owner-email" name="owner_email" type="email" label="Owner email" value={typed.owner_email} required placeholder="owner@example.com" error={fieldErrors.ownerEmail} />
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-h"><h2>Address and currency</h2></div>
+        <div class="card-b stack">
+          <TextInput id="hostname" name="hostname" label="Domain" value={typed.hostname} placeholder="shop.example.com" autocomplete="off" error={fieldErrors.hostname} hint="Leave empty to start on /s/slug. A domain can be added later on the store's page." />
+          <TextInput id="currency" name="currency" label="Currency" value={typed.currency} required maxlength={3} error={fieldErrors.currency} />
+        </div>
+        <div class="card-f">
+          <Button href={operatorPath()} variant="secondary">Cancel</Button>
+          <Button type="submit">Create store</Button>
+        </div>
+      </section>
+    </form>
+    <section class="card">
+      <div class="card-h"><h2>What happens next</h2></div>
+      <div class="card-b">
+        <ol class="steps">
+          {STEPS.map((name) => <li><span><b>{stepCopy[name]}</b></span></li>)}
+        </ol>
+        <p class="fine">Creating a store writes rows in the pooled database. It does not open a new D1 database.</p>
+      </div>
+    </section>
+  </div>
+</PlatformLayout>

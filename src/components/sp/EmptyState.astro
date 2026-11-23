@@ -10,9 +10,10 @@ interface Props {
   title: string;
   reason: string;
   action: string;
+  actionHref?: string;
   steps?: Step[];
 }
-const { title, reason, action, steps = [] } = Astro.props;
+const { title, reason, action, actionHref, steps = [] } = Astro.props;
 const hasSample = Astro.slots.has('sample');
 ---
 <section class="card">
@@ -27,7 +28,7 @@ const hasSample = Astro.slots.has('sample');
       </div>
       <h2>{title}</h2>
       <p>{reason}</p>
-      <div class="empty-acts"><Button>{action}</Button></div>
+      <div class="empty-acts"><Button href={actionHref}>{action}</Button></div>
       {
         steps.length > 0 && (
           <ol class="steps">

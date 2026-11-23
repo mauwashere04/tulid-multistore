@@ -1,5 +1,24 @@
 ---
+import Button from './Button.astro';
 import Checkbox from './Checkbox.astro';
+export interface OpStoreRow {
+  slug: string;
+  name: string;
+  initial: string;
+  address: string;
+  href: string;
+  owner: string;
+  plan: string;
+  status: string;
+  /** Raw status used by the filter: active, provisioning, suspended. */
+  statusKey: string;
+  statusTone: 'neutral' | 'ok' | 'wa' | 'er' | 'inf';
+  orders: string;
+  sales: string;
+  currency: string;
+  created: string;
+  canJump: boolean;
+}
 interface ProductRow {
   id: string;
   name: string;
@@ -15,16 +34,20 @@ interface ProductRow {
 }
 interface Props {
   rows?: ProductRow[];
+  stores?: OpStoreRow[];
+  jumpAction?: string;
+  tableId?: string;
   loading?: boolean;
   error?: string;
   empty?: boolean;
 }
-const { rows = [], loading = false, error, empty = false } = Astro.props;
+const { rows = [], stores, jumpAction = '', tableId, loading = false, error, empty = false } = Astro.props;
+const storeMode = stores !== undefined;
 const uid = `p${Math.random().toString(36).slice(2, 8)}`;
 const selected = rows.filter((row) => row.selected).length;
 const allSelected = rows.length > 0 && selected === rows.length;
 const someSelected = selected > 0 && !allSelected;
-const tone = (row: ProductRow) => (row.statusTone && row.statusTone !== 'neutral' ? row.statusTone : '');
+const tone = (row: { statusTone?: string }) => (row.statusTone && row.statusTone !== 'neutral' ? row.statusTone : '');
 function stockCell(qty: number): { cls: string; text: string } {
   if (qty === 0) return { cls: 'chip er', text: 'Out of stock' };
   if (qty < 7) return { cls: 'chip wa', text: `${qty} left` };
@@ -32,7 +55,80 @@ function stockCell(qty: number): { cls: string; text: string } {
 }
 ---
 {
-  empty ? (
+  storeMode ? (
+    <div class="tbl-wrap">
+      {error && <p class="note er" role="alert">{error}</p>}
+      <table class="tbl" id={tableId} aria-busy={loading ? 'true' : undefined}>
+        <thead>
+          <tr>
+            <th>Store</th>
+            <th>Owner</th>
+            <th class="lp">Plan</th>
+            <th>Status</th>
+            <th class="n">30 days</th>
+            <th class="lp">Created</th>
+            <th><span class="vh">Admin</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            loading
+              ? Array.from({ length: 4 }).map(() => (
+                  <tr>
+                    <td class="k"><span class="skel w" aria-hidden="true"></span></td>
+                    <td><span class="skel short" aria-hidden="true"></span></td>
+                    <td class="lp hm"><span class="skel short" aria-hidden="true"></span></td>
+                    <td class="st"><span class="skel pill" aria-hidden="true"></span></td>
+                    <td class="n"><span class="skel short" aria-hidden="true"></span></td>
+                    <td class="lp hm"><span class="skel short" aria-hidden="true"></span></td>
+                    <td class="hm"><span class="skel sq" aria-hidden="true"></span></td>
+                  </tr>
+                ))
+              : (stores ?? []).length === 0
+                ? (
+                    <tr class="empty-row">
+                      <td colspan="7">Nothing in this list.</td>
+                    </tr>
+                  )
+                : (stores ?? []).map((row) => (
+                    <tr data-slug={row.slug} data-status={row.statusKey} data-search={`${row.name} ${row.address} ${row.owner} ${row.slug} ${row.currency}`.toLowerCase()}>
+                      <td class="k">
+                        <div class="cell">
+                          <span class="logo-s" aria-hidden="true">{row.initial}</span>
+                          <div class="nm">
+                            <a class="rl" href={row.href}>{row.name}</a>
+                            <div class="s2">{row.address}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="s2">{row.owner || 'No owner yet'}</td>
+                      <td class="lp hm">{row.plan}</td>
+                      <td class="st"><span class:list={['chip', tone(row)]}>{row.status}</span></td>
+                      <td class="n money">
+                        <span>{row.sales}</span>
+                        <div class="s2">{row.orders} · {row.currency}</div>
+                      </td>
+                      <td class="lp hm s2">{row.created}</td>
+                      <td class="jump">
+                        {
+                          row.canJump ? (
+                            <form method="POST" action={jumpAction}>
+                              <input type="hidden" name="action" value="jump" />
+                              <input type="hidden" name="slug" value={row.slug} />
+                              <Button type="submit" variant="secondary" size="sm">Admin</Button>
+                            </form>
+                          ) : (
+                            <span class="s2">—</span>
+                          )
+                        }
+                      </td>
+                    </tr>
+                  ))
+          }
+        </tbody>
+      </table>
+    </div>
+  ) : empty ? (
     <slot name="empty" />
   ) : (
     <div class="tbl-wrap">

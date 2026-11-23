@@ -3,28 +3,67 @@ interface Props {
   id: string;
   label: string;
   name?: string;
+  type?: 'text' | 'email' | 'search';
   value?: string;
   placeholder?: string;
   disabled?: boolean;
   error?: string;
   focused?: boolean;
+  hint?: string;
+  autocomplete?: string;
+  required?: boolean;
+  autofocus?: boolean;
+  maxlength?: number;
+  minlength?: number;
+  pattern?: string;
+  inputmode?: 'text' | 'numeric' | 'email';
+  hideLabel?: boolean;
 }
-const { id, label, name, value, placeholder, disabled = false, error, focused = false } = Astro.props;
+const {
+  id,
+  label,
+  name,
+  type = 'text',
+  value,
+  placeholder,
+  disabled = false,
+  error,
+  focused = false,
+  hint,
+  autocomplete,
+  required = false,
+  autofocus = false,
+  maxlength,
+  minlength,
+  pattern,
+  inputmode,
+  hideLabel = false,
+} = Astro.props;
 const errId = `${id}-err`;
+const hintId = `${id}-hint`;
+const described = [error ? errId : '', hint ? hintId : ''].filter(Boolean).join(' ') || undefined;
 ---
 <label class="f" for={id}>
-  <span class="lb">{label}</span>
+  <span class:list={['lb', hideLabel && 'vh']}>{label}</span>
   <input
     class:list={['in', focused && 'focus']}
     id={id}
     name={name ?? id}
-    type="text"
+    type={type}
     value={value}
     placeholder={placeholder}
     disabled={disabled}
+    autocomplete={autocomplete}
+    required={required}
+    autofocus={autofocus}
+    maxlength={maxlength}
+    minlength={minlength}
+    pattern={pattern}
+    inputmode={inputmode}
     aria-invalid={error ? 'true' : undefined}
-    aria-describedby={error ? errId : undefined}
+    aria-describedby={described}
   />
+  {hint && <span class="hint" id={hintId}>{hint}</span>}
   {error && (
     <span class="err" id={errId} role="alert">
       <svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>

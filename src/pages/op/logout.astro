@@ -1,0 +1,21 @@
+---
+export const prerender = false;
+import OperatorAuth from '../../components/op/OperatorAuth.astro';
+import { deleteOtherSessions } from '../../features/auth/store';
+import { authResponse } from '../../features/auth/flow';
+import { platformAudit } from '../../features/platform/actions';
+
+if (Astro.request.method === 'POST') {
+  const operator = Astro.locals.platformAdmin ?? 'unknown';
+  const form = await Astro.request.clone().formData().catch(() => null);
+  if (form?.get('everywhere') === '1' && operator !== 'unknown') {
+    await deleteOtherSessions('operator', operator, null);
+  }
+  await platformAudit(operator, 'logout', null, form?.get('everywhere') === '1' ? { everywhere: true } : undefined);
+}
+
+const result = await authResponse('operator', 'logout', Astro);
+if (result instanceof Response) return result;
+---
+
+<OperatorAuth screen={result} />

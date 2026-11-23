@@ -1,4 +1,5 @@
 import type { D1Database } from '@cloudflare/workers-types';
+import { withBusyRetry } from './d1Busy';
 import platformJson from './platform.json';
 import type { PlatformDb } from './tenantDb';
 
@@ -314,6 +315,7 @@ export const cronRuns: Record<string, number> = {};
 
 const COUNTED = new Set<PropertyKey>(['prepare', 'batch', 'exec', 'dump']);
 const wrapped = new Map<string, D1Database>();
+const durable = new Map<string, D1Database>();
 
 function counting(db: D1Database, label: string): D1Database {
   return new Proxy(db, {
@@ -381,11 +383,16 @@ export function poolDatabase(shard: string, label: string, env: PoolEnv): D1Data
   if (!raw || typeof raw.prepare !== 'function') {
     throw new Error(`D1 binding ${shard} is missing from wrangler.jsonc`);
   }
-  if (env.BENCH_ENABLED !== '1') return raw;
+  let base = durable.get(shard);
+  if (!base) {
+    base = withBusyRetry(raw);
+    durable.set(shard, base);
+  }
+  if (env.BENCH_ENABLED !== '1') return base;
   const key = `${shard}:${label}`;
   let db = wrapped.get(key);
   if (!db) {
-    db = counting(raw, label);
+    db = counting(base, label);
     wrapped.set(key, db);
   }
   return db;

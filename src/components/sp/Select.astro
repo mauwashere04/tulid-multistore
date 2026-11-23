@@ -7,12 +7,13 @@ interface Props {
   error?: string;
   focused?: boolean;
   options: { value: string; label: string }[];
+  hideLabel?: boolean;
 }
-const { id, label, name, disabled = false, error, focused = false, options } = Astro.props;
+const { id, label, name, disabled = false, error, focused = false, options, hideLabel = false } = Astro.props;
 const errId = `${id}-err`;
 ---
 <label class="f" for={id}>
-  <span class="lb">{label}</span>
+  <span class:list={['lb', hideLabel && 'vh']}>{label}</span>
   <select
     class:list={['sel', focused && 'focus']}
     id={id}

@@ -53,7 +53,7 @@ Rules worth knowing:
 - **Build links with `storeUrl()`** ([`src/features/tenant/storeUrl.ts`](src/features/tenant/storeUrl.ts)), or `adminUrl()` / `hooksUrl()`, never by hand. The middleware also rewrites `href`, `action` and `src` in HTML responses as a safety net; JSON, emails and client-side script get no such net.
 - **Cookies are scoped by path** so stores sharing one origin cannot see each other's: the cart and customer session use `/s/<store>` (or `/` on a custom hostname), the admin session `/app`, the operator session `/op`. None sets a `Domain`.
 - **Slugs** are 3–40 characters of `a-z`, `0-9` and `-` (no leading or trailing dash), unique across stores (including renamed stores' old addresses while they still redirect), and cannot be `app`, `op`, `api`, `hooks`, `s`, `admin`, `platform`, `www`, `stores`, `products`… (the full list is `RESERVED_SLUGS` in [`src/config/slugs.ts`](src/config/slugs.ts); a test fails if a new top-level page is not on it).
-- **A domain is optional.** `/op` → *Add store* needs only a slug; the store is then served at `/s/<slug>`, and its owner signs in at the platform host's `/app/login` with their email. Its page in `/op` (`/op/stores/<slug>`) adds, changes or clears the domain later. Once a store has a domain, its `/s/<slug>` pages and its admin redirect there (301); the public API and webhooks keep answering at their `/s/` paths.
+- **A domain is optional.** `/op/stores/new` needs only a slug; the store is then served at `/s/<slug>`, and its owner signs in at the platform host's `/app/login` with their email. Its page in `/op` (`/op/stores/<slug>`) adds, changes or clears the domain later. Once a store has a domain, its `/s/<slug>` pages and its admin redirect there (301); the public API and webhooks keep answering at their `/s/` paths.
 - **robots.txt and sitemaps.** The platform host's `/robots.txt` lists no store (no slug, no hostname, no sitemap) and only keeps crawlers out of `/app`, `/op`, `/api/` and `/hooks/`. A store on its own hostname serves its own root `/robots.txt` with `Sitemap: https://<its domain>/sitemap.xml` and nothing about any other store. A slug-only store keeps `/s/<slug>/sitemap.xml` working and links it from every storefront page's `<head>` (`<link rel="sitemap" type="application/xml" href="/s/<slug>/sitemap.xml">`); crawlers only read a host's root `robots.txt`, so there is no per-slug one.
 
 ## Sign-in
@@ -125,13 +125,15 @@ npm run db:seed       # alpha, beta, gamma
 
 | Who | URL | How |
 |---|---|---|
-| Operator | http://localhost:8787/op/login | Email and password. "Email me a code" is the other way. |
-| Store admin | http://localhost:8787/app/login or `http://<store>.localhost:8787/app/login` | Same. One sign-in covers every store that email owns; the next page is the store switcher. |
+| Operator | http://localhost:8787/op/login | One email field and a password. "Email me a code" uses that same email. |
+| Store admin | http://localhost:8787/app/login or `http://<store>.localhost:8787/app/login` | Email and password, or "Email me a code". One sign-in covers every store that email owns; the next page is the store switcher. |
 | Customer | `http://<store>.localhost:8787/account/login` | 6-digit code only. No password. |
 
-The e2e seed password for `operator@tulid.test` and the seeded store owners is `local-dev-password-1`. Sample stores from `npm run db:seed` have no owner until you create one in `/op`.
+On the operator sign-in page in local development, a note under the form reads `operator@tulid.test / local-dev-password-1` and **Fill in** writes both fields. That note is not rendered in production. The same password is the e2e seed for `operator@tulid.test` and the seeded store owners. Sample stores from `npm run db:seed` have no owner until you create one at `/op/stores/new`. Invitations, provisioning jobs, the D1 counter and recent activity are on `/op/tools`.
 
-In development the 6-digit code is shown on the page after you ask for it, with a "Sign in now" button. Codes last 10 minutes. http://localhost:8787/api/dev-links lists the newest codes first (JSON is at `?format=json`). That page exists only when `BENCH_ENABLED=1`.
+Ask for a code and the next screen is the code form. In local development the 6-digit code is on that screen with **Fill in code**. Codes last 10 minutes. You do not need http://localhost:8787/api/dev-links or `BENCH_ENABLED` to sign in locally. The link viewer still lists the newest codes when `BENCH_ENABLED=1` (JSON is at `?format=json`). Store admin and customer pages still show **Sign in now** on the code screen in development.
+
+Forgot password emails a code, then the set-password screen asks for 15 characters. Five wrong passwords start a 15-minute cooldown. A code that is wrong, expired, or already used stays on the code screen with that error. Sign out is in the account menu on `/op` and asks you to confirm. Sign out of all sessions is the other item in that menu.
 
 To sign in as yourself, add your email to `PLATFORM_ADMINS` in `.dev.vars` (comma separated) and restart. The first time, use "Email me a code", then set a password.
 

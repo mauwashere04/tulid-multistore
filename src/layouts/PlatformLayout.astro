@@ -1,44 +1,88 @@
 ---
-// Chrome for the platform dashboard (platform hostname only). Uses the admin stylesheet and nothing tenant-aware:
-// there is no tenant scope on this host, so no store settings, menus or currency are read here.
+// Operator shell: forest bar, stores nav, account menu. Store-detail pages still use the admin stylesheet
+// for their own fields. The shell itself is the shared component set.
 import '../styles/admin.css';
+import NavItem from '../components/sp/NavItem.astro';
+import Button from '../components/sp/Button.astro';
 import { operatorPath } from '../config/addressing';
 
 interface Props {
   title?: string;
+  current?: 'stores' | 'tools';
 }
-const { title } = Astro.props;
-const operator = Astro.locals.platformAdmin;
+const { title, current = 'stores' } = Astro.props;
+const operator = Astro.locals.platformAdmin ?? '';
+const local = operator.split('@')[0] ?? '';
+const parts = local.split(/[._-]+/).filter(Boolean);
+const initials = (parts.length >= 2 ? `${parts[0]![0]}${parts[1]![0]}` : local.slice(0, 2)).toUpperCase() || 'OP';
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en" class="sp">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="preload" href="/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/sp-fonts.css" />
     <meta name="robots" content="noindex, nofollow" />
     <meta name="referrer" content="same-origin" />
-    <title>{title ? `${title} — ` : ''}Platform</title>
+    <title>{title ? `${title} · ` : ''}Storepier platform</title>
   </head>
-  <body class="min-h-screen bg-paper text-ink antialiased">
-    <div class="mx-auto max-w-6xl px-6 py-8">
-      <header class="mb-8 flex items-center justify-between border-b border-line pb-4">
-        <a href={operatorPath()} class="font-serif text-xl tracking-tight">tulid platform</a>
+  <body class="op-body">
+    <header class="op-bar">
+      <div class="op-w">
+        <a class="op-brand" href={operatorPath()}>
+          <span class="mk" aria-hidden="true">
+            <svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 9 4.5 4h15L21 9"></path>
+              <path d="M3 9h18v1.5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"></path>
+              <path d="M5 13v8h14v-8"></path>
+            </svg>
+          </span>
+          Storepier
+          <small>Platform</small>
+        </a>
+        <nav class="op-nav" aria-label="Platform">
+          <NavItem href={operatorPath()} label="Stores" current={current === 'stores'} />
+          <NavItem href={operatorPath('/tools')} label="Tools" current={current === 'tools'} />
+        </nav>
+        <span class="op-sp"></span>
         {
           operator && (
-            <div class="flex items-center gap-3 text-xs uppercase tracking-widest text-gray-500">
-              <span class="normal-case tracking-normal">{operator}</span>
-              <a href={operatorPath('/security')} class="hover:text-brand">Security</a>
-              <a href={operatorPath('/logout')} class="hover:text-brand">Sign out</a>
+            <div class="acct">
+              <button type="button" class="me" aria-label="Account menu" aria-expanded="false" aria-controls="account-menu">{initials}</button>
+              <div class="acct-menu" id="account-menu" hidden>
+                <Button href={operatorPath('/logout')} variant="ghost">Sign out</Button>
+                <form method="POST" action={operatorPath('/logout')}>
+                  <input type="hidden" name="everywhere" value="1" />
+                  <Button type="submit" variant="secondary">Sign out of all sessions</Button>
+                </form>
+              </div>
             </div>
           )
         }
-      </header>
-      <main>
-        <slot />
-      </main>
-    </div>
+      </div>
+    </header>
+    <main class="op-main">
+      <slot />
+    </main>
+    <script>
+      const button = document.querySelector<HTMLButtonElement>('.me');
+      const menu = document.querySelector<HTMLElement>('#account-menu');
+      if (button && menu) {
+        button.addEventListener('click', () => {
+          const open = menu.hasAttribute('hidden');
+          if (open) menu.removeAttribute('hidden');
+          else menu.setAttribute('hidden', '');
+          button.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+        document.addEventListener('click', (event) => {
+          if (!(event.target instanceof Node) || button.contains(event.target) || menu.contains(event.target)) return;
+          menu.setAttribute('hidden', '');
+          button.setAttribute('aria-expanded', 'false');
+        });
+      }
+    </script>
   </body>
 </html>

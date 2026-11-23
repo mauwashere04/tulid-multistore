@@ -33,7 +33,7 @@ describe('the page tree', () => {
   });
 
   it('has the operator console at src/pages/op', () => {
-    for (const page of ['index.astro', 'login.astro', 'verify.astro', 'logout.ts']) {
+    for (const page of ['index.astro', 'login.astro', 'verify.astro', 'logout.astro', 'tools.astro', 'stores/new.astro']) {
       expect(existsSync(`${pages}op/${page}`), `src/pages/op/${page}`).toBe(true);
     }
   });
