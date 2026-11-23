@@ -850,6 +850,8 @@
   color: var(--sp-surface);
   font: 800 18px/1 var(--sp-font-display);
 }
+.sp :is(h1, h2, h3, h4) { text-wrap: balance; }
+.sp :is(p, li, figcaption, .lead, .sub, .fine, .hint) { text-wrap: pretty; }
 .sp .auth-panel h2 {
   font-weight: 800;
   font-size: 52px;
@@ -860,6 +862,7 @@
   margin: auto 0 0;
   max-width: 420px;
   flex: none;
+  text-wrap: balance;
 }
 .sp .auth-panel p { margin: 16px 0 0; color: var(--sp-side-icon); max-width: 380px; font-size: 16px; }
 .sp .auth-store {

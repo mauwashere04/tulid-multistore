@@ -2,8 +2,11 @@
 export const prerender = false;
 import OperatorAuth from '../../components/op/OperatorAuth.astro';
 import { adminPath } from '../../config/addressing';
+import { repairDevSignIn } from '../../features/auth/devBootstrap';
 import { authResponse } from '../../features/auth/flow';
 import { asStoreScreen, operatorCooldownScreen } from '../../features/auth/operatorScreen';
+
+if (import.meta.env.DEV) await repairDevSignIn('admin', Astro.locals.tenant ?? null, Astro.url.hostname);
 
 const preview =
   import.meta.env.DEV === true && Astro.url.searchParams.get('preview') === 'cooldown'

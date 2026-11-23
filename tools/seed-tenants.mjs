@@ -9,6 +9,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEV_PASSWORD, devOwnerEmail } from './lib/dev-accounts.mjs';
+import { hashPasswordSync, readPepper } from './lib/password.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const wr = join(root, 'tools', 'wr.mjs');
@@ -97,6 +99,19 @@ timed('migrations', () => run('d1', 'migrations', 'apply', POOL, '--local'));
 const tmp = join(root, '.wrangler', 'tmp');
 mkdirSync(tmp, { recursive: true });
 
+// The Fill-in owner for each sample store. Hashed with the same pepper the Worker reads from .dev.vars.
+// INSERT OR IGNORE: a later e2e seed may insert its own accounts, and a re-run does not clobber a row.
+// The dev sign-in page repairs a row whose hash does not match this password.
+const devPasswordRecord = migrateOnly ? '' : hashPasswordSync(DEV_PASSWORD, readPepper(readFileSync(join(root, '.dev.vars'), 'utf8')));
+
+function devOwnerSql(slug) {
+  const email = devOwnerEmail(slug);
+  return [
+    `INSERT OR IGNORE INTO admin_users (tenant_id, email, role, status, credential_version) VALUES (${q(slug)}, ${q(email)}, 'owner', 'active', 1);`,
+    `INSERT OR IGNORE INTO auth_accounts (email, password_record, must_set_password) VALUES (${q(email)}, ${q(devPasswordRecord)}, 0);`,
+  ].join('\n');
+}
+
 // Registry, seed-<slug>.sql and categories are one file and one `d1 execute --file`.
 // A separate execute per category statement was a fresh Wrangler process each time, and gamma's
 // seven of those ran past the 10 minute reset limit. This path uploads no R2 objects.
@@ -109,6 +124,7 @@ for (const t of tenants) {
     if (existsSync(seedPath)) parts.push(readFileSync(seedPath, 'utf8'));
     const categories = CATEGORIES[t.slug];
     if (categories) parts.push(categoryStatements(t.slug, categories).map((sql) => (sql.endsWith(';') ? sql : `${sql};`)).join('\n'));
+    parts.push(devOwnerSql(t.slug));
     const file = join(tmp, `seed-tenant-${t.slug}.sql`);
     writeFileSync(file, `${parts.join('\n')}\n`);
     try {

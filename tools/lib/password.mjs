@@ -1,7 +1,8 @@
 // Node mirror of src/features/auth/password.ts for the local seed. Same pepper, HMAC, PBKDF2, and JSON record.
 import { createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
+import { DEV_PASSWORD } from './dev-accounts.mjs';
 
-export const DEV_PASSWORD = 'local-dev-password-1';
+export { DEV_PASSWORD };
 export const PASSWORD_ITERATIONS = 100_000;
 
 /** HMAC-SHA256(pepper, password), then PBKDF2-HMAC-SHA256 at 100,000 iterations, 16-byte salt. */

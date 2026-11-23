@@ -4,6 +4,7 @@ import Alert from '../sp/Alert.astro';
 import Button from '../sp/Button.astro';
 import PasswordInput from '../sp/PasswordInput.astro';
 import TextInput from '../sp/TextInput.astro';
+import { devHintAccount } from '../../../tools/lib/dev-accounts.mjs';
 import { operatorDevCode, operatorDevHint, platformPanel, type OperatorScreen } from '../../features/auth/operatorScreen';
 
 interface Props {
@@ -11,7 +12,9 @@ interface Props {
 }
 const { screen } = Astro.props;
 const panel = screen.panel ?? platformPanel();
-const hint = operatorDevHint(import.meta.env.DEV === true && screen.devHint, screen.devEmail);
+const caption = 'Sign in with your password or a 6-digit email code.';
+const gated = operatorDevHint(import.meta.env.DEV === true && screen.devHint, screen.devEmail);
+const hint = gated ? devHintAccount(gated.email) : null;
 const devCode = operatorDevCode(import.meta.env.DEV === true, screen.devCode);
 const form = screen.form;
 ---
@@ -43,7 +46,7 @@ const form = screen.form;
           {panel.kicker && <small>{panel.kicker}</small>}
         </div>
         <h2>{panel.headline}</h2>
-        <p>{panel.sub}</p>
+        <p>{caption}</p>
         {
           panel.store && (
             <div class="auth-store">
@@ -72,7 +75,7 @@ const form = screen.form;
           {screen.sentTo && <p class="sent">{screen.sentTo}</p>}
           {
             devCode && (
-              <div class="dev-note">
+              <div class="dev-note" data-dev-code={devCode}>
                 <p>Local dev code</p>
                 <p class="dev-code" data-testid="dev-code">{devCode}</p>
                 <button type="button" class="btn btn-s btn-sm" data-fill-code>Fill in code</button>
@@ -195,7 +198,7 @@ const form = screen.form;
 
       document.querySelector('[data-fill-code]')?.addEventListener('click', () => {
         const code = document.querySelector<HTMLInputElement>('#code');
-        const shown = document.querySelector('[data-testid="dev-code"]')?.textContent?.trim() ?? '';
+        const shown = document.querySelector('[data-dev-code]')?.getAttribute('data-dev-code')?.trim() ?? '';
         if (code) {
           code.value = shown;
           code.focus();

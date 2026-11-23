@@ -1,7 +1,10 @@
 ---
 export const prerender = false;
 import OperatorAuth from '../../components/op/OperatorAuth.astro';
+import { repairDevSignIn } from '../../features/auth/devBootstrap';
 import { authResponse } from '../../features/auth/flow';
+
+if (import.meta.env.DEV) await repairDevSignIn('operator', null, Astro.url.hostname);
 
 const result = await authResponse('operator', 'code', Astro);
 if (result instanceof Response) return result;
