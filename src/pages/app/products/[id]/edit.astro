@@ -17,7 +17,10 @@ import { productImageSources } from '../../../../features/products/image';
 import { zonesRequireWeight } from '../../../../features/shipping/calculator';
 import { formatWeightValue } from '../../../../features/shipping/weight';
 import { shippingFor } from '../../../../features/shipping/effective';
+import { menuReferencesFor } from '../../../../features/navigation/admin';
 import { adminApiPath, adminPath } from '../../../../config/addressing';
+import Button from '../../../../components/sp/Button.astro';
+import Dialog from '../../../../components/sp/Dialog.astro';
 import { currentTenant } from '../../../../features/tenant/context';
 import { seoEditorProps } from '../../../../features/seo/editor';
 
@@ -76,21 +79,23 @@ const priceStep = 1 / minorUnitsPerMajor(product.currency);
 const major = (cents: number) => toMajorUnits(cents, product.currency);
 const weightUnit = Astro.locals.settings?.weightUnit ?? 'g';
 const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).config);
+const linkedFromMenu = (await menuReferencesFor(tenantDb(), 'product', [product.id])).has(product.id);
 ---
 
 <AdminLayout title={`Edit ${product.name}`} active="products">
-  <a href={adminPath('/products')} class="text-sm text-gray-500 hover:text-brand">&larr; Back to products</a>
-  <div class="mt-4 mb-6 flex items-center justify-between gap-4">
-    <h1 class="text-2xl font-bold">Edit product</h1>
-    <a
-      href={`/products/${product.slug}`}
-      target="_blank"
-      rel="noopener"
-      class="text-sm text-accent hover:underline"
-    >
-      View on store ↗
-    </a>
+  <div class="stack">
+  <div class="ph">
+    <div>
+      <a class="crumb" href={adminPath('/products')}>Products</a>
+      <h1>{product.name}</h1>
+      <p class="sub">{product.active ? 'Active in the store' : 'Hidden from the store'}</p>
+    </div>
+    <div class="acts">
+      <Button href={`/products/${product.slug}`} variant="secondary" target="_blank" rel="noopener">Preview</Button>
+      <Button type="submit" form="product-form">Save changes</Button>
+    </div>
   </div>
+  <div class="editor">
   <ProductForm
     action={adminApiPath(`/products/${product.public_id}`)}
     submitLabel="Save changes"
@@ -105,11 +110,12 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
     weightRequired={weightRequired}
   />
 
-  <section id="gallery" class="mt-12 scroll-mt-20 border-t border-line pt-8">
-    <div class="mb-4 flex items-baseline justify-between gap-3">
-      <h2 class="text-xs uppercase tracking-widest text-gray-400">Images</h2>
-      <span class="text-xs text-gray-400">Changes here save automatically</span>
+  <section id="gallery" class="card col-main o-media">
+    <div class="card-h">
+      <h2>Media</h2>
+      <span class="s2">Saves on its own</span>
     </div>
+    <div class="card-b">
 
     <form
       method="POST"
@@ -123,11 +129,11 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
         name="images"
         accept="image/*"
         multiple
-        class="block w-full text-sm text-gray-600 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-brand file:px-4 file:py-2 file:text-xs file:font-medium file:uppercase file:tracking-wider file:text-white hover:file:bg-brand-hover sm:w-auto"
+        class="block w-full text-sm"
       />
       <button
         type="submit"
-        class="rounded-md border border-line px-4 py-2 text-xs font-medium uppercase tracking-wider text-gray-700 hover:border-brand hover:text-brand"
+        class="btn btn-s"
       >
         Add images
       </button>
@@ -137,7 +143,7 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
         form above — it posts its own attach request, and a nested form would be
         invalid HTML. */}
     <div class="mb-6">
-      <MediaPicker id="product-gallery" label="Choose from Media" />
+      <MediaPicker id="product-gallery" label="Choose from Media" buttonClass="btn btn-s btn-sm" />
       <form
         method="POST"
         action={adminApiPath(`/products/${product.public_id}/images`)}
@@ -151,7 +157,7 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
 
     {
       images.length > 0 && (
-        <ul data-gallery data-action={adminApiPath(`/products/${product.public_id}/images`)} class="mb-6">
+        <ul data-gallery data-action={adminApiPath(`/products/${product.public_id}/images`)} class="gal">
           {imageViews.map((img) => (
             <li data-image-id={img.public_id} class="flex items-center gap-4 py-3">
               {/* Drag handle — the grip icon + grab cursor signal the row is draggable. */}
@@ -177,7 +183,7 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
                   <input type="hidden" name="_action" value="move" />
                   <input type="hidden" name="direction" value="up" />
                   <input type="hidden" name="image_id" value={img.public_id} />
-                  <button type="submit" data-up aria-label="Move up" class="block px-1 hover:text-brand">
+                  <button type="submit" data-up aria-label="Move up" class="btn btn-g btn-sm">
                     ↑
                   </button>
                 </form>
@@ -185,7 +191,7 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
                   <input type="hidden" name="_action" value="move" />
                   <input type="hidden" name="direction" value="down" />
                   <input type="hidden" name="image_id" value={img.public_id} />
-                  <button type="submit" data-down aria-label="Move down" class="block px-1 hover:text-brand">
+                  <button type="submit" data-down aria-label="Move down" class="btn btn-g btn-sm">
                     ↓
                   </button>
                 </form>
@@ -224,28 +230,28 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
                   value={img.alt ?? ''}
                   draggable="false"
                   placeholder="Alt text — describe the image"
-                  class="w-full border-b border-line bg-transparent py-1 text-sm focus:border-brand focus:outline-none"
+                  class="in"
                 />
                 <button
                   type="submit"
-                  class="shrink-0 text-xs uppercase tracking-widest text-gray-400 hover:text-brand"
+                  class="btn btn-g btn-sm"
                 >
                   Save
                 </button>
               </form>
 
-              <div class="flex shrink-0 items-center gap-3 text-xs uppercase tracking-widest">
+              <div class="row-actions">
                 <form data-js-action="primary" method="POST" action={adminApiPath(`/products/${product.public_id}/images`)}>
                   <input type="hidden" name="_action" value="primary" />
                   <input type="hidden" name="image_id" value={img.public_id} />
-                  <button type="submit" data-make-primary class="text-accent hover:underline">
+                  <button type="submit" data-make-primary class="btn btn-g btn-sm">
                     Make primary
                   </button>
                 </form>
                 <form data-js-action="delete" method="POST" action={adminApiPath(`/products/${product.public_id}/images`)}>
                   <input type="hidden" name="_action" value="delete" />
                   <input type="hidden" name="image_id" value={img.public_id} />
-                  <button type="submit" class="text-red-600 hover:underline">
+                  <button type="submit" class="btn btn-d btn-sm">
                     Delete
                   </button>
                 </form>
@@ -255,11 +261,14 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
         </ul>
       )
     }
+    </div>
   </section>
 
-  <section id="options" class="mt-12 scroll-mt-20 border-t border-line pt-8">
+  <section id="options" class="card col-main o-variants">
+    <div class="card-h"><h2>Variants</h2></div>
+    <div class="card-b">
     <div class="mb-5">
-      <h2 class="text-xs uppercase tracking-widest text-gray-400">Variants &amp; add-ons</h2>
+      <h2 class="vh">Variants and add-ons</h2>
       <p class="mt-1 max-w-prose text-xs text-gray-500">
         Optional. <strong class="font-medium text-gray-700">Variants</strong> are pickable options
         with their own price &amp; stock (e.g. Size) — the buyer chooses one, and the variant becomes
@@ -271,7 +280,7 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
     </div>
 
     {/* Variant group label (e.g. "Size") — submits with the product form. */}
-    <label class="mb-8 flex max-w-xs flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">
+    <label class="f">
       Variant group label
       <input
         form="product-form"
@@ -279,7 +288,7 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
         name="variant_group_label"
         value={product.variant_label ?? ''}
         placeholder="e.g. Size, Color"
-        class="w-48 rounded-md border border-line bg-transparent px-3 py-1.5 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
+        class="in"
       />
     </label>
 
@@ -290,7 +299,7 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
     <div data-variant-rows data-default-price={major(product.price_cents)} class="space-y-3">
       {
         [...variants, null].map((v) => (
-          <div data-variant-row data-blank={v ? undefined : ''} class="flex flex-wrap items-end gap-3 border-b border-line pb-3">
+          <div data-variant-row data-blank={v ? undefined : ''} class="vrow">
             <input form="product-form" type="hidden" name="v_id" value={v?.public_id ?? ''} />
             {/* Photo (left): a thumbnail button that opens a palette of gallery
                 images. The hidden field carries the chosen id (array-aligned). */}
@@ -315,7 +324,7 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
                     <span
                       data-photo-empty
                       class:list={[
-                        'flex h-full w-full items-center justify-center text-center text-[8px] uppercase leading-tight tracking-widest text-gray-400',
+                        'flex h-full w-full items-center justify-center text-center text-[11px] leading-tight text-gray-400',
                         (sel || mainPhoto) && 'hidden',
                       ]}
                     >
@@ -335,7 +344,7 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
                         aria-pressed={!v?.image_id ? 'true' : 'false'}
                         title="Use the main product photo"
                         class:list={[
-                          'relative flex h-12 w-12 items-center justify-center overflow-hidden rounded border border-line text-center text-[8px] uppercase leading-tight tracking-widest text-gray-400 hover:border-brand',
+                          'relative flex h-12 w-12 items-center justify-center overflow-hidden rounded border border-line text-center text-[11px] leading-tight text-gray-400 hover:border-brand',
                           !v?.image_id && 'ring-2 ring-brand',
                         ]}
                       >
@@ -369,7 +378,7 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
                 </div>
               );
             })()}
-            <label class="flex flex-col gap-1 text-[10px] uppercase tracking-widest text-gray-400">
+            <label class="f">
               Label
               <input
                 form="product-form"
@@ -377,10 +386,10 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
                 name="v_label"
                 value={v?.label ?? ''}
                 placeholder="e.g. Large"
-                class="w-40 rounded-md border border-line bg-transparent px-3 py-1.5 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
+                class="in"
               />
             </label>
-            <label class="flex flex-col gap-1 text-[10px] uppercase tracking-widest text-gray-400">
+            <label class="f">
               Price ({product.currency.toUpperCase()})
               <input
                 form="product-form"
@@ -390,10 +399,10 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
                 step={priceStep}
                 value={v ? major(v.price_cents) : major(product.price_cents)}
                 placeholder="0.00"
-                class="w-28 rounded-md border border-line bg-transparent px-3 py-1.5 text-sm tracking-normal text-gray-900 focus:border-brand focus:outline-none"
+                class="in"
               />
             </label>
-            <label class="flex flex-col gap-1 text-[10px] uppercase tracking-widest text-gray-400">
+            <label class="f">
               Stock
               <input
                 form="product-form"
@@ -402,10 +411,10 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
                 min="0"
                 step="1"
                 value={v ? v.stock : 0}
-                class="w-20 rounded-md border border-line bg-transparent px-3 py-1.5 text-sm tracking-normal text-gray-900 focus:border-brand focus:outline-none"
+                class="in"
               />
             </label>
-            <label class="flex flex-col gap-1 text-[10px] uppercase tracking-widest text-gray-400">
+            <label class="f">
               SKU
               <input
                 form="product-form"
@@ -413,10 +422,10 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
                 name="v_sku"
                 value={v?.sku ?? ''}
                 placeholder="optional"
-                class="w-32 rounded-md border border-line bg-transparent px-3 py-1.5 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
+                class="in"
               />
             </label>
-            <label class="flex flex-col gap-1 text-[10px] uppercase tracking-widest text-gray-400">
+            <label class="f">
               Weight ({weightUnit})
               <input
                 form="product-form"
@@ -430,7 +439,7 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
                     : 'inherits'
                 }
                 title="Blank inherits the product weight. Enter 0 for a weightless variant."
-                class="w-24 rounded-md border border-line bg-transparent px-3 py-1.5 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
+                class="in"
               />
             </label>
             {/* Remove: a text link for both new and existing rows. Existing rows
@@ -442,7 +451,7 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
             <button
               type="button"
               data-remove-row
-              class="hidden pb-1.5 text-xs uppercase tracking-widest text-red-600 hover:underline"
+              class="btn btn-d btn-sm hidden"
             >
               Remove
             </button>
@@ -453,7 +462,7 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
     <button
       type="button"
       data-add-variant
-      class="mt-3 mb-8 hidden rounded-md border border-line px-4 py-2 text-xs font-medium uppercase tracking-wider text-gray-700 hover:border-brand hover:text-brand"
+      class="btn btn-s hidden"
     >
       + Add variant
     </button>
@@ -463,9 +472,9 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
     <div data-extra-rows class="space-y-3">
       {
         [...extras, null].map((ex) => (
-          <div data-extra-row data-blank={ex ? undefined : ''} class="flex flex-wrap items-end gap-3 border-b border-line pb-3">
+          <div data-extra-row data-blank={ex ? undefined : ''} class="vrow">
             <input form="product-form" type="hidden" name="e_id" value={ex?.public_id ?? ''} />
-            <label class="flex flex-col gap-1 text-[10px] uppercase tracking-widest text-gray-400">
+            <label class="f">
               Label
               <input
                 form="product-form"
@@ -473,10 +482,10 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
                 name="e_label"
                 value={ex?.label ?? ''}
                 placeholder="e.g. Gift wrap"
-                class="w-48 rounded-md border border-line bg-transparent px-3 py-1.5 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
+                class="in"
               />
             </label>
-            <label class="flex flex-col gap-1 text-[10px] uppercase tracking-widest text-gray-400">
+            <label class="f">
               Price delta ({product.currency.toUpperCase()})
               <input
                 form="product-form"
@@ -486,7 +495,7 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
                 step={priceStep}
                 value={ex ? major(ex.price_delta_cents) : ''}
                 placeholder="0.00"
-                class="w-28 rounded-md border border-line bg-transparent px-3 py-1.5 text-sm tracking-normal text-gray-900 focus:border-brand focus:outline-none"
+                class="in"
               />
             </label>
             {ex && (
@@ -495,7 +504,7 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
             <button
               type="button"
               data-remove-row
-              class="hidden pb-1.5 text-xs uppercase tracking-widest text-red-600 hover:underline"
+              class="btn btn-d btn-sm hidden"
             >
               Remove
             </button>
@@ -506,23 +515,40 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
     <button
       type="button"
       data-add-extra
-      class="mt-3 hidden rounded-md border border-line px-4 py-2 text-xs font-medium uppercase tracking-wider text-gray-700 hover:border-brand hover:text-brand"
+      class="btn btn-s hidden"
     >
       + Add add-on
     </button>
 
     {/* Submits the product form too (via form="product-form"), so changes here can
         be saved without scrolling back to the top. */}
-    <div class="mt-8 border-t border-line pt-5">
-      <button
-        type="submit"
-        form="product-form"
-        class="rounded-md bg-brand px-5 py-2 font-medium text-white hover:bg-brand-hover"
-      >
-        Save changes
-      </button>
+    <div class="card-f">
+      <button type="submit" form="product-form" class="btn btn-s">Save changes</button>
+    </div>
     </div>
   </section>
+
+  <section class="card col-side o-danger">
+    <div class="card-b del-row">
+      <span>
+        <b>Delete product</b>
+        <span class="s2">Past orders keep their line items.</span>
+      </span>
+      <Dialog
+        id="delete-product"
+        title="Delete this product?"
+        action={adminApiPath(`/products/${product.public_id}`)}
+        trigger="Delete"
+        triggerVariant="danger"
+      >
+        {linkedFromMenu
+          ? 'This product is linked from your navigation. Deleting it hides that link on the storefront.'
+          : 'This removes the product from the store. Past orders keep their line items.'}
+      </Dialog>
+    </div>
+  </section>
+  </div>
+  </div>
 
   {/* Progressive enhancement: every gallery action runs via fetch (no reload, no
       jump). The plain form POSTs are the no-JS fallback (they redirect to

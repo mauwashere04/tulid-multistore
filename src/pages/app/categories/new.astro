@@ -1,13 +1,11 @@
 ---
 import { tenantDb } from '../../../features/tenant/context';
-import AdminLayout from '../../../layouts/AdminLayout.astro';
-import CategoryForm from '../../../features/categories/CategoryForm.astro';
 import { listCategories, buildTree, flattenTree } from '../../../features/categories/db';
-import { adminApiPath, adminPath } from '../../../config/addressing';
+import { adminApiPath } from '../../../config/addressing';
 import { getConfig } from '../../../config';
 import { categoryContentProps } from '../../../features/categories/contentEditor';
+import CategoriesAdmin from '../../../features/categories/CategoriesAdmin.astro';
 
-// "Image & description" on create too: empty to start, or what was typed in a create that was refused for them.
 const contentFields = await categoryContentProps({
   db: tenantDb(),
   cookies: Astro.cookies,
@@ -18,14 +16,13 @@ const parentOptions = flattenTree(buildTree(await listCategories(tenantDb())));
 const error = Astro.url.searchParams.get('error');
 ---
 
-<AdminLayout title="New category" active="categories">
-  <a href={adminPath('/categories')} class="text-sm text-gray-500 hover:text-brand">&larr; Back to categories</a>
-  <h1 class="mt-4 mb-6 text-2xl font-bold">New category</h1>
-  <CategoryForm
-    action={adminApiPath('/categories')}
-    submitLabel="Create category"
-    contentFields={contentFields}
-    parentOptions={parentOptions}
-    error={error}
-  />
-</AdminLayout>
+<CategoriesAdmin
+  panel={{
+    title: 'New category',
+    action: adminApiPath('/categories'),
+    submitLabel: 'Create category',
+    contentFields,
+    parentOptions,
+    error,
+  }}
+/>

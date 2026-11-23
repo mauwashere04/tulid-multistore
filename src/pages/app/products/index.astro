@@ -6,50 +6,43 @@ import { listAllProducts, countAllProducts } from '../../../features/products/db
 import ProductImage from '../../../features/products/ProductImage.astro';
 import { orderByClause } from '../../../features/products/sort';
 import { paginate, queryHref } from '../../../pagination';
-import Pagination from '../../../components/Pagination.astro';
 import { menuReferencesFor } from '../../../features/navigation/admin';
-import FilterBar from '../../../components/FilterBar.astro';
 import {
   parseProductFilters,
   productFilterClause,
   productFilterParams,
   hasProductFilters,
-  PRODUCT_STATUS_OPTIONS,
-  PRODUCT_STOCK_OPTIONS,
 } from '../../../features/products/filter';
+import { stockState } from '../../../features/products/stock';
 import { adminApiPath, adminPath } from '../../../config/addressing';
-
-// Auth: /app + /app/api are gated by src/middleware.ts. The admin password is
-// set in the first-run setup wizard (hashed in D1); Cloudflare Access at the edge
-// is the recommended production layer — see README → Admin auth.
+import Badge from '../../../components/sp/Badge.astro';
+import Button from '../../../components/sp/Button.astro';
+import Dialog from '../../../components/sp/Dialog.astro';
+import EmptyState from '../../../components/sp/EmptyState.astro';
+import Select from '../../../components/sp/Select.astro';
 
 const sort = Astro.url.searchParams.get('sort');
 const dir = Astro.url.searchParams.get('dir');
 const order = orderByClause(sort, dir);
-
 const filters = parseProductFilters(Astro.url.searchParams);
-// One clause, both queries — otherwise the pager counts rows the table filtered out.
 const filterClause = productFilterClause(filters);
 const filtered = hasProductFilters(filters);
+const db = tenantDb();
 
 const PAGE_SIZE = 30;
-const matchCount = await countAllProducts(tenantDb(), filterClause);
-const { page, offset, totalPages } = paginate(
-  Astro.url.searchParams,
-  matchCount,
-  PAGE_SIZE,
-);
-const products = await listAllProducts(tenantDb(), PAGE_SIZE, offset, order, filterClause);
-// Bounded to this page of rows, so the nav warning costs one query, not one
-// per product.
-const menuRefs = await menuReferencesFor(tenantDb(), 'product', products.map((p) => p.id));
-// Sort and pagination links carry the active filters, so paging or re-sorting
-// a filtered list doesn't silently drop back to everything.
+const [matchCount, totalProducts, activeCount, hiddenCount, outCount] = await Promise.all([
+  countAllProducts(db, filterClause),
+  countAllProducts(db),
+  countAllProducts(db, productFilterClause({ status: 'active', stock: null, q: null })),
+  countAllProducts(db, productFilterClause({ status: 'inactive', stock: null, q: null })),
+  countAllProducts(db, productFilterClause({ status: null, stock: 'out', q: null })),
+]);
+const { page, offset, totalPages } = paginate(Astro.url.searchParams, matchCount, PAGE_SIZE);
+const products = await listAllProducts(db, PAGE_SIZE, offset, order, filterClause);
+const menuRefs = await menuReferencesFor(db, 'product', products.map((p) => p.id));
 const filterQuery = productFilterParams(filters);
 const hrefFor = (p: number) =>
   queryHref(adminPath('/products'), { ...filterQuery, sort, dir, page: p > 1 ? p : undefined });
-
-// Column header → sort by it, toggling direction (default asc on a new column).
 const sortHref = (col: string) =>
   queryHref(adminPath('/products'), {
     ...filterQuery,
@@ -57,136 +50,233 @@ const sortHref = (col: string) =>
     dir: sort === col && dir === 'asc' ? 'desc' : 'asc',
   });
 const arrow = (col: string) => (sort === col ? (dir === 'asc' ? ' ↑' : ' ↓') : '');
+const tabHref = (status?: string, stock?: string) =>
+  queryHref(adminPath('/products'), {
+    q: filters.q ?? undefined,
+    sort: sort ?? undefined,
+    dir: dir ?? undefined,
+    status,
+    stock,
+  });
+const tab =
+  !filters.status && !filters.stock
+    ? 'all'
+    : filters.status === 'active' && !filters.stock
+      ? 'active'
+      : filters.status === 'inactive' && !filters.stock
+        ? 'hidden'
+        : filters.stock === 'out' && !filters.status
+          ? 'out'
+          : '';
+const tabs = [
+  { id: 'all', label: 'All', count: totalProducts, href: tabHref() },
+  { id: 'active', label: 'Active', count: activeCount, href: tabHref('active') },
+  { id: 'hidden', label: 'Hidden', count: hiddenCount, href: tabHref('inactive') },
+  { id: 'out', label: 'Out of stock', count: outCount, href: tabHref(undefined, 'out') },
+];
+const from = matchCount === 0 ? 0 : offset + 1;
+const to = offset + products.length;
+const empty = totalProducts === 0 && !filtered;
 ---
 
 <AdminLayout title="Products" active="products">
-  <div class="mb-8 flex items-center justify-between">
-    <h1 class="font-serif text-3xl tracking-tight">Products</h1>
-    <a
-      href={adminPath('/products/new')}
-      class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover"
-    >
-      New product
-    </a>
-  </div>
+  <div class="stack">
+    <div class="ph">
+      <div>
+        <h1>Products</h1>
+        <p class="sub">
+          {empty ? 'No products yet' : `${totalProducts} product${totalProducts === 1 ? '' : 's'}${outCount > 0 ? ` · ${outCount} out of stock` : ''}`}
+        </p>
+      </div>
+      <div class="acts">
+        <Button href={adminPath('/products/new')}>Add product</Button>
+      </div>
+    </div>
 
-  <FilterBar
-    action={adminPath('/products')}
-    active={filtered}
-    count={matchCount}
-    noun="product"
-    hidden={{ sort: sort ?? undefined, dir: dir ?? undefined }}
-    search={{ name: 'q', value: filters.q, placeholder: 'Product name' }}
-    selects={[
-      {
-        name: 'status',
-        label: 'Visibility',
-        anyLabel: 'All products',
-        value: filters.status,
-        options: PRODUCT_STATUS_OPTIONS,
-      },
-      {
-        name: 'stock',
-        label: 'Stock',
-        anyLabel: 'Any stock',
-        value: filters.stock,
-        options: PRODUCT_STOCK_OPTIONS,
-      },
-    ]}
-  />
-
-  <div class="sm:overflow-x-auto">
-    <table class="admin-table w-full text-left text-sm sm:min-w-[42rem]">
-    <thead>
-      <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('name')} class="hover:text-brand">Product{arrow('name')}</a>
-        </th>
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('price')} class="hover:text-brand">Price{arrow('price')}</a>
-        </th>
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('stock')} class="hover:text-brand">Stock{arrow('stock')}</a>
-        </th>
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('sold')} class="hover:text-brand">Sold{arrow('sold')}</a>
-        </th>
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('active')} class="hover:text-brand">Active{arrow('active')}</a>
-        </th>
-        <th class="py-3 text-right font-normal">Actions</th>
-      </tr>
-    </thead>
-    <tbody>
-      {
-        products.map((p) => (
-          <tr class="border-b border-line">
-            <td class="py-3 pr-4">
-              <a
-                href={adminPath(`/products/${p.public_id}/edit`)}
-                class="flex items-center gap-3 hover:text-brand"
-              >
-                <ProductImage
-                  imageKey={p.image_key}
-                  alt=""
-                  usage="thumbnail"
-                  class="h-10 w-10 rounded object-cover"
-                />
-                <span class="font-medium">{p.name}</span>
+    {
+      empty ? (
+        <EmptyState
+          title="Add your first product"
+          reason="Products you add here show in the store as soon as you set them to Active."
+          action="Add product"
+          actionHref={adminPath('/products/new')}
+          steps={[
+            {
+              title: 'Add a photo, price and stock',
+              detail: 'One product takes about two minutes.',
+              action: 'Add product',
+              href: adminPath('/products/new'),
+            },
+            {
+              title: 'Group products into categories',
+              detail: 'Shoppers filter by category in your store.',
+              action: 'Add category',
+              href: adminPath('/categories/new'),
+            },
+          ]}
+        />
+      ) : (
+        <section class="card">
+          <nav class="tabs" aria-label="Product lists">
+            {tabs.map((item) => (
+              <a href={item.href} aria-current={item.id === tab ? 'page' : undefined}>
+                {item.label} <span class="count">{item.count}</span>
               </a>
-            </td>
-            <td data-label="Price" class="py-3 pr-4 tabular-nums">{formatPrice(p.price_cents)}</td>
-            <td data-label="Stock" class="py-3 pr-4 tabular-nums">{p.stock}</td>
-            <td data-label="Sold" class="py-3 pr-4 tabular-nums">
-              {p.sold > 0 ? p.sold : <span class="text-gray-300">0</span>}
-            </td>
-            <td data-label="Active" class="py-3 pr-4">{p.active ? 'Yes' : <span class="text-gray-400">No</span>}</td>
-            <td data-label="" class="py-3 text-right">
-              <div class="flex justify-end gap-4 text-xs uppercase tracking-widest">
-                <a
-                  href={`/products/${p.slug}`}
-                  target="_blank"
-                  rel="noopener"
-                  class="text-gray-500 hover:text-brand"
-                >
-                  View ↗
-                </a>
-                <a href={adminPath(`/products/${p.public_id}/edit`)} class="text-accent hover:underline">
-                  Edit
-                </a>
-                <form
-                  method="POST"
-                  action={adminApiPath(`/products/${p.public_id}`)}
-                  onsubmit={`return confirm('${
-                    menuRefs.has(p.id)
-                      ? 'This product is linked from your navigation. Deleting it hides that link on the storefront. Continue?'
-                      : 'Delete this product?'
-                  }')`}
-                >
-                  <input type="hidden" name="_action" value="delete" />
-                  <button type="submit" class="text-red-600 hover:underline">
-                    Delete
-                  </button>
-                </form>
-              </div>
-            </td>
-          </tr>
-        ))
-      }
-      {
-        products.length === 0 && (
-          <tr>
-            <td colspan="6" class="py-8 text-center text-gray-400">
-              {/* "No products yet" would be wrong — and confusing — when the
-                  store has plenty and the filter simply excluded them all. */}
-              {filtered ? 'No products match these filters.' : 'No products yet.'}
-            </td>
-          </tr>
-        )
-      }
-    </tbody>
-    </table>
-  </div>
+            ))}
+          </nav>
+          <label class="f tabsel">
+            <span class="vh">Show</span>
+            <select class="sel" aria-label="Show" onchange="if (this.value) location.href = this.value">
+              {tabs.map((item) => (
+                <option value={item.href} selected={item.id === tab}>{`Show: ${item.label} (${item.count})`}</option>
+              ))}
+            </select>
+          </label>
 
-  <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} />
+          <form class="toolbar" method="get" action={adminPath('/products')}>
+            {sort && <input type="hidden" name="sort" value={sort} />}
+            {dir && <input type="hidden" name="dir" value={dir} />}
+            <label class="srch">
+              <span class="vh">Search by name</span>
+              <svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3-3"></path></svg>
+              <input type="search" name="q" value={filters.q ?? ''} placeholder="Search by name" />
+            </label>
+            <Select
+              id="status"
+              name="status"
+              label="Visibility"
+              hideLabel
+              autosubmit
+              value={filters.status ?? ''}
+              options={[
+                { value: '', label: 'Active and hidden' },
+                { value: 'active', label: 'Active' },
+                { value: 'inactive', label: 'Hidden' },
+              ]}
+            />
+            <Select
+              id="stock"
+              name="stock"
+              label="Stock"
+              hideLabel
+              autosubmit
+              value={filters.stock ?? ''}
+              options={[
+                { value: '', label: 'Any stock' },
+                { value: 'in', label: 'In stock' },
+                { value: 'low', label: 'Low stock' },
+                { value: 'out', label: 'Out of stock' },
+              ]}
+            />
+            <select class="sel sort-preset" aria-label="Sort" data-sort-preset>
+              <option value="sold:desc" selected={sort === 'sold' && dir !== 'asc'}>Best selling</option>
+              <option value="newest:desc" selected={!sort || sort === 'newest' || sort === 'created'}>Newest</option>
+              <option value="name:asc" selected={sort === 'name'}>Name</option>
+              <option value="price:asc" selected={sort === 'price'}>Price</option>
+              <option value="stock:asc" selected={sort === 'stock'}>Stock</option>
+            </select>
+          </form>
+
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th><a class="sort" href={sortHref('name')}>Product{arrow('name')}</a></th>
+                  <th class="n"><a class="sort" href={sortHref('price')}>Price{arrow('price')}</a></th>
+                  <th><a class="sort" href={sortHref('stock')}>Stock{arrow('stock')}</a></th>
+                  <th class="lp"><a class="sort" href={sortHref('sold')}>Sold{arrow('sold')}</a></th>
+                  <th><a class="sort" href={sortHref('active')}>Status{arrow('active')}</a></th>
+                  <th><span class="vh">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {
+                  products.map((p) => {
+                    const stock = stockState(p.stock);
+                    return (
+                      <tr>
+                        <td class="k">
+                          <div class="cell">
+                            <ProductImage imageKey={p.image_key} alt="" usage="thumbnail" class="thumb" />
+                            <div class="nm">
+                              <a class="rl" href={adminPath(`/products/${p.public_id}/edit`)}>{p.name}</a>
+                            </div>
+                          </div>
+                        </td>
+                        <td class="n money">{formatPrice(p.price_cents, p.currency)}</td>
+                        <td class="st">
+                          {stock === 'out' ? (
+                            <Badge tone="er">Out of stock</Badge>
+                          ) : stock === 'low' ? (
+                            <Badge tone="wa">{`${p.stock} left`}</Badge>
+                          ) : (
+                            <span class="stock-ok">{p.stock} in stock</span>
+                          )}
+                        </td>
+                        <td class="lp">{p.sold}</td>
+                        <td class="st">{p.active ? <Badge tone="ok">Active</Badge> : <Badge>Hidden</Badge>}</td>
+                        <td class="acts">
+                          <div class="row-actions">
+                            <Button href={`/products/${p.slug}`} variant="ghost" size="sm" target="_blank" rel="noopener">View</Button>
+                            <Button href={adminPath(`/products/${p.public_id}/edit`)} variant="ghost" size="sm">Edit</Button>
+                            <Dialog
+                              id={`del-${p.public_id}`}
+                              title="Delete this product?"
+                              action={adminApiPath(`/products/${p.public_id}`)}
+                              trigger="Delete"
+                              triggerVariant="danger"
+                            >
+                              {menuRefs.has(p.id)
+                                ? 'This product is linked from your navigation. Deleting it hides that link on the storefront.'
+                                : 'This removes the product from the store. Past orders keep their line items.'}
+                            </Dialog>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                }
+                {
+                  products.length === 0 && (
+                    <tr class="empty-row">
+                      <td colspan="6">No products match these filters.</td>
+                    </tr>
+                  )
+                }
+              </tbody>
+            </table>
+          </div>
+
+          <div class="pager">
+            <p class="s2">Showing {from}–{to} of {matchCount} products</p>
+            <div class="btns">
+              {page > 1 ? (
+                <Button href={hrefFor(page - 1)} variant="secondary" size="sm">Previous</Button>
+              ) : (
+                <Button variant="secondary" size="sm" disabled>Previous</Button>
+              )}
+              {page < totalPages ? (
+                <Button href={hrefFor(page + 1)} variant="secondary" size="sm">Next</Button>
+              ) : (
+                <Button variant="secondary" size="sm" disabled>Next</Button>
+              )}
+            </div>
+          </div>
+        </section>
+      )
+    }
+  </div>
 </AdminLayout>
+
+<script>
+  document.querySelector('[data-sort-preset]')?.addEventListener('change', (event) => {
+    const select = event.target;
+    if (!(select instanceof HTMLSelectElement)) return;
+    const [nextSort, nextDir] = select.value.split(':');
+    const url = new URL(window.location.href);
+    if (nextSort) url.searchParams.set('sort', nextSort);
+    if (nextDir) url.searchParams.set('dir', nextDir);
+    url.searchParams.delete('page');
+    window.location.href = url.toString();
+  });
+</script>

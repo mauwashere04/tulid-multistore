@@ -1,7 +1,5 @@
 ---
 import { tenantDb } from '../../../../features/tenant/context';
-import AdminLayout from '../../../../layouts/AdminLayout.astro';
-import CategoryForm from '../../../../features/categories/CategoryForm.astro';
 import {
   getCategoryByPublicId,
   listCategories,
@@ -10,14 +8,14 @@ import {
   descendantIds,
 } from '../../../../features/categories/db';
 import { parsePublicId } from '../../../../features/ids/publicId';
-import { adminApiPath, adminPath } from '../../../../config/addressing';
+import { adminApiPath } from '../../../../config/addressing';
 import { currentTenant } from '../../../../features/tenant/context';
 import { getConfig } from '../../../../config';
 import { seoEditorProps } from '../../../../features/seo/editor';
 import { categoryContentProps } from '../../../../features/categories/contentEditor';
 import { descriptionPlainText } from '../../../../features/categories/content';
+import CategoriesAdmin from '../../../../features/categories/CategoriesAdmin.astro';
 
-// The route param is the cat_ public ID; numeric row ids are not accepted.
 const publicId = parsePublicId(Astro.params.id, 'category');
 const category = publicId ? await getCategoryByPublicId(tenantDb(), publicId) : null;
 
@@ -25,7 +23,6 @@ if (!category) {
   return new Response('Not found', { status: 404 });
 }
 
-// "Image & description": the saved fields, or what was typed in a save that was refused for them.
 const contentFields = await categoryContentProps({
   db: tenantDb(),
   cookies: Astro.cookies,
@@ -33,8 +30,6 @@ const contentFields = await categoryContentProps({
   imageBaseUrl: getConfig().images.baseUrl,
 });
 
-// "Search & sharing": the saved fields, or what was typed in a save that was refused for them. A category's own text is
-// its description (plain text); with none, the preview falls back to the store's.
 const seoFields = await seoEditorProps({
   db: tenantDb(),
   cookies: Astro.cookies,
@@ -51,24 +46,23 @@ const seoFields = await seoEditorProps({
   imageBaseUrl: getConfig().images.baseUrl,
 });
 
-// A category can't be moved under itself or one of its descendants — exclude them.
 const blocked = new Set(await descendantIds(tenantDb(), category.id));
 const parentOptions = flattenTree(buildTree(await listCategories(tenantDb()))).filter(
-  (o) => !blocked.has(o.id),
+  (option) => !blocked.has(option.id),
 );
 const error = Astro.url.searchParams.get('error');
 ---
 
-<AdminLayout title={`Edit ${category.name}`} active="categories">
-  <a href={adminPath('/categories')} class="text-sm text-gray-500 hover:text-brand">&larr; Back to categories</a>
-  <h1 class="mt-4 mb-6 text-2xl font-bold">Edit category</h1>
-  <CategoryForm
-    action={adminApiPath(`/categories/${category.public_id}`)}
-    submitLabel="Save changes"
-    category={category}
-    contentFields={contentFields}
-    seoFields={seoFields}
-    parentOptions={parentOptions}
-    error={error}
-  />
-</AdminLayout>
+<CategoriesAdmin
+  panel={{
+    title: 'Edit category',
+    action: adminApiPath(`/categories/${category.public_id}`),
+    submitLabel: 'Save category',
+    category,
+    contentFields,
+    seoFields,
+    parentOptions,
+    error,
+    deleteAction: adminApiPath(`/categories/${category.public_id}`),
+  }}
+/>

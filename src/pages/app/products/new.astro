@@ -6,6 +6,7 @@ import { listCategories, buildTree, flattenTree } from '../../../features/catego
 import { zonesRequireWeight } from '../../../features/shipping/calculator';
 import { shippingFor } from '../../../features/shipping/effective';
 import { adminApiPath, adminPath } from '../../../config/addressing';
+import Button from '../../../components/sp/Button.astro';
 
 const categoryOptions = flattenTree(buildTree(await listCategories(tenantDb())));
 const error = Astro.url.searchParams.get('error');
@@ -14,14 +15,26 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
 ---
 
 <AdminLayout title="New product" active="products">
-  <a href={adminPath('/products')} class="text-sm text-gray-500 hover:text-brand">&larr; Back to products</a>
-  <h1 class="mt-4 mb-6 text-2xl font-bold">New product</h1>
-  <ProductForm
-    action={adminApiPath('/products')}
-    submitLabel="Create product"
-    categoryOptions={categoryOptions}
-    error={error}
-    weightUnit={weightUnit}
-    weightRequired={weightRequired}
-  />
+  <div class="stack">
+    <div class="ph">
+      <div>
+        <a class="crumb" href={adminPath('/products')}>Products</a>
+        <h1>New product</h1>
+        <p class="sub">It shows in the store when visibility is Active.</p>
+      </div>
+      <div class="acts">
+        <Button type="submit" form="product-form">Create product</Button>
+      </div>
+    </div>
+    <div class="editor">
+      <ProductForm
+        action={adminApiPath('/products')}
+        submitLabel="Create product"
+        categoryOptions={categoryOptions}
+        error={error}
+        weightUnit={weightUnit}
+        weightRequired={weightRequired}
+      />
+    </div>
+  </div>
 </AdminLayout>

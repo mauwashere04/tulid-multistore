@@ -40,17 +40,16 @@ const {
   idPrefix = 'cat',
 } = Astro.props;
 
-const inputClass = 'mt-1 w-full rounded-md border px-3 py-2 focus:border-brand focus:outline-none';
-const border = (error: string | undefined) => (error ? 'border-red-400' : 'border-line');
-const buttonClass =
-  'rounded-md border border-line px-3 py-1.5 text-xs uppercase tracking-wider text-muted hover:border-brand hover:text-brand';
+const inputClass = 'in';
+const border = (error: string | undefined) => (error ? 'bad' : '');
+const buttonClass = 'btn btn-s btn-sm';
 const recommendation = `Best at ${BANNER_RECOMMENDED.width}×${BANNER_RECOMMENDED.height} for a banner, or ${TILE_RECOMMENDED.width}×${TILE_RECOMMENDED.height} for a tile. Under ${IMAGE_MIN_WIDTH} pixels wide it may look blurry.`;
 const altHelp = `Describes the image for people who cannot see it. Up to ${IMAGE_ALT_MAX} characters. Empty uses the category's name.`;
 const descriptionHelp = `Paragraphs, bold, italic, links and bullet lists. Up to ${DESCRIPTION_LIMIT} characters, counting formatting.`;
 ---
 
 <fieldset
-  class="rounded-md border border-line p-4"
+  class="stack"
   data-category-content
   data-name-selector={nameSelector}
   data-category-name={categoryName}
@@ -58,64 +57,8 @@ const descriptionHelp = `Paragraphs, bold, italic, links and bullet lists. Up to
   data-description-max={DESCRIPTION_LIMIT}
   data-min-width={IMAGE_MIN_WIDTH}
 >
-  <legend class="px-1 text-sm font-medium">Image &amp; description</legend>
-  <p class="mb-3 text-xs text-muted">
-    Optional. Shown under the category's title on its page. Nothing is shown for a field you leave empty.
-  </p>
-
-  <div data-cc-image>
-    <p class="block text-sm font-medium">Category image</p>
-    <input type="hidden" name={CONTENT_FIELDS.image} value={imageKey} data-cc-image-key />
-    <div class="mt-1 flex flex-wrap items-center gap-3">
-      <img
-        data-cc-thumb
-        src={imageUrl ?? undefined}
-        alt=""
-        class="h-16 w-24 rounded border border-line object-cover"
-        hidden={!imageUrl}
-      />
-      <MediaPicker id={`${idPrefix}-image`} label="Choose from Media" />
-      <button type="button" data-cc-remove class={buttonClass} hidden={!imageUrl}>Remove</button>
-    </div>
-    <p class={errors.image ? 'mt-1 text-xs text-red-700' : 'mt-1 text-xs text-faint'} role={errors.image ? 'alert' : undefined}>
-      {errors.image ?? recommendation}
-    </p>
-    <ul class="mt-1 space-y-1 text-xs text-amber-800" role="status" data-cc-image-warnings>
-      {imageWarnings.map((w) => <li>{w}</li>)}
-    </ul>
-  </div>
-
-  <div class="mt-4">
-    <label class="block text-sm font-medium" for={`${idPrefix}-alt`}>Image alt text</label>
-    <input
-      id={`${idPrefix}-alt`}
-      name={CONTENT_FIELDS.alt}
-      type="text"
-      value={imageAlt}
-      placeholder={categoryName}
-      data-cc-alt
-      aria-invalid={errors.imageAlt ? 'true' : undefined}
-      aria-describedby={`${idPrefix}-alt-help`}
-      class={`${inputClass} ${border(errors.imageAlt)}`}
-    />
-    <p class="mt-1 flex justify-between text-xs">
-      <span id={`${idPrefix}-alt-help`} data-cc-alt-help class={errors.imageAlt ? 'text-red-700' : 'text-faint'} role={errors.imageAlt ? 'alert' : undefined}>
-        {errors.imageAlt ?? altHelp}
-      </span>
-      <span class="text-faint" data-cc-alt-count>{imageAlt.length}/{IMAGE_ALT_MAX}</span>
-    </p>
-  </div>
-
-  <div class="mt-4">
-    <label class="flex items-center gap-2 text-sm font-medium" for={`${idPrefix}-banner`}>
-      <input id={`${idPrefix}-banner`} type="checkbox" name={CONTENT_FIELDS.banner} value="on" checked={showBanner} data-cc-banner />
-      Show image as banner on the category page
-    </label>
-    <p class="mt-1 text-xs text-faint">On by default once there is an image. Off keeps the image for tiles and sharing only.</p>
-  </div>
-
-  <div class="mt-4">
-    <p class="block text-sm font-medium" id={`${idPrefix}-description-label`}>Description</p>
+  <div>
+    <p class="lb" id={`${idPrefix}-description-label`}>Description</p>
     <div data-cc-toolbar hidden>
       <div class="mt-1 flex flex-wrap gap-1" role="toolbar" aria-label="Formatting">
         <button type="button" data-cc-cmd="bold" class={buttonClass} aria-label="Bold"><strong>B</strong></button>
@@ -137,20 +80,77 @@ const descriptionHelp = `Paragraphs, bold, italic, links and bullet lists. Up to
     <textarea
       id={`${idPrefix}-description`}
       name={CONTENT_FIELDS.description}
-      rows="6"
+      rows="4"
       data-cc-source
       aria-labelledby={`${idPrefix}-description-label`}
       aria-invalid={errors.description ? 'true' : undefined}
-      class={`${inputClass} font-mono text-xs ${border(errors.description)}`}>{description}</textarea>
-    <p class="mt-1 flex justify-between text-xs">
-      <span class="text-faint">{descriptionHelp}</span>
-      <span class="text-faint" data-cc-description-count>{description.length}/{DESCRIPTION_LIMIT}</span>
+      class={`${inputClass} ta ${border(errors.description)}`}>{description}</textarea>
+    <p class="hint">
+      <span>{descriptionHelp}</span>
+      <span data-cc-description-count>{description.length}/{DESCRIPTION_LIMIT}</span>
     </p>
-    <p class="mt-1 text-xs text-red-700" data-cc-description-error role="alert">{errors.description ?? ''}</p>
-
-    <p class="mt-3 text-xs font-medium uppercase tracking-wider text-faint">Preview</p>
-    <div class={`mt-1 min-h-8 rounded-md border border-line bg-white px-3 py-2 ${DESCRIPTION_CLASS}`} data-cc-preview set:html={description} />
+    <p class="err" data-cc-description-error role="alert">{errors.description ?? ''}</p>
+    <p class="hint">Preview</p>
+    <div class={DESCRIPTION_CLASS} data-cc-preview set:html={description}></div>
   </div>
+
+  <details class="more-options" open={Boolean(errors.image || errors.imageAlt)}>
+    <summary>More options</summary>
+    <div class="stack">
+      <slot name="more-start" />
+      <div id={`${idPrefix}-image-field`} data-cc-image tabindex="-1">
+        <p class="lb">Category image</p>
+        <input type="hidden" name={CONTENT_FIELDS.image} value={imageKey} data-cc-image-key />
+        <div class="mt-1 flex flex-wrap items-center gap-3">
+          <img
+            data-cc-thumb
+            src={imageUrl ?? undefined}
+            alt=""
+            class="h-16 w-24 rounded border border-line object-cover"
+            hidden={!imageUrl}
+          />
+          <MediaPicker id={`${idPrefix}-image`} label="Choose from Media" buttonClass="btn btn-s btn-sm" />
+          <button type="button" data-cc-remove class={buttonClass} hidden={!imageUrl}>Remove</button>
+        </div>
+        <p class={errors.image ? 'err' : 'hint'} role={errors.image ? 'alert' : undefined}>
+          {errors.image ?? recommendation}
+        </p>
+        <ul class="mt-1 space-y-1 text-xs text-amber-800" role="status" data-cc-image-warnings>
+          {imageWarnings.map((w) => <li>{w}</li>)}
+        </ul>
+      </div>
+
+      <div>
+        <label class="lb" for={`${idPrefix}-alt`}>Image alt text</label>
+        <input
+          id={`${idPrefix}-alt`}
+          name={CONTENT_FIELDS.alt}
+          type="text"
+          value={imageAlt}
+          placeholder={categoryName}
+          data-cc-alt
+          aria-invalid={errors.imageAlt ? 'true' : undefined}
+          aria-describedby={`${idPrefix}-alt-help`}
+          class={`${inputClass} ${border(errors.imageAlt)}`}
+        />
+        <p class="hint">
+          <span id={`${idPrefix}-alt-help`} data-cc-alt-help role={errors.imageAlt ? 'alert' : undefined}>
+            {errors.imageAlt ?? altHelp}
+          </span>
+          <span data-cc-alt-count>{imageAlt.length}/{IMAGE_ALT_MAX}</span>
+        </p>
+      </div>
+
+      <div>
+        <label class="cb-row" for={`${idPrefix}-banner`}>
+          <input id={`${idPrefix}-banner`} class="cb" type="checkbox" name={CONTENT_FIELDS.banner} value="on" checked={showBanner} data-cc-banner />
+          <span>Show image as banner on the category page</span>
+        </label>
+        <p class="hint">On by default once there is an image. Off keeps the image for tiles and sharing only.</p>
+      </div>
+      <slot name="more-end" />
+    </div>
+  </details>
 </fieldset>
 
 <script>
@@ -221,7 +221,7 @@ const descriptionHelp = `Paragraphs, bold, italic, links and bullet lists. Up to
       altCount.textContent = `${length}/${altMax}`;
       const tooLong = length > altMax;
       altHelp.textContent = tooLong ? `Alt text can be up to ${altMax} characters. This is ${length}.` : altHelpText;
-      altHelp.className = tooLong ? 'text-red-700' : 'text-faint';
+      altHelp.className = tooLong ? 'err' : 'hint';
       alt.setAttribute('aria-invalid', tooLong ? 'true' : 'false');
       return !tooLong;
     };

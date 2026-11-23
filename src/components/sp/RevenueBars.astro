@@ -1,0 +1,88 @@
+---
+import { formatPrice, toMajorUnits } from '../../config';
+
+interface Day {
+  day: string;
+  total_cents: number;
+}
+interface Props {
+  days: Day[];
+  currency: string;
+}
+const { days, currency } = Astro.props;
+
+function axisTop(maxCents: number): { top: number; step: number } {
+  if (maxCents <= 0) return { top: 500, step: 500 };
+  const rough = maxCents / 4;
+  const pow = 10 ** Math.floor(Math.log10(rough));
+  let step = 10 * pow;
+  for (const multiplier of [1, 2, 2.5, 5, 10]) {
+    if (multiplier * pow >= rough - 0.001) {
+      step = multiplier * pow;
+      break;
+    }
+  }
+  const top = Math.max(step, Math.ceil(maxCents / step) * step);
+  return { top, step };
+}
+
+const max = Math.max(0, ...days.map((day) => day.total_cents));
+const { top, step } = axisTop(max);
+const ticks: number[] = [];
+for (let value = 0; value <= top + step / 1000; value += step) ticks.push(Math.round(value));
+
+const symbol = formatPrice(0, currency).replace(/[\d\s.,]/g, '') || currency.toUpperCase();
+function axisText(cents: number): string {
+  const major = toMajorUnits(cents, currency);
+  if (major === 0) return `${symbol}0`;
+  if (Math.abs(major) >= 1000) {
+    const thousands = major / 1000;
+    const rounded = Math.round(thousands * 10) / 10;
+    const text = Number.isInteger(rounded) ? String(rounded) : String(rounded);
+    return `${symbol}${text}k`;
+  }
+  return formatPrice(cents, currency).replace(/\.00$/, '');
+}
+
+const width = 712;
+const height = 280;
+const left = 48;
+const right = 10;
+const padTop = 8;
+const padBottom = 28;
+const plotW = width - left - right;
+const plotH = height - padTop - padBottom;
+const count = Math.max(days.length, 1);
+const gap = 6;
+const barW = (plotW - gap * (count - 1)) / count;
+const yOf = (cents: number) => padTop + plotH - (cents / top) * plotH;
+const peak = days.reduce((best, day) => Math.max(best, day.total_cents), 0);
+---
+<div class="chart-key"><span><i></i>Today so far</span></div>
+<svg class="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={peak > 0 ? `Revenue per day for the last ${days.length} days. Peak ${formatPrice(peak, currency)}.` : `Revenue per day for the last ${days.length} days. No sales yet.`}>
+  {
+    ticks.map((tick) => (
+      <g>
+        <line class="grid" x1={left} x2={width - right} y1={yOf(tick)} y2={yOf(tick)} />
+        <text class="axis" x={left - 8} y={yOf(tick) + 4} text-anchor="end">{axisText(tick)}</text>
+      </g>
+    ))
+  }
+  {
+    days.map((day, index) => {
+      const amount = Math.max(0, day.total_cents);
+      const barH = amount > 0 ? Math.max(2, (amount / top) * plotH) : 2;
+      const x = left + index * (barW + gap);
+      const y = padTop + plotH - barH;
+      const today = index === days.length - 1;
+      return (
+        <g>
+          <rect class:list={['bar', today && 'today']} data-cents={amount} x={x} y={y} width={barW} height={barH} rx="3">
+            <title>{`${day.day}: ${formatPrice(amount, currency)}`}</title>
+          </rect>
+          <text class="axis" x={x + barW / 2} y={height - 8} text-anchor="middle">{Number(day.day.slice(8))}</text>
+        </g>
+      );
+    })
+  }
+</svg>

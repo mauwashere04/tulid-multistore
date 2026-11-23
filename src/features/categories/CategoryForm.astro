@@ -5,69 +5,103 @@ import SeoFields from '../seo/SeoFields.astro';
 import type { SeoFieldsProps } from '../seo/editor';
 import CategoryContentFields from './CategoryContentFields.astro';
 import type { CategoryContentFieldsProps } from './contentEditor';
+import Button from '../../components/sp/Button.astro';
+import FormErrors from '../../components/sp/FormErrors.astro';
+import Select from '../../components/sp/Select.astro';
+import TextInput from '../../components/sp/TextInput.astro';
 
 interface Props {
-  /** The "Image & description" block (create and edit). */
   contentFields?: CategoryContentFieldsProps | null;
-  /** The "Search & sharing" block (edit only). */
   seoFields?: SeoFieldsProps | null;
   action: string;
   submitLabel: string;
   category?: Category | null;
-  /** Valid parent choices (depth-tagged). For edit, excludes self + descendants. */
   parentOptions: CategoryOption[];
   error?: string | null;
 }
 
 const { contentFields = null, seoFields = null, action, submitLabel, category = null, parentOptions, error = null } = Astro.props;
-const inputClass =
-  'mt-1 w-full rounded-md border border-line px-3 py-2 focus:border-brand focus:outline-none';
+const parentValue = category?.parent_id
+  ? (parentOptions.find((option) => option.id === category.parent_id)?.public_id ?? '')
+  : '';
+const contentId = contentFields?.idPrefix ?? 'cat';
+const seoId = seoFields?.idPrefix ?? 'seo';
+const issues: { id?: string; label: string; message: string }[] = [];
+if (error === 'Name is required.') issues.push({ id: 'name', label: 'Name', message: error });
+else if (error === 'Invalid parent category.') issues.push({ id: 'parent_id', label: 'Parent category', message: error });
+else if (error) issues.push({ label: 'Form', message: error });
+if (contentFields?.errors?.description) issues.push({ id: `${contentId}-description`, label: 'Description', message: contentFields.errors.description });
+if (contentFields?.errors?.image) issues.push({ id: `${contentId}-image-field`, label: 'Category image', message: contentFields.errors.image });
+if (contentFields?.errors?.imageAlt) issues.push({ id: `${contentId}-alt`, label: 'Image alt text', message: contentFields.errors.imageAlt });
+if (seoFields?.errors?.title) issues.push({ id: `${seoId}-title`, label: 'Meta title', message: seoFields.errors.title });
+if (seoFields?.errors?.description) issues.push({ id: `${seoId}-description`, label: 'Meta description', message: seoFields.errors.description });
+if (seoFields?.errors?.image) issues.push({ id: `${seoId}-share`, label: 'Share image', message: seoFields.errors.image });
 ---
 
-<form method="POST" action={action} class="max-w-lg space-y-4">
-  {
-    error && (
-      <p class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-        {error}
-      </p>
-    )
-  }
+<form method="POST" action={action} class="panel-form">
+  <div class="panel-body">
+    <FormErrors items={issues} />
 
-  <div>
-    <label class="block text-sm font-medium" for="name">Name</label>
-    <input id="name" name="name" type="text" required value={category?.name ?? ''} class={inputClass} />
-  </div>
+    <TextInput id="name" name="name" label="Name" required value={category?.name ?? ''} />
 
-  <div>
-    <label class="block text-sm font-medium" for="slug">
-      Slug <span class="text-faint">(URL — blank to auto-generate from name)</span>
+    <label class="f" for="slug">
+      <span class="lb">URL handle</span>
+      <span class="pre-in">
+        <span class="pre">/categories/</span>
+        <input id="slug" name="slug" class="in" value={category?.slug ?? ''} placeholder="auto-from-name" />
+      </span>
+      <span class="hint">Made from the name. You can change it.</span>
     </label>
-    <input id="slug" name="slug" type="text" value={category?.slug ?? ''} placeholder="auto-from-name" class={inputClass} />
+
+    {
+      contentFields ? (
+        <CategoryContentFields {...contentFields}>
+          <Select
+            slot="more-start"
+            id="parent_id"
+            name="parent_id"
+            label="Parent category"
+            value={parentValue}
+            options={[
+              { value: '', label: 'None (top level)' },
+              ...parentOptions.map((option) => ({
+                value: option.public_id ?? '',
+                label: `${'· '.repeat(option.depth)}${option.name}`,
+              })),
+            ]}
+          />
+          {seoFields && (
+            <div slot="more-end">
+              <SeoFields {...seoFields} />
+            </div>
+          )}
+        </CategoryContentFields>
+      ) : (
+        <details class="more-options">
+          <summary>More options</summary>
+          <div class="stack">
+            <Select
+              id="parent_id"
+              name="parent_id"
+              label="Parent category"
+              value={parentValue}
+              options={[
+                { value: '', label: 'None (top level)' },
+                ...parentOptions.map((option) => ({
+                  value: option.public_id ?? '',
+                  label: `${'· '.repeat(option.depth)}${option.name}`,
+                })),
+              ]}
+            />
+            {seoFields && <SeoFields {...seoFields} />}
+          </div>
+        </details>
+      )
+    }
   </div>
 
-  <div>
-    <label class="block text-sm font-medium" for="parent_id">Parent category</label>
-    <select id="parent_id" name="parent_id" class={inputClass}>
-      <option value="">— none (top level) —</option>
-      {
-        // Values are cat_ public IDs — resolved back to row ids server-side.
-        parentOptions.map((o) => (
-          <option value={o.public_id} selected={category?.parent_id === o.id}>
-            {'  '.repeat(o.depth) + o.name}
-          </option>
-        ))
-      }
-    </select>
-  </div>
-
-  {contentFields && <CategoryContentFields {...contentFields} />}
-
-  {seoFields && <SeoFields {...seoFields} />}
-
-  <div class="flex gap-3 pt-2">
-    <button type="submit" class="rounded-md bg-brand px-5 py-2 font-medium text-on-brand hover:bg-brand-hover">
-      {submitLabel}
-    </button>
-    <a href={adminPath('/categories')} class="rounded-md border border-line px-5 py-2 hover:bg-surface">Cancel</a>
+  <div class="card-f">
+    <Button href={adminPath('/categories')} variant="secondary">Cancel</Button>
+    <Button type="submit">{submitLabel}</Button>
   </div>
 </form>

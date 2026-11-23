@@ -1,0 +1,47 @@
+---
+interface Item {
+  id?: string;
+  label: string;
+  message: string;
+}
+interface Props {
+  items: Item[];
+}
+const { items } = Astro.props;
+const count = items.length;
+const heading = count === 1 ? 'Fix 1 field to save' : `Fix ${count} fields to save`;
+const first = items.find((item) => item.id)?.id ?? '';
+---
+{
+  count > 0 && (
+    <div class="form-errors" role="alert" data-form-errors data-first={first || undefined}>
+      <p><b>{heading}</b></p>
+      <ul>
+        {items.map((item) => (
+          <li>
+            {item.id ? <a href={`#${item.id}`}>{item.label}</a> : <span>{item.label}</span>}
+            <span>{item.message}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+<script>
+  for (const box of document.querySelectorAll<HTMLElement>('[data-form-errors]')) {
+    const id = box.dataset.first;
+    const field = id ? document.getElementById(id) : null;
+    if (!field) continue;
+    const details = field.closest('details');
+    if (details) details.open = true;
+    let host: HTMLElement | null = field;
+    while (host) {
+      if (host.hasAttribute('hidden')) host.hidden = false;
+      host = host.parentElement;
+    }
+    const visible = field.hidden ? field.parentElement?.querySelector<HTMLElement>('[data-cc-editor]') : field;
+    const target = visible ?? field;
+    target.focus();
+    target.scrollIntoView({ block: 'center' });
+  }
+</script>

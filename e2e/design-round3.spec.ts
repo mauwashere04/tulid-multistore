@@ -265,9 +265,9 @@ test.describe('store dashboard', () => {
       await page.goto(`${DASH.origin}/app`);
       await expect(page.getByRole('heading', { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
       await expect(page.getByRole('link', { name: 'Add product', exact: true })).toBeVisible();
-      await expect(page.locator('.bars i')).toHaveCount(14);
-      const tall = await page.locator('.bars i').evaluateAll((nodes) =>
-        nodes.some((node) => Number.parseFloat((node as HTMLElement).style.height) > 0),
+      await expect(page.locator('svg.chart .bar')).toHaveCount(14);
+      const tall = await page.locator('svg.chart .bar').evaluateAll((nodes) =>
+        nodes.some((node) => Number(node.getAttribute('data-cents')) > 0),
       );
       expect(tall).toBe(true);
       await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible();
@@ -280,7 +280,8 @@ test.describe('store dashboard', () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await expect(page.locator('.top .ttl')).toHaveText('Home');
       await expect(page.getByRole('heading', { name: 'Home', exact: true })).toHaveCount(0);
-      await expect(page.locator('.bars i')).toHaveCount(14);
+      await expect(page.locator('svg.chart .bar')).toHaveCount(14);
+      await expect(page.locator('svg.chart .axis').first()).toBeVisible();
       await expect(page.locator('table.tbl tbody tr')).toHaveCount(4);
       await expect(page.getByRole('link', { name: 'Dash Mug' })).toBeVisible();
       const dashNarrow = await shot(page, 390);

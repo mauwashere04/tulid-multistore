@@ -8,12 +8,14 @@ interface Props {
   focused?: boolean;
   options: { value: string; label: string }[];
   hideLabel?: boolean;
+  value?: string;
+  autosubmit?: boolean;
 }
-const { id, label, name, disabled = false, error, focused = false, options, hideLabel = false } = Astro.props;
+const { id, label, name, disabled = false, error, focused = false, options, hideLabel = false, value, autosubmit = false } = Astro.props;
 const errId = `${id}-err`;
 ---
-<label class="f" for={id}>
-  <span class:list={['lb', hideLabel && 'vh']}>{label}</span>
+<div class="f">
+  <label class:list={['lb', hideLabel && 'vh']} for={id}>{label}</label>
   <select
     class:list={['sel', focused && 'focus']}
     id={id}
@@ -21,8 +23,9 @@ const errId = `${id}-err`;
     disabled={disabled}
     aria-invalid={error ? 'true' : undefined}
     aria-describedby={error ? errId : undefined}
+    onchange={autosubmit ? 'this.form.requestSubmit()' : undefined}
   >
-    {options.map((option) => <option value={option.value}>{option.label}</option>)}
+    {options.map((option) => <option value={option.value} selected={value !== undefined && option.value === value}>{option.label}</option>)}
   </select>
   {error && (
     <span class="err" id={errId} role="alert">
@@ -30,4 +33,4 @@ const errId = `${id}-err`;
       {error}
     </span>
   )}
-</label>
+</div>

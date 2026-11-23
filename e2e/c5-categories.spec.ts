@@ -12,9 +12,17 @@ interface NewCategory {
   description?: string;
 }
 
+async function openMore(page: Page): Promise<void> {
+  const more = page.locator('details.more-options');
+  if ((await more.count()) > 0 && !(await more.evaluate((el) => (el as HTMLDetailsElement).open))) {
+    await more.locator('summary').click();
+  }
+}
+
 async function createCategory(page: Page, c: NewCategory): Promise<void> {
   await page.goto(adminUrl(activeStore(), '/categories/new'));
   await page.getByLabel('Name', { exact: true }).fill(c.name);
+  if (c.parent || c.image || c.alt) await openMore(page);
   if (c.parent) await page.getByLabel('Parent category', { exact: true }).selectOption({ label: c.parent });
   if (c.image) {
     await chooseFromMedia(page, c.image);
@@ -95,6 +103,7 @@ test('the image is optional: a category without one has no banner and no tile pi
 
 test('alt text longer than the limit is refused', async ({ page }) => {
   await page.goto(adminUrl(activeStore(), '/categories/new'));
+  await openMore(page);
   await page.getByLabel('Name', { exact: true }).fill(`E2E Alt ${unique()}`);
   await page.getByLabel('Image alt text', { exact: true }).fill('a'.repeat(200));
   await page.getByRole('button', { name: 'Create category' }).click();

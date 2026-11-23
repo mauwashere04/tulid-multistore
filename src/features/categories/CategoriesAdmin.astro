@@ -1,0 +1,163 @@
+---
+import { tenantDb } from '../tenant/context';
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import {
+  listCategories,
+  buildTree,
+  flattenTree,
+  productCounts,
+} from './db';
+import { countAllProducts } from '../products/db';
+import { menuReferencesFor } from '../navigation/admin';
+import { adminApiPath, adminPath } from '../../config/addressing';
+import Button from '../../components/sp/Button.astro';
+import Dialog from '../../components/sp/Dialog.astro';
+import CategoryForm from './CategoryForm.astro';
+import type { Category, CategoryOption } from './db';
+import type { CategoryContentFieldsProps } from './contentEditor';
+import type { SeoFieldsProps } from '../seo/editor';
+
+interface Panel {
+  title: string;
+  action: string;
+  submitLabel: string;
+  error?: string | null;
+  category?: Category | null;
+  parentOptions: CategoryOption[];
+  contentFields?: CategoryContentFieldsProps | null;
+  seoFields?: SeoFieldsProps | null;
+  deleteAction?: string;
+}
+
+interface Props {
+  panel?: Panel | null;
+}
+
+const { panel = null } = Astro.props;
+const db = tenantDb();
+const rows = flattenTree(buildTree(await listCategories(db)));
+const counts = await productCounts(db);
+const menuRefs = await menuReferencesFor(db, 'category', rows.map((row) => row.id));
+const catalog = await countAllProducts(db);
+const openCategory = panel?.category;
+const deleteWarning = openCategory
+  ? menuRefs.has(openCategory.id)
+    ? 'This category is linked from your navigation. Deleting it hides that link on the storefront. Sub-categories move up to its parent.'
+    : 'Delete this category? Sub-categories move up to its parent.'
+  : '';
+---
+
+<AdminLayout title="Categories" active="categories">
+  <div class="stack">
+    <div class="ph">
+      <div>
+        <h1>Categories</h1>
+        <p class="sub">
+          {rows.length} categor{rows.length === 1 ? 'y' : 'ies'}
+          {catalog > 0 ? ` · ${catalog} product${catalog === 1 ? '' : 's'}` : ''}
+        </p>
+      </div>
+      <div class="acts">
+        <Button href={adminPath('/categories/new')} variant={panel ? 'secondary' : 'primary'}>New category</Button>
+      </div>
+    </div>
+
+    <div class="cats">
+      <section class="card">
+        <div class="card-h">
+          <h2>All categories</h2>
+        </div>
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th class="n">Products</th>
+              <th><span class="vh">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {
+              rows.map((c) => (
+                <tr>
+                  <td class="k">
+                    <div class="nm" style={`padding-left:${c.depth * 16}px`}>
+                      <a class="rl" href={adminPath(`/categories/${c.public_id}/edit`)}>
+                        {c.depth > 0 ? '↳ ' : ''}{c.name}
+                      </a>
+                      <span class="s2">/{c.slug}</span>
+                    </div>
+                  </td>
+                  <td class="n">{counts.get(c.id) ?? 0}</td>
+                  <td class="acts">
+                    <div class="row-actions">
+                      <Button href={adminPath(`/categories/${c.public_id}/edit`)} variant="secondary" size="sm">Edit</Button>
+                      <Dialog
+                        id={`del-${c.public_id}`}
+                        title="Delete this category?"
+                        action={adminApiPath(`/categories/${c.public_id}`)}
+                        trigger="Delete"
+                        triggerVariant="danger"
+                      >
+                        {menuRefs.has(c.id)
+                          ? 'This category is linked from your navigation. Deleting it hides that link on the storefront. Sub-categories move up to its parent.'
+                          : 'Delete this category? Sub-categories move up to its parent.'}
+                      </Dialog>
+                    </div>
+                  </td>
+                </tr>
+              ))
+            }
+            {
+              rows.length === 0 && (
+                <tr class="empty-row">
+                  <td colspan="3">No categories yet.</td>
+                </tr>
+              )
+            }
+          </tbody>
+        </table>
+      </section>
+
+      {
+        panel && (
+          <section class="card panel">
+            <div class="card-h">
+              <h2>{panel.title}</h2>
+              <a class="ibtn" href={adminPath('/categories')} aria-label="Close">
+                <svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+              </a>
+            </div>
+            <CategoryForm
+                action={panel.action}
+                submitLabel={panel.submitLabel}
+                category={panel.category}
+                contentFields={panel.contentFields}
+                seoFields={panel.seoFields}
+                parentOptions={panel.parentOptions}
+                error={panel.error}
+              />
+              {
+                panel.deleteAction && (
+                  <div class="del-row">
+                    <span>
+                      <b>Delete category</b>
+                      <span class="s2">Sub-categories move up to its parent.</span>
+                    </span>
+                    <Dialog
+                      id="delete-open-category"
+                      title="Delete this category?"
+                      action={panel.deleteAction}
+                      trigger="Delete"
+                      triggerVariant="danger"
+                    >
+                      {deleteWarning}
+                    </Dialog>
+                  </div>
+                )
+              }
+          </section>
+        )
+      }
+    </div>
+  </div>
+</AdminLayout>

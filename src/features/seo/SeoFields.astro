@@ -115,7 +115,7 @@ const border = (error: string | undefined) => (error ? 'border-red-400' : 'borde
     </p>
   </div>
 
-  <div class="mt-4" data-seo-image>
+  <div class="mt-4" id={`${idPrefix}-share`} data-seo-image>
     <p class="block text-sm font-medium">Share image</p>
     <input type="hidden" name={ITEM_SEO_FIELDS.image} value={imageKey} data-seo-image-key />
     <div class="mt-1 flex flex-wrap items-center gap-3">

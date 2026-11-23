@@ -14,7 +14,14 @@ for (const [name, url] of PAGES) {
   test(`${name}: no horizontal scroll, every image has alt text, page basics are present`, async ({ page }, testInfo) => {
     const res = await page.goto(url);
     expect(res!.status()).toBe(200);
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
+    const landmark =
+      name === 'product'
+        ? page.getByRole('button', { name: 'Add to cart' })
+        : name === 'admin-login'
+          ? page.getByRole('button', { name: 'Sign in', exact: true })
+          : page.getByRole('heading', { level: 1 }).first();
+    await expect(landmark).toBeVisible();
 
     // No sideways scroll at this viewport (390 wide on the mobile project).
     const overflow = await page.evaluate(() => ({

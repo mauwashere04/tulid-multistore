@@ -29,6 +29,13 @@ describe('parseProductForm', () => {
     if ('data' in r) expect(r.data.active).toBe(0);
   });
 
+  it('treats a visibility select of 0 as hidden and 1 as active', () => {
+    const hidden = parseProductForm(form({ name: 'Tee', price: '5', stock: '1', active: '0' }));
+    const shown = parseProductForm(form({ name: 'Tee', price: '5', stock: '1', active: '1' }));
+    if ('data' in hidden) expect(hidden.data.active).toBe(0);
+    if ('data' in shown) expect(shown.data.active).toBe(1);
+  });
+
   it('rounds fractional cents', () => {
     const r = parseProductForm(form({ name: 'X', price: '9.999', stock: '1' }));
     if ('data' in r) expect(r.data.price_cents).toBe(1000);

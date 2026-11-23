@@ -13,8 +13,10 @@ interface Props {
   formNoValidate?: boolean;
   pending?: string;
   form?: string;
+  target?: string;
+  rel?: string;
 }
-const { variant = 'primary', type = 'button', disabled = false, loading = false, href, size = 'md', iconOnly = false, label, name, value, formNoValidate = false, pending, form } = Astro.props;
+const { variant = 'primary', type = 'button', disabled = false, loading = false, href, size = 'md', iconOnly = false, label, name, value, formNoValidate = false, pending, form, target, rel } = Astro.props;
 const names = {
   primary: 'btn btn-p',
   secondary: 'btn btn-s',
@@ -27,7 +29,7 @@ const off = disabled || loading;
 ---
 {
   href && !off ? (
-    <a class={cls} href={href} aria-label={label}>
+    <a class={cls} href={href} aria-label={label} target={target} rel={rel}>
       <slot />
     </a>
   ) : (

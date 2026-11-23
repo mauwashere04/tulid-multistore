@@ -43,8 +43,9 @@ export function parseProductForm(
   // Scale by the chosen currency's minor units (so 1000 JPY stores as 1000, not 100000).
   const price_cents = toMinorUnits(price, currency);
   const description = String(form.get('description') ?? '').trim() || null;
-  // Unchecked checkboxes submit nothing, so absence means inactive.
-  const active = form.get('active') != null ? 1 : 0;
+  // A checkbox submits "on" or nothing. The visibility select submits "1" or "0".
+  // Absence and an explicit off value are both inactive.
+  const active = activeValue(form.get('active'));
   const requires_shipping = form.get('requires_shipping') != null ? 1 : 0;
 
   const parsedWeight = toGrams(String(form.get('weight') ?? ''), unit);
@@ -64,6 +65,13 @@ export function parseProductForm(
   return {
     data: { name, description, price_cents, currency, stock, active, weight_grams, requires_shipping },
   };
+}
+
+function activeValue(value: FormDataEntryValue | null): number {
+  if (value == null) return 0;
+  const text = String(value).trim().toLowerCase();
+  if (text === '' || text === '0' || text === 'off' || text === 'false' || text === 'hidden') return 0;
+  return 1;
 }
 
 function weightFieldError(

@@ -6,8 +6,30 @@ interface Props {
   preview?: boolean;
   loading?: boolean;
   error?: string;
+  /** When set, Delete posts this URL instead of only closing the dialog. */
+  action?: string;
+  trigger?: string;
+  triggerVariant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'danger-solid';
+  confirm?: string;
 }
-const { id, title, preview = false, loading = false, error } = Astro.props;
+const {
+  id,
+  title,
+  preview = false,
+  loading = false,
+  error,
+  action,
+  trigger = 'Open confirm',
+  triggerVariant = 'secondary',
+  confirm = 'Delete',
+} = Astro.props;
+const triggerClass = {
+  primary: 'btn btn-p btn-sm',
+  secondary: 'btn btn-s btn-sm',
+  ghost: 'btn btn-g btn-sm',
+  danger: 'btn btn-d btn-sm',
+  'danger-solid': 'btn btn-dd btn-sm',
+}[triggerVariant];
 ---
 {
   preview ? (
@@ -24,14 +46,24 @@ const { id, title, preview = false, loading = false, error } = Astro.props;
     </div>
   ) : (
     <div data-sp-dialog>
-      <button class="btn btn-s" type="button" data-sp-open>Open confirm</button>
-      <dialog class="dialog" aria-labelledby={`${id}-title`}>
+      <button class={triggerClass} type="button" data-sp-open>{trigger}</button>
+      <dialog class="dialog" aria-labelledby={`${id}-title`} tabindex="-1">
         <div class="card-h"><h2 id={`${id}-title`}>{title}</h2></div>
         <div class="card-b"><slot /></div>
-        <form method="dialog" class="card-f">
-          <Button variant="secondary" type="submit">Cancel</Button>
-          <Button variant="danger-solid" type="submit">Delete</Button>
-        </form>
+        {
+          action ? (
+            <form method="POST" action={action} class="card-f">
+              <input type="hidden" name="_action" value="delete" />
+              <button class="btn btn-s" type="button" data-sp-cancel>Cancel</button>
+              <Button variant="danger-solid" type="submit">{confirm}</Button>
+            </form>
+          ) : (
+            <form method="dialog" class="card-f">
+              <Button variant="secondary" type="submit">Cancel</Button>
+              <Button variant="danger-solid" type="submit">{confirm}</Button>
+            </form>
+          )
+        }
       </dialog>
     </div>
   )
@@ -45,6 +77,12 @@ const { id, title, preview = false, loading = false, error } = Astro.props;
     if (!dialog || !open) return;
     open.addEventListener('click', () => {
       dialog.showModal();
+      requestAnimationFrame(() => {
+        dialog.querySelector<HTMLElement>('[data-sp-cancel], .card-f button')?.focus();
+      });
+    });
+    root.querySelector('[data-sp-cancel]')?.addEventListener('click', () => {
+      dialog.close();
     });
     dialog.addEventListener('close', () => {
       open.focus();
