@@ -9,94 +9,152 @@ import {
   getOrderByPublicId,
   findOrderPublicIdByReference,
   listUnresolvedInventoryExceptions,
+  type Order,
+  type ShippingAddress,
 } from '../../../features/orders/db';
 import { orderByClause } from '../../../features/orders/sort';
 import { orderReference } from '../../../features/orders/number';
 import { paginate, queryHref } from '../../../pagination';
-import Pagination from '../../../components/Pagination.astro';
-import FilterBar from '../../../components/FilterBar.astro';
 import {
   parseOrderFilters,
   orderFilterClause,
   orderFilterParams,
   hasOrderFilters,
-  ORDER_STATUS_OPTIONS,
-  ORDER_METHOD_OPTIONS,
+  type OrderFilters,
 } from '../../../features/orders/filter';
 import { listUnmatchedRefundEvents } from '../../../features/refunds/db';
 import {
   parseOrderOrLegacyPublicId,
   parsePublicId,
-  truncatePublicId,
   PUBLIC_ID_TOKEN_LENGTH,
 } from '../../../features/ids/publicId';
 import { adminApiPath, adminPath } from '../../../config/addressing';
+import Alert from '../../../components/sp/Alert.astro';
+import Badge from '../../../components/sp/Badge.astro';
+import Button from '../../../components/sp/Button.astro';
+import EmptyState from '../../../components/sp/EmptyState.astro';
 
-// Order lookup: a bare 10-char token, a full ord_<token> (or preserved legacy
-// public ID), or a legacy calculated number via order_reference_aliases. The
-// forms are checked in that order, and a hit redirects straight to the order.
+const PAYMENT_LABELS: Record<string, string> = {
+  stripe: 'Card (Stripe)',
+  lightning: 'Lightning',
+  opennode: 'Bitcoin (OpenNode)',
+  demo: 'Demo (no charge)',
+};
+
 const rawQuery = Astro.url.searchParams.get('q');
 let lookupError: string | null = null;
+let emailFilter: string | null = null;
 if (rawQuery !== null) {
   const query = rawQuery.trim().replace(/^#/, '');
   if (query !== '') {
-    const bareToken = parsePublicId(
-      `ord_${query.toLowerCase()}`,
-      'order',
-    );
-    const candidates = [
-      parseOrderOrLegacyPublicId(query, 'order'),
-      query.length === PUBLIC_ID_TOKEN_LENGTH ? bareToken : null,
-      await findOrderPublicIdByReference(tenantDb(), query),
-    ].filter((c): c is string => c !== null);
-    for (const candidate of candidates) {
-      const found = await getOrderByPublicId(tenantDb(), candidate);
-      if (found) return Astro.redirect(adminPath(`/orders/${found.public_id}`), 302);
+    if (query.includes('@')) {
+      emailFilter = query;
+    } else {
+      const bareToken = parsePublicId(`ord_${query.toLowerCase()}`, 'order');
+      const candidates = [
+        parseOrderOrLegacyPublicId(query, 'order'),
+        query.length === PUBLIC_ID_TOKEN_LENGTH ? bareToken : null,
+        await findOrderPublicIdByReference(tenantDb(), query),
+      ].filter((c): c is string => c !== null);
+      let foundOrder = false;
+      for (const candidate of candidates) {
+        const found = await getOrderByPublicId(tenantDb(), candidate);
+        if (found) {
+          foundOrder = true;
+          return Astro.redirect(adminPath(`/orders/${found.public_id}`), 302);
+        }
+      }
+      if (!foundOrder) lookupError = `No order matches “${query}”.`;
     }
-    lookupError = `No order matches “${query}”.`;
   }
 }
 
+const tabParam = Astro.url.searchParams.get('tab');
+const tab = tabParam === 'fulfil' || tabParam === 'refunded' ? tabParam : 'all';
 const sort = Astro.url.searchParams.get('sort');
 const dir = Astro.url.searchParams.get('dir');
-const filters = parseOrderFilters(Astro.url.searchParams);
-// One clause, both queries — otherwise the pager counts rows the table filtered out.
-const filterClause = orderFilterClause(filters);
-const filtered = hasOrderFilters(filters);
-const filterQuery = orderFilterParams(filters);
+const urlFilters = parseOrderFilters(Astro.url.searchParams);
+const filters: OrderFilters =
+  tab === 'all' ? urlFilters : { ...urlFilters, status: null, fulfillment: null };
+const clause = orderFilterClause(filters);
+let where = clause.where;
+let params = [...clause.params];
+const addCondition = (sql: string, extra: string[] = []) => {
+  const current = where.replace(/^\s*WHERE\s+/i, '').trim();
+  where = current ? `WHERE (${current}) AND (${sql})` : `WHERE ${sql}`;
+  params = [...params, ...extra];
+};
+if (tab === 'fulfil') addCondition("fulfillment_status = 'unfulfilled' AND status = 'paid'");
+if (tab === 'refunded') addCondition('refunded_cents > 0');
+if (emailFilter) addCondition('email = ? COLLATE NOCASE', [emailFilter]);
+const filter: { where: string; params: string[] } = { where, params };
 
 const PAGE_SIZE = 50;
-const matchCount = await countOrders(tenantDb(), filterClause);
+const matchCount = await countOrders(tenantDb(), filter);
 const { page, offset, totalPages } = paginate(Astro.url.searchParams, matchCount, PAGE_SIZE);
-const orders = await listOrders(
-  tenantDb(),
-  PAGE_SIZE,
-  orderByClause(sort, dir),
-  offset,
-  filterClause,
-);
-// Sort and pagination links carry the active filters, so paging or re-sorting a
-// filtered list doesn't silently drop back to everything.
-const hrefFor = (p: number) =>
-  queryHref(adminPath('/orders'), { ...filterQuery, sort, dir, page: p > 1 ? p : undefined });
+const orders = await listOrders(tenantDb(), PAGE_SIZE, orderByClause(sort, dir), offset, filter);
+const allCount = await countOrders(tenantDb());
+const fulfilCount = await countOrders(tenantDb(), {
+  where: "WHERE fulfillment_status = 'unfulfilled' AND status = 'paid'",
+  params: [],
+});
+const refundedCount = await countOrders(tenantDb(), { where: 'WHERE refunded_cents > 0', params: [] });
+const sumConditions = where.replace(/^\s*WHERE\s+/i, '').trim();
+const sumExtra = sumConditions ? ` AND (${sumConditions})` : '';
+const sumRow = await tenantDb()
+  .prepare(`SELECT COALESCE(SUM(amount_total_cents), 0) AS cents FROM orders WHERE tenant_id = :tenant${sumExtra}`)
+  .bind(...params)
+  .first<{ cents: number }>();
+const periodCents = sumRow?.cents ?? 0;
+const periodCurrency = orders[0]?.currency;
+
+const ids = orders.map((order) => order.id);
+const itemQty = new Map<number, number>();
+if (ids.length > 0) {
+  const marks = ids.map(() => '?').join(', ');
+  const { results } = await tenantDb()
+    .prepare(
+      `SELECT order_id, COALESCE(SUM(quantity), 0) AS qty FROM order_items WHERE tenant_id = :tenant AND order_id IN (${marks}) GROUP BY order_id`,
+    )
+    .bind(...ids)
+    .all<{ order_id: number; qty: number }>();
+  for (const row of results ?? []) itemQty.set(row.order_id, Number(row.qty));
+}
+
 const onCfg = getConfig().orderNumber;
 const timeZone = Astro.locals.settings?.timeZone ?? getConfig().timeZone;
-
-// Column header → sort by it, toggling direction (default desc on a new column).
+const linkQuery = {
+  q: emailFilter ?? (lookupError ? rawQuery?.trim() : undefined),
+  sort: sort ?? undefined,
+  dir: dir ?? undefined,
+  tab: tab === 'all' ? undefined : tab,
+  ...orderFilterParams(tab === 'all' ? urlFilters : filters),
+};
+const hrefFor = (p: number) => queryHref(adminPath('/orders'), { ...linkQuery, page: p > 1 ? p : undefined });
+const tabHref = (next: string) =>
+  queryHref(adminPath('/orders'), {
+    q: emailFilter ?? undefined,
+    sort: sort ?? undefined,
+    dir: dir ?? undefined,
+    tab: next === 'all' ? undefined : next,
+  });
 const sortHref = (col: string) =>
   queryHref(adminPath('/orders'), {
-    ...filterQuery,
+    ...linkQuery,
     sort: col,
     dir: sort === col && dir === 'desc' ? 'asc' : 'desc',
+    page: undefined,
   });
 const arrow = (col: string) => (sort === col ? (dir === 'asc' ? ' ↑' : ' ↓') : '');
+const exportHref = queryHref(
+  adminPath('/orders/export.csv'),
+  tab === 'fulfil'
+    ? { status: 'paid', fulfillment: 'unfulfilled', method: filters.method ?? undefined, review: filters.review ? '1' : undefined }
+    : orderFilterParams(filters),
+);
 
-// Refunds a provider reported that no order claims — real money that moved, so
-// they surface here rather than sitting silently in a table.
 const unmatched = await listUnmatchedRefundEvents(tenantDb());
 const inventoryExceptions = await listUnresolvedInventoryExceptions(tenantDb());
-// The conflicting order for each matched event, so the warning can link and
-// label it by public ID + reference (never the row id). Bounded by the queue.
 const conflictOrders = new Map(
   await Promise.all(
     unmatched
@@ -105,276 +163,257 @@ const conflictOrders = new Map(
   ),
 );
 const listError = Astro.url.searchParams.get('error');
+const from = matchCount === 0 ? 0 : offset + 1;
+const to = offset + orders.length;
+const empty = allCount === 0 && !emailFilter && tab === 'all' && !hasOrderFilters(urlFilters);
+const tabs = [
+  { id: 'all', label: 'All', count: allCount, href: tabHref('all') },
+  { id: 'fulfil', label: 'To fulfil', count: fulfilCount, href: tabHref('fulfil') },
+  { id: 'refunded', label: 'Refunded', count: refundedCount, href: tabHref('refunded') },
+];
+
+function readShip(raw: string | null): (ShippingAddress & { phone?: string | null }) | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as ShippingAddress & { phone?: string | null };
+  } catch {
+    return null;
+  }
+}
+function paymentText(order: Order): string {
+  if (order.refunded_cents > 0 && order.refunded_cents >= order.amount_total_cents) return 'Refunded';
+  if (order.refunded_cents > 0) return 'Partially refunded';
+  if (order.status === 'paid') return 'Paid';
+  if (order.status === 'pending') return 'Unpaid';
+  return order.status;
+}
+function paymentTone(order: Order): 'neutral' | 'ok' | 'wa' | 'er' | 'inf' {
+  if (order.refunded_cents > 0 && order.refunded_cents >= order.amount_total_cents) return 'neutral';
+  if (order.refunded_cents > 0) return 'wa';
+  if (order.status === 'paid') return 'ok';
+  if (order.status === 'pending') return 'wa';
+  return 'neutral';
+}
+function methodLabel(method: string | null): string {
+  if (!method) return '';
+  return PAYMENT_LABELS[method] ?? method;
+}
 ---
 
 <AdminLayout title="Orders" active="orders">
-  {
-    inventoryExceptions.length > 0 && (
-      <section id="inventory-exceptions" class="mb-8 rounded-lg border border-red-300 bg-red-50 px-5 py-4">
-        <h2 class="text-sm font-medium text-red-900">{inventoryExceptions.length} inventory exception{inventoryExceptions.length === 1 ? '' : 's'} need attention</h2>
-        <p class="mt-1 text-xs text-red-800">These paid orders arrived after their stock holds ended. Open each order to reconcile the oversold quantity.</p>
-        <ul class="mt-3 space-y-2 text-sm text-red-900">
-          {inventoryExceptions.map((entry) => (
-            <li>
-              <a class="font-medium underline" href={adminPath(`/orders/${entry.order_public_id}`)}>
-                Order #{orderReference(entry.order_public_id, entry.order_id, onCfg)}
-              </a>{' '}
-              — {entry.shortfall_qty} unit{entry.shortfall_qty === 1 ? '' : 's'} oversold
-            </li>
-          ))}
-        </ul>
-      </section>
-    )
-  }
-  {
-    listError && (
-      <p class="mb-6 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-        {listError}
-      </p>
-    )
-  }
-  {
-    unmatched.length > 0 && (
-      <section class="mb-8 rounded-lg border border-amber-200 bg-amber-50 px-5 py-4">
-        <h2 class="text-sm font-medium text-amber-900">
-          {unmatched.length} refund{unmatched.length === 1 ? '' : 's'} need{unmatched.length === 1 ? 's' : ''} attention
-        </h2>
-        <p class="mt-1 text-xs text-amber-800">
-          Your payment provider reported these refunds but they could not be applied. Nothing was
-          counted against your revenue yet.
-        </p>
-        <ul class="mt-3 space-y-2">
-          {unmatched.map((e) => (
-            <li class="flex flex-wrap items-center gap-3 text-xs text-amber-900">
-              <span class="font-mono">{e.provider_payment_id ?? '—'}</span>
-              <span class="tabular-nums">
-                {formatPrice(e.cumulative_refunded_cents, e.currency ?? undefined)}
-              </span>
-              <span>{formatDate(e.created_at, undefined, timeZone)}</span>
-              {/* Two different problems wear the same badge otherwise. An
-                  uncorrelated event can still be matched, so it gets Retry. A
-                  conflicting one already found its order, so retrying would
-                  only reproduce the conflict — it needs a person. */}
-              {e.order_id && conflictOrders.get(e.order_id) ? (
-                <Fragment>
+  <div class="stack">
+    {
+      inventoryExceptions.length > 0 && (
+        <section id="inventory-exceptions" class="card">
+          <div class="card-b">
+            <Alert tone="error">
+              {inventoryExceptions.length} inventory exception{inventoryExceptions.length === 1 ? '' : 's'} need attention
+            </Alert>
+            <p class="s2">These paid orders arrived after their stock holds ended. Open each order to reconcile the oversold quantity.</p>
+            <ul class="steps">
+              {inventoryExceptions.map((entry) => (
+                <li>
                   <span>
-                    Conflicts with{' '}
-                    <a
-                      href={adminPath(`/orders/${conflictOrders.get(e.order_id)!.public_id}`)}
-                      class="underline"
-                    >
-                      order #{orderReference(
-                        conflictOrders.get(e.order_id)!.public_id,
-                        e.order_id,
-                        onCfg,
-                      )}
-                    </a>
-                    {e.last_error ? ` — ${e.last_error.replace(/_/g, ' ')}` : ''}
+                    <b>
+                      <a href={adminPath(`/orders/${entry.order_public_id}`)}>
+                        Order #{orderReference(entry.order_public_id, entry.order_id, onCfg)}
+                      </a>
+                    </b>
+                    <span>{entry.shortfall_qty} unit{entry.shortfall_qty === 1 ? '' : 's'} oversold</span>
                   </span>
-                  <form method="POST" action={adminApiPath('/refunds')}>
-                    <input type="hidden" name="_action" value="dismiss_refund_event" />
-                    <input type="hidden" name="event_id" value={e.provider_event_id} />
-                    <button
-                      type="submit"
-                      class="rounded-md border border-amber-300 bg-white px-3 py-1 font-medium uppercase tracking-wider hover:bg-amber-100"
-                    >
-                      Dismiss
-                    </button>
-                  </form>
-                </Fragment>
-              ) : (
-                <Fragment>
-                  <span>No order records this payment</span>
-                  <form method="POST" action={adminApiPath('/refunds')}>
-                    <input type="hidden" name="_action" value="retry_refund_event" />
-                    <input type="hidden" name="event_id" value={e.provider_event_id} />
-                    <button
-                      type="submit"
-                      class="rounded-md border border-amber-300 bg-white px-3 py-1 font-medium uppercase tracking-wider hover:bg-amber-100"
-                    >
-                      Retry
-                    </button>
-                  </form>
-                </Fragment>
-              )}
-            </li>
-          ))}
-        </ul>
-      </section>
-    )
-  }
-  <div class="mb-8 flex flex-wrap items-center justify-between gap-4">
-    <h1 class="font-serif text-3xl tracking-tight">Orders</h1>
-    <div class="flex flex-wrap items-center gap-3">
-      {/* Lookup accepts the customer reference in any form it was communicated:
-          the bare 10-char token, the full ord_ ID, or a legacy calculated
-          number preserved in order_reference_aliases. */}
-      <form method="GET" action={adminPath('/orders')} class="flex items-center gap-2">
-        <input
-          type="search"
-          name="q"
-          value={rawQuery ?? ''}
-          placeholder="Order # or ID"
-          aria-label="Find an order by number or ID"
-          class="w-44 rounded-md border border-line bg-paper px-3 py-2 text-sm focus:border-brand focus:outline-none"
-        />
-        <button
-          type="submit"
-          class="rounded-md border border-line px-4 py-2 text-xs font-medium uppercase tracking-wider text-gray-700 hover:border-brand hover:text-brand"
-        >
-          Find
-        </button>
-      </form>
-      {/* Exports exactly what's on screen. Handing back the whole table right
-          after someone narrowed it is a quiet way to ship the wrong numbers. */}
-      <a
-        href={queryHref(adminPath('/orders/export.csv'), filterQuery)}
-        class="rounded-md border border-line px-4 py-2 text-xs font-medium uppercase tracking-wider text-gray-700 hover:border-brand hover:text-brand"
-      >
-        {filtered ? 'Export these' : 'Export CSV'}
-      </a>
-    </div>
-  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )
+    }
+    {listError && <Alert tone="warning">{listError}</Alert>}
+    {lookupError && <Alert tone="warning">{lookupError}</Alert>}
+    {
+      unmatched.length > 0 && (
+        <section class="card">
+          <div class="card-b">
+            <Alert tone="warning">
+              {unmatched.length} refund{unmatched.length === 1 ? '' : 's'} need{unmatched.length === 1 ? 's' : ''} attention
+            </Alert>
+            <p class="s2">Your payment provider reported these refunds but they could not be applied. Nothing was counted against your revenue yet.</p>
+            <ul class="steps">
+              {unmatched.map((e) => {
+                const conflict = e.order_id ? conflictOrders.get(e.order_id) : null;
+                return (
+                  <li>
+                    <span>
+                      <b>{e.provider_payment_id ?? '—'}</b>
+                      <span>
+                        {formatPrice(e.cumulative_refunded_cents, e.currency ?? undefined)} · {formatDate(e.created_at, undefined, timeZone)}
+                        {conflict ? (
+                          <>
+                            {' '}· Conflicts with{' '}
+                            <a href={adminPath(`/orders/${conflict.public_id}`)}>
+                              order #{orderReference(conflict.public_id, e.order_id!, onCfg)}
+                            </a>
+                            {e.last_error ? ` — ${e.last_error.replace(/_/g, ' ')}` : ''}
+                          </>
+                        ) : (
+                          ' · No order records this payment'
+                        )}
+                      </span>
+                    </span>
+                    <form method="POST" action={adminApiPath('/refunds')}>
+                      <input type="hidden" name="_action" value={conflict ? 'dismiss_refund_event' : 'retry_refund_event'} />
+                      <input type="hidden" name="event_id" value={e.provider_event_id} />
+                      <Button type="submit" variant="secondary" size="sm">{conflict ? 'Dismiss' : 'Retry'}</Button>
+                    </form>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </section>
+      )
+    }
 
-  {
-    lookupError && (
-      <p class="mb-6 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-        {lookupError}
-      </p>
-    )
-  }
-
-  <FilterBar
-    action={adminPath('/orders')}
-    active={filtered}
-    count={matchCount}
-    noun="order"
-    hidden={{ sort: sort ?? undefined, dir: dir ?? undefined }}
-    selects={[
+    <div class="ph">
+      <div>
+        <h1>Orders</h1>
+        <p class="sub">
+          {
+            empty
+              ? 'No orders yet'
+              : `${matchCount} order${matchCount === 1 ? '' : 's'} · ${formatPrice(periodCents, periodCurrency)}`
+          }
+        </p>
+      </div>
       {
-        name: 'status',
-        label: 'Payment',
-        anyLabel: 'All payments',
-        value: filters.status,
-        options: ORDER_STATUS_OPTIONS,
-      },
-      {
-        name: 'fulfillment',
-        label: 'Fulfillment',
-        anyLabel: 'Any fulfillment',
-        value: filters.fulfillment,
-        options: [
-          { value: 'unfulfilled', label: 'Unfulfilled' },
-          { value: 'fulfilled', label: 'Fulfilled' },
-        ],
-      },
-      {
-        name: 'method',
-        label: 'Method',
-        anyLabel: 'All methods',
-        value: filters.method,
-        options: ORDER_METHOD_OPTIONS,
-      },
-    ]}
-  />
-
-  <div class="sm:overflow-x-auto">
-    <table class="admin-table w-full text-left text-sm">
-    <thead>
-      <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('order')} class="hover:text-brand">Order #{arrow('order')}</a>
-        </th>
-        <th class="py-3 pr-4 font-normal">Public ID</th>
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('email')} class="hover:text-brand">Email{arrow('email')}</a>
-        </th>
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('total')} class="hover:text-brand">Total{arrow('total')}</a>
-        </th>
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('status')} class="hover:text-brand">Status{arrow('status')}</a>
-        </th>
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('fulfillment')} class="hover:text-brand">Fulfillment{arrow('fulfillment')}</a>
-        </th>
-        <th class="py-3 font-normal">
-          <a href={sortHref('when')} class="hover:text-brand">When{arrow('when')}</a>
-        </th>
-      </tr>
-    </thead>
-    <tbody>
-      {
-        orders.map((o) => (
-          <tr class="border-b border-line">
-            <td data-label="Order #" class="py-3 pr-4">
-              <a href={adminPath(`/orders/${o.public_id}`)} class="text-accent tabular-nums hover:underline">
-                #{o.id}
-              </a>
-            </td>
-            <td data-label="Public ID" class="py-3 pr-4 font-mono text-xs">
-              {/* Shortened to the width of a current-format ID. Legacy hex/UUID
-                  IDs are more than twice as long and would otherwise stretch
-                  the column for every row. The link and the title keep the full
-                  value, so it stays copyable. */}
-              <a
-                href={adminPath(`/orders/${o.public_id}`)}
-                title={o.public_id ?? undefined}
-                class="text-accent hover:underline"
-              >
-                {o.public_id ? truncatePublicId(o.public_id, 'order') : ''}
-              </a>
-            </td>
-            <td data-label="Email" class="py-3 pr-4">
-              {/* A long address is one unbreakable token, so left alone it sets
-                  the table's width on its own and brings back the horizontal
-                  scrollbar. Capped at sm+ only — the mobile card layout wraps
-                  it fine and has the room. The title keeps it readable. */}
-              {o.email ? (
-                <a
-                  href={adminPath(`/customers/${encodeURIComponent(o.email)}`)}
-                  title={o.email}
-                  class="text-accent hover:underline sm:block sm:max-w-[11rem] sm:truncate"
-                >
-                  {o.email}
-                </a>
-              ) : (
-                '—'
-              )}
-            </td>
-            <td data-label="Total" class="py-3 pr-4 tabular-nums">{formatPrice(o.amount_total_cents, o.currency)}</td>
-            <td data-label="Status" class="py-3 pr-4">
-              <span class="rounded-full bg-white px-2 py-0.5 text-xs uppercase tracking-wide text-gray-500 ring-1 ring-line">
-                {o.status}
-              </span>
-            </td>
-            <td data-label="Fulfillment" class="py-3 pr-4">
-              <span
-                class={`rounded-full px-2 py-0.5 text-xs uppercase tracking-wide ring-1 ${
-                  o.fulfillment_status === 'fulfilled'
-                    ? 'bg-green-50 text-green-700 ring-green-200'
-                    : 'bg-white text-gray-500 ring-line'
-                }`}
-              >
-                {o.fulfillment_status === 'fulfilled' ? 'Fulfilled' : 'Unfulfilled'}
-              </span>
-            </td>
-            <td data-label="When" class="py-3 text-gray-500">{formatDate(o.created_at, undefined, timeZone)}</td>
-          </tr>
-        ))
-      }
-      {
-        orders.length === 0 && (
-          <tr>
-            <td colspan="7" class="py-8 text-center text-gray-400">
-              {filtered ? 'No orders match these filters.' : 'No orders yet.'}
-            </td>
-          </tr>
+        !empty && (
+          <div class="acts">
+            <Button href={exportHref} variant="secondary">{hasOrderFilters(filters) || tab !== 'all' || emailFilter ? 'Export these' : 'Export CSV'}</Button>
+          </div>
         )
       }
-    </tbody>
-    </table>
-  </div>
+    </div>
 
-  <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} />
+    {
+      empty ? (
+        <EmptyState
+          title="No orders yet"
+          reason="When someone checks out, the order lands here and we email you. Share your store link to get the first one."
+          action="Copy store link"
+          actionHref="/"
+          steps={[
+            { title: 'Turn on a way to pay', detail: 'PayMongo, COD or bank transfer', action: 'Payments', href: adminPath('/settings') },
+            { title: 'Set shipping rates', detail: 'So checkout can show a delivery fee', action: 'Shipping', href: adminPath('/shipping') },
+          ]}
+        >
+          <div slot="sample">
+            <p class="s2">What a new order looks like <Badge tone="wa">Sample</Badge></p>
+            <p><b>#1001</b> <span>₱1,875.00</span></p>
+            <p class="s2">Stoneware mug × 2</p>
+            <p class="s2">Glass jar with bamboo lid × 1</p>
+            <p><Badge tone="ok">Paid</Badge> <Badge tone="wa">Unfulfilled</Badge></p>
+          </div>
+        </EmptyState>
+      ) : (
+        <section class="card">
+          <nav class="sp-tabs" aria-label="Order lists">
+            {tabs.map((item) => (
+              <a href={item.href} aria-current={item.id === tab ? 'page' : undefined}>
+                {item.label} <span class="count">{item.count}</span>
+              </a>
+            ))}
+          </nav>
+          <label class="f tabsel">
+            <span class="vh">Show</span>
+            <select class="sel" aria-label="Show" onchange="if (this.value) location.href = this.value">
+              {tabs.map((item) => (
+                <option value={item.href} selected={item.id === tab}>{`Show: ${item.label} (${item.count})`}</option>
+              ))}
+            </select>
+          </label>
+          <form class="toolbar" method="get" action={adminPath('/orders')}>
+            {tab !== 'all' && <input type="hidden" name="tab" value={tab} />}
+            {sort && <input type="hidden" name="sort" value={sort} />}
+            {dir && <input type="hidden" name="dir" value={dir} />}
+            <label class="srch">
+              <span class="vh">Order number or email</span>
+              <svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3-3"></path></svg>
+              <input type="search" name="q" value={rawQuery ?? ''} placeholder="Order number or email" />
+            </label>
+          </form>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th><a class="sort" href={sortHref('order')}>Order{arrow('order')}</a></th>
+                  <th><a class="sort" href={sortHref('email')}>Customer{arrow('email')}</a></th>
+                  <th><a class="sort" href={sortHref('when')}>Placed{arrow('when')}</a></th>
+                  <th><a class="sort" href={sortHref('status')}>Payment{arrow('status')}</a></th>
+                  <th><a class="sort" href={sortHref('fulfillment')}>Fulfilment{arrow('fulfillment')}</a></th>
+                  <th class="n">Items</th>
+                  <th class="n"><a class="sort" href={sortHref('total')}>Total{arrow('total')}</a></th>
+                </tr>
+              </thead>
+              <tbody>
+                {
+                  orders.map((order) => {
+                    const ship = readShip(order.ship_address);
+                    const who = [ship?.name, ship?.city].filter(Boolean).join(', ');
+                    const num = orderReference(order.public_id, order.id, onCfg);
+                    const method = methodLabel(order.payment_method);
+                    return (
+                      <tr>
+                        <td class="k">
+                          <div class="nm">
+                            <a class="rl" href={adminPath(`/orders/${order.public_id}`)}>#{num}</a>
+                            <div class="s2">{formatDate(order.created_at, undefined, timeZone)}</div>
+                          </div>
+                        </td>
+                        <td>
+                          {who || order.email ? (
+                            order.email ? (
+                              <a class="rl" href={adminPath(`/customers/${encodeURIComponent(order.email)}`)}>{who || order.email}</a>
+                            ) : (
+                              who
+                            )
+                          ) : (
+                            '—'
+                          )}
+                          {who && order.email && <div class="s2">{order.email}</div>}
+                        </td>
+                        <td>{formatDate(order.created_at, undefined, timeZone)}</td>
+                        <td class="st">
+                          <Badge tone={paymentTone(order)}>{paymentText(order)}</Badge>
+                          {method && <div class="s2">{method}</div>}
+                        </td>
+                        <td class="st">
+                          {order.fulfillment_status === 'fulfilled' ? <Badge tone="ok">Fulfilled</Badge> : <Badge tone="wa">Unfulfilled</Badge>}
+                        </td>
+                        <td class="n">{itemQty.get(order.id) ?? 0}</td>
+                        <td class="n money">{formatPrice(order.amount_total_cents, order.currency)}</td>
+                      </tr>
+                    );
+                  })
+                }
+                {
+                  orders.length === 0 && (
+                    <tr class="empty-row">
+                      <td colspan="7">No orders match these filters.</td>
+                    </tr>
+                  )
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <p class="s2">Showing {from}–{to} of {matchCount} orders</p>
+            <div class="btns">
+              {page > 1 ? <Button href={hrefFor(page - 1)} variant="secondary" size="sm">Previous</Button> : <Button variant="secondary" size="sm" disabled>Previous</Button>}
+              {page < totalPages ? <Button href={hrefFor(page + 1)} variant="secondary" size="sm">Next</Button> : <Button variant="secondary" size="sm" disabled>Next</Button>}
+            </div>
+          </div>
+        </section>
+      )
+    }
+  </div>
 </AdminLayout>

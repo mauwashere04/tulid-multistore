@@ -4,72 +4,142 @@ import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { formatPrice, formatDate, getConfig } from '../../../config';
 import { getCustomerOrders, getCustomerSummary } from '../../../features/customers/db';
 import { orderReference } from '../../../features/orders/number';
+import type { Order, ShippingAddress } from '../../../features/orders/db';
 import { paginate, queryHref } from '../../../pagination';
-import Pagination from '../../../components/Pagination.astro';
 import { adminPath } from '../../../config/addressing';
+import Badge from '../../../components/sp/Badge.astro';
+import Button from '../../../components/sp/Button.astro';
+import Card from '../../../components/sp/Card.astro';
+import KpiCard from '../../../components/sp/KpiCard.astro';
 
 const email = Astro.params.email ? decodeURIComponent(Astro.params.email) : '';
 const summary = email ? await getCustomerSummary(tenantDb(), email) : null;
-
-// Unknown email (no orders) → 404, so the page can't be used to probe addresses.
 if (!summary) {
   return new Response('Not found', { status: 404 });
 }
 
 const PAGE_SIZE = 50;
-const { page, offset, totalPages } = paginate(
-  Astro.url.searchParams,
-  summary.orders,
-  PAGE_SIZE,
-);
+const { page, offset, totalPages } = paginate(Astro.url.searchParams, summary.orders, PAGE_SIZE);
 const orders = await getCustomerOrders(tenantDb(), email, PAGE_SIZE, offset);
+const newest = offset === 0 ? orders[0] : (await getCustomerOrders(tenantDb(), email, 1, 0))[0];
 const base = adminPath(`/customers/${encodeURIComponent(email)}`);
 const hrefFor = (p: number) => queryHref(base, { page: p > 1 ? p : undefined });
 const onCfg = getConfig().orderNumber;
 const timeZone = Astro.locals.settings?.timeZone ?? getConfig().timeZone;
+const average = summary.orders > 0 ? Math.round(summary.lifetime_cents / summary.orders) : 0;
+const from = summary.orders === 0 ? 0 : offset + 1;
+const to = offset + orders.length;
+
+const PAYMENT_LABELS: Record<string, string> = {
+  stripe: 'Card (Stripe)',
+  lightning: 'Lightning',
+  opennode: 'Bitcoin (OpenNode)',
+  demo: 'Demo (no charge)',
+};
+
+function readShip(raw: string | null): (ShippingAddress & { phone?: string | null }) | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as ShippingAddress & { phone?: string | null };
+  } catch {
+    return null;
+  }
+}
+function paymentText(order: Order): string {
+  if (order.refunded_cents > 0 && order.refunded_cents >= order.amount_total_cents) return 'Refunded';
+  if (order.refunded_cents > 0) return 'Partially refunded';
+  if (order.status === 'paid') return 'Paid';
+  if (order.status === 'pending') return 'Unpaid';
+  return order.status;
+}
+function paymentTone(order: Order): 'neutral' | 'ok' | 'wa' | 'er' | 'inf' {
+  if (order.refunded_cents > 0 && order.refunded_cents >= order.amount_total_cents) return 'neutral';
+  if (order.refunded_cents > 0) return 'wa';
+  if (order.status === 'paid') return 'ok';
+  if (order.status === 'pending') return 'wa';
+  return 'neutral';
+}
+const ship = readShip(newest?.ship_address ?? null);
+const addressLines = ship
+  ? [ship.name, ship.line1, ship.line2, [ship.city, ship.state, ship.postal].filter(Boolean).join(', '), ship.country].filter(Boolean)
+  : [];
 ---
 
 <AdminLayout title={email} active="customers">
-  <a
-    href={adminPath('/customers')}
-    class="text-xs uppercase tracking-widest text-gray-400 hover:text-brand"
-  >
-    &larr; Back to customers
-  </a>
-  <h1 class="mt-4 mb-2 font-serif text-3xl tracking-tight break-all">{email}</h1>
-  <p class="mb-8 text-sm text-gray-500">
-    {summary.orders} order{summary.orders === 1 ? '' : 's'} · {formatPrice(summary.lifetime_cents)} lifetime
-  </p>
+  <div class="stack">
+    <div class="ph">
+      <div>
+        <Button href={adminPath('/customers')} variant="ghost" size="sm">Customers</Button>
+        <h1>{email}</h1>
+        <p class="sub">{summary.orders > 1 ? 'Repeat customer' : 'New customer'}</p>
+      </div>
+      <div class="acts">
+        <Button href={`mailto:${email}`} variant="secondary">Email customer</Button>
+      </div>
+    </div>
 
-  <table class="admin-table w-full text-left text-sm">
-    <thead>
-      <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
-        <th class="py-3 pr-4 font-normal">Order</th>
-        <th class="py-3 pr-4 font-normal">Total</th>
-        <th class="py-3 pr-4 font-normal">Status</th>
-        <th class="py-3 font-normal">When</th>
-      </tr>
-    </thead>
-    <tbody>
-      {
-        orders.map((o) => (
-          <tr class="border-b border-line">
-            <td class="py-3 pr-4">
-              <a
-                href={adminPath(`/orders/${o.public_id}`)}
-                class="text-accent tabular-nums hover:underline"
-              >
-                #{orderReference(o.public_id, o.id, onCfg)}
-              </a>
-            </td>
-            <td data-label="Total" class="py-3 pr-4 tabular-nums">{formatPrice(o.amount_total_cents, o.currency)}</td>
-            <td data-label="Status" class="py-3 pr-4">{o.status}</td>
-            <td data-label="When" class="py-3 text-gray-500">{formatDate(o.created_at, undefined, timeZone)}</td>
-          </tr>
-        ))
-      }
-    </tbody>
-  </table>
+    <div class="kpi-grid">
+      <KpiCard label="Total spent" value={formatPrice(summary.lifetime_cents)} />
+      <KpiCard label="Orders" value={String(summary.orders)} />
+      <KpiCard label="Average order" value={formatPrice(average)} />
+      <KpiCard label="Customer since" value={formatDate(summary.first_order, { dateStyle: 'medium' }, timeZone)} />
+    </div>
 
-  <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} />
+    <div class="split">
+      <Card title="Orders">
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>Order</th>
+                <th>Placed</th>
+                <th>Payment</th>
+                <th>Fulfilment</th>
+                <th class="n">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {
+                orders.map((order) => (
+                  <tr>
+                    <td class="k">
+                      <a class="rl" href={adminPath(`/orders/${order.public_id}`)}>#{orderReference(order.public_id, order.id, onCfg)}</a>
+                    </td>
+                    <td>{formatDate(order.created_at, undefined, timeZone)}</td>
+                    <td class="st">
+                      <Badge tone={paymentTone(order)}>{paymentText(order)}</Badge>
+                      {order.payment_method && <div class="s2">{PAYMENT_LABELS[order.payment_method] ?? order.payment_method}</div>}
+                    </td>
+                    <td class="st">
+                      {order.fulfillment_status === 'fulfilled' ? <Badge tone="ok">Fulfilled</Badge> : <Badge tone="wa">Unfulfilled</Badge>}
+                    </td>
+                    <td class="n money">{formatPrice(order.amount_total_cents, order.currency)}</td>
+                  </tr>
+                ))
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <p class="s2">Showing {from}–{to} of {summary.orders} orders</p>
+          <div class="btns">
+            {page > 1 ? <Button href={hrefFor(page - 1)} variant="secondary" size="sm">Previous</Button> : <Button variant="secondary" size="sm" disabled>Previous</Button>}
+            {page < totalPages ? <Button href={hrefFor(page + 1)} variant="secondary" size="sm">Next</Button> : <Button variant="secondary" size="sm" disabled>Next</Button>}
+          </div>
+        </div>
+      </Card>
+      <Card title="Contact">
+        <p><span class="s2">Email</span><br /><a class="rl" href={`mailto:${email}`}>{email}</a></p>
+        {ship?.phone && <p><span class="s2">Mobile</span><br />{ship.phone}</p>}
+        {
+          addressLines.length > 0 && (
+            <div>
+              <p class="s2">Default address</p>
+              <p>{addressLines.map((line) => <span>{line}<br /></span>)}</p>
+            </div>
+          )
+        }
+      </Card>
+    </div>
+  </div>
 </AdminLayout>

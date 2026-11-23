@@ -11,6 +11,8 @@ export interface CustomerSummary {
   orders: number;
   lifetime_cents: number;
   last_order: string;
+  /** Earliest order for this email. */
+  first_order: string;
 }
 
 /** Distinct customers (by email) with order count, lifetime value, last order. */
@@ -25,7 +27,8 @@ export async function listCustomers(
       `SELECT email,
               COUNT(*)                              AS orders,
               SUM(amount_total_cents - refunded_cents) AS lifetime_cents,
-              MAX(created_at)                       AS last_order
+              MAX(created_at)                       AS last_order,
+              MIN(created_at)                       AS first_order
          FROM orders
         WHERE tenant_id = :tenant AND email IS NOT NULL AND email != ''
         GROUP BY email
@@ -57,7 +60,8 @@ export async function getCustomerSummary(
       `SELECT email,
               COUNT(*) AS orders,
               SUM(amount_total_cents - refunded_cents) AS lifetime_cents,
-              MAX(created_at) AS last_order
+              MAX(created_at) AS last_order,
+              MIN(created_at) AS first_order
          FROM orders
         WHERE tenant_id = :tenant AND email = ?
         GROUP BY email`,

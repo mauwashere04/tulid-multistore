@@ -44,7 +44,13 @@ function formatSeconds(value) {
 }
 
 function formatStamp(ms) {
-  return new Date(ms).toISOString();
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Manila',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).format(ms);
 }
 
 export function printTable() {
@@ -55,16 +61,27 @@ export function printTable() {
       .filter((line) => line.trim() !== '')
       .map((line) => JSON.parse(line));
     const rows = ['| Step | Started | Seconds |', '| --- | --- | --- |'];
-    for (let i = 0; i < entries.length; i++) {
-      const entry = entries[i];
-      if (i > 0) {
-        const prev = entries[i - 1];
-        const gap = (startMs(entry) - endMs(prev)) / 1000;
-        rows.push(`| Claude work (reading/editing/fixing) | ${formatStamp(endMs(prev))} | ${formatSeconds(gap)} |`);
-      }
+    let cursor = entries.length ? endMs(entries[0]) : 0;
+    entries.forEach((entry, i) => {
+      const start = startMs(entry);
+      const end = endMs(entry);
       const seconds = entry.seconds == null ? '' : formatSeconds(entry.seconds);
-      rows.push(`| ${entry.step} | ${formatStamp(startMs(entry))} | ${seconds} |`);
-    }
+      if (i === 0) {
+        rows.push(`| ${entry.step} | ${formatStamp(start)} | ${seconds} |`);
+        return;
+      }
+      if (start < cursor) {
+        rows.push(`| ${entry.step} (includes the steps above) | ${formatStamp(start)} | ${seconds} |`);
+        if (end > cursor) cursor = end;
+        return;
+      }
+      const gap = (start - cursor) / 1000;
+      if (gap >= 1) {
+        rows.push(`| Claude work (reading/editing/fixing) | ${formatStamp(cursor)} | ${formatSeconds(gap)} |`);
+      }
+      rows.push(`| ${entry.step} | ${formatStamp(start)} | ${seconds} |`);
+      if (end > cursor) cursor = end;
+    });
     const origin = entries.find((entry) => entry.step === 'round:start') ?? entries[0];
     const last = entries[entries.length - 1];
     const total = origin && last ? (endMs(last) - Date.parse(origin.at)) / 1000 : 0;

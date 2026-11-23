@@ -2,85 +2,210 @@
 import { tenantDb } from '../../../features/tenant/context';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { formatPrice, formatDate, getConfig } from '../../../config';
-import { countCustomers, listCustomers } from '../../../features/customers/db';
+import { countCustomers, type CustomerSummary } from '../../../features/customers/db';
 import { orderByClause } from '../../../features/customers/sort';
 import { paginate, queryHref } from '../../../pagination';
-import Pagination from '../../../components/Pagination.astro';
 import { adminPath } from '../../../config/addressing';
+import Badge from '../../../components/sp/Badge.astro';
+import Button from '../../../components/sp/Button.astro';
+import EmptyState from '../../../components/sp/EmptyState.astro';
+import Select from '../../../components/sp/Select.astro';
 
 const sort = Astro.url.searchParams.get('sort');
 const dir = Astro.url.searchParams.get('dir');
-const PAGE_SIZE = 50;
-const { page, offset, totalPages } = paginate(
-  Astro.url.searchParams,
-  await countCustomers(tenantDb()),
-  PAGE_SIZE,
-);
-const customers = await listCustomers(tenantDb(), orderByClause(sort, dir), PAGE_SIZE, offset);
-const hrefFor = (p: number) =>
-  queryHref(adminPath('/customers'), { sort, dir, page: p > 1 ? p : undefined });
+const tabParam = Astro.url.searchParams.get('tab');
+const tab = tabParam === 'repeat' || tabParam === 'new' ? tabParam : 'all';
+const q = (Astro.url.searchParams.get('q') ?? '').trim();
 const timeZone = Astro.locals.settings?.timeZone ?? getConfig().timeZone;
+const orderBy = orderByClause(sort, dir);
+const having =
+  tab === 'repeat'
+    ? 'HAVING COUNT(*) > 1'
+    : tab === 'new'
+      ? "HAVING julianday(MIN(created_at)) >= julianday('now', '-7 days')"
+      : '';
+const searchSql = q ? 'AND instr(lower(email), lower(?)) > 0' : '';
+const searchParams = q ? [q] : [];
+const base = "tenant_id = :tenant AND email IS NOT NULL AND email != ''";
 
-// Column header → sort by it, toggling direction (default desc on a new column).
+async function countGrouped(extraHaving: string, withSearch: boolean): Promise<number> {
+  const row = await tenantDb()
+    .prepare(
+      `SELECT COUNT(*) AS n FROM (
+         SELECT email FROM orders WHERE ${base} ${withSearch ? searchSql : ''}
+         GROUP BY email ${extraHaving}
+       )`,
+    )
+    .bind(...(withSearch ? searchParams : []))
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+const matchCount = await countGrouped(having, true);
+const PAGE_SIZE = 50;
+const { page, offset, totalPages } = paginate(Astro.url.searchParams, matchCount, PAGE_SIZE);
+const { results } = await tenantDb()
+  .prepare(
+    `SELECT email,
+            COUNT(*) AS orders,
+            SUM(amount_total_cents - refunded_cents) AS lifetime_cents,
+            MAX(created_at) AS last_order,
+            MIN(created_at) AS first_order
+       FROM orders
+      WHERE ${base} ${searchSql}
+      GROUP BY email
+      ${having}
+      ORDER BY ${orderBy}
+      LIMIT ? OFFSET ?`,
+  )
+  .bind(...searchParams, PAGE_SIZE, offset)
+  .all<CustomerSummary>();
+const customers = results ?? [];
+const totalCustomers = await countCustomers(tenantDb());
+const repeatCount = await countGrouped('HAVING COUNT(*) > 1', false);
+const newCount = await countGrouped("HAVING julianday(MIN(created_at)) >= julianday('now', '-7 days')", false);
+const from = matchCount === 0 ? 0 : offset + 1;
+const to = offset + customers.length;
+const empty = totalCustomers === 0 && !q;
+const linkQuery = { q: q || undefined, tab: tab === 'all' ? undefined : tab, sort: sort ?? undefined, dir: dir ?? undefined };
+const hrefFor = (p: number) => queryHref(adminPath('/customers'), { ...linkQuery, page: p > 1 ? p : undefined });
+const tabHref = (next: string) =>
+  queryHref(adminPath('/customers'), { q: q || undefined, sort: sort ?? undefined, dir: dir ?? undefined, tab: next === 'all' ? undefined : next });
 const sortHref = (col: string) =>
-  queryHref(adminPath('/customers'), {
-    sort: col,
-    dir: sort === col && dir === 'desc' ? 'asc' : 'desc',
-  });
+  queryHref(adminPath('/customers'), { ...linkQuery, sort: col, dir: sort === col && dir === 'desc' ? 'asc' : 'desc', page: undefined });
 const arrow = (col: string) => (sort === col ? (dir === 'asc' ? ' ↑' : ' ↓') : '');
+const tabs = [
+  { id: 'all', label: 'All', count: totalCustomers, href: tabHref('all') },
+  { id: 'repeat', label: 'Repeat', count: repeatCount, href: tabHref('repeat') },
+  { id: 'new', label: 'New this week', count: newCount, href: tabHref('new') },
+];
+
+function initials(email: string): string {
+  const local = email.split('@')[0] ?? '';
+  const parts = local.split(/[._+-]+/).filter(Boolean);
+  const letters = parts.length >= 2 ? `${parts[0][0] ?? ''}${parts[1][0] ?? ''}` : local.slice(0, 2);
+  return letters.toUpperCase() || '?';
+}
 ---
 
 <AdminLayout title="Customers" active="customers">
-  <h1 class="mb-8 font-serif text-3xl tracking-tight">Customers</h1>
+  <div class="stack">
+    <div class="ph">
+      <div>
+        <h1>Customers</h1>
+        <p class="sub">{empty ? 'No customers yet' : `${totalCustomers} customer${totalCustomers === 1 ? '' : 's'} · ${repeatCount} repeat`}</p>
+      </div>
+    </div>
 
-  <div class="sm:overflow-x-auto">
-    <table class="admin-table w-full text-left text-sm sm:min-w-[40rem]">
-    <thead>
-      <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('email')} class="hover:text-brand">Email{arrow('email')}</a>
-        </th>
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('orders')} class="hover:text-brand">Orders{arrow('orders')}</a>
-        </th>
-        <th class="py-3 pr-4 font-normal">
-          <a href={sortHref('lifetime')} class="hover:text-brand">Lifetime value{arrow('lifetime')}</a>
-        </th>
-        <th class="py-3 font-normal">
-          <a href={sortHref('last')} class="hover:text-brand">Last order{arrow('last')}</a>
-        </th>
-      </tr>
-    </thead>
-    <tbody>
-      {
-        customers.map((c) => (
-          <tr class="border-b border-line">
-            <td class="py-3 pr-4">
-              <a
-                href={adminPath(`/customers/${encodeURIComponent(c.email)}`)}
-                class="text-accent hover:underline"
-              >
-                {c.email}
+    {
+      empty ? (
+        <EmptyState
+          title="No customers yet"
+          reason="People who check out show here, with their orders and total spent."
+          action="Copy store link"
+          actionHref="/"
+          steps={[
+            { title: 'Share your store link', detail: 'Every checkout creates a customer record', action: 'Copy link', href: '/' },
+            { title: 'Add an email sign-up to your theme', detail: 'Collect subscribers before the first sale', action: 'Theme', href: adminPath('/theme') },
+          ]}
+        >
+          <div slot="sample">
+            <p class="s2">What you will see per customer <Badge tone="wa">Sample</Badge></p>
+            <p><span class="logo-s" aria-hidden="true">ML</span> <b>Maria Lopez</b> ₱3,540.00</p>
+            <p class="s2">2 orders · last on 2 Nov</p>
+          </div>
+        </EmptyState>
+      ) : (
+        <section class="card">
+          <nav class="sp-tabs" aria-label="Customer lists">
+            {tabs.map((item) => (
+              <a href={item.href} aria-current={item.id === tab ? 'page' : undefined}>
+                {item.label} <span class="count">{item.count}</span>
               </a>
-            </td>
-            <td data-label="Orders" class="py-3 pr-4 tabular-nums">{c.orders}</td>
-            <td data-label="Lifetime value" class="py-3 pr-4 tabular-nums">{formatPrice(c.lifetime_cents)}</td>
-            <td data-label="Last order" class="py-3 text-gray-500">{formatDate(c.last_order, { dateStyle: 'medium' }, timeZone)}</td>
-          </tr>
-        ))
-      }
-      {
-        customers.length === 0 && (
-          <tr>
-            <td colspan="4" class="py-8 text-center text-gray-400">
-              No customers yet.
-            </td>
-          </tr>
-        )
-      }
-    </tbody>
-    </table>
+            ))}
+          </nav>
+          <label class="f tabsel">
+            <span class="vh">Show</span>
+            <select class="sel" aria-label="Show" onchange="if (this.value) location.href = this.value">
+              {tabs.map((item) => (
+                <option value={item.href} selected={item.id === tab}>{`Show: ${item.label} (${item.count})`}</option>
+              ))}
+            </select>
+          </label>
+          <form class="toolbar" method="get" action={adminPath('/customers')}>
+            {tab !== 'all' && <input type="hidden" name="tab" value={tab} />}
+            {dir && <input type="hidden" name="dir" value={dir} />}
+            <label class="srch">
+              <span class="vh">Search by email</span>
+              <svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3-3"></path></svg>
+              <input type="search" name="q" value={q} placeholder="Email" />
+            </label>
+            <Select
+              id="customer-sort"
+              name="sort"
+              label="Sort"
+              hideLabel
+              autosubmit
+              value={sort ?? 'lifetime'}
+              options={[
+                { value: 'lifetime', label: 'Total spent' },
+                { value: 'orders', label: 'Orders' },
+                { value: 'last', label: 'Last order' },
+                { value: 'email', label: 'Email' },
+              ]}
+            />
+          </form>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th><a class="sort" href={sortHref('email')}>Customer{arrow('email')}</a></th>
+                  <th class="n"><a class="sort" href={sortHref('orders')}>Orders{arrow('orders')}</a></th>
+                  <th class="n"><a class="sort" href={sortHref('lifetime')}>Total spent{arrow('lifetime')}</a></th>
+                  <th><a class="sort" href={sortHref('last')}>Last order{arrow('last')}</a></th>
+                  <th>Segment</th>
+                </tr>
+              </thead>
+              <tbody>
+                {
+                  customers.map((customer) => (
+                    <tr>
+                      <td class="k">
+                        <div class="cell">
+                          <span class="logo-s" aria-hidden="true">{initials(customer.email)}</span>
+                          <div class="nm">
+                            <a class="rl" href={adminPath(`/customers/${encodeURIComponent(customer.email)}`)}>{customer.email}</a>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="n">{customer.orders}</td>
+                      <td class="n money">{formatPrice(customer.lifetime_cents)}</td>
+                      <td>{formatDate(customer.last_order, { dateStyle: 'medium' }, timeZone)}</td>
+                      <td class="st">
+                        {customer.orders > 1 ? <Badge tone="ok">Repeat</Badge> : <Badge tone="inf">New</Badge>}
+                      </td>
+                    </tr>
+                  ))
+                }
+                {
+                  customers.length === 0 && (
+                    <tr class="empty-row">
+                      <td colspan="5">No customers match.</td>
+                    </tr>
+                  )
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <p class="s2">Showing {from}–{to} of {matchCount} customers</p>
+            <div class="btns">
+              {page > 1 ? <Button href={hrefFor(page - 1)} variant="secondary" size="sm">Previous</Button> : <Button variant="secondary" size="sm" disabled>Previous</Button>}
+              {page < totalPages ? <Button href={hrefFor(page + 1)} variant="secondary" size="sm">Next</Button> : <Button variant="secondary" size="sm" disabled>Next</Button>}
+            </div>
+          </div>
+        </section>
+      )
+    }
   </div>
-
-  <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} />
 </AdminLayout>
