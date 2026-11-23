@@ -135,7 +135,7 @@ Store admin (`/app/login`) uses the same form. In local development the note rea
 
 Ask for a code and the next screen is the code form. In local development the 6-digit code is on that screen with **Fill in code**, on `/op` and on `/app`. Neither the note nor **Fill in code** is rendered in production. Codes last 10 minutes. You do not need http://localhost:8787/api/dev-links or `BENCH_ENABLED` to sign in locally. The link viewer still lists the newest codes when `BENCH_ENABLED=1` (JSON is at `?format=json`). Customer pages (`/account`) still show **Sign in now** on the code screen in development.
 
-Forgot password emails a code, then the set-password screen asks for 15 characters. Five wrong passwords start a 15-minute cooldown. A code that is wrong, expired, or already used stays on the code screen with that error. Sign out on `/op` is in the account menu and asks you to confirm. Sign out on `/app` is at the bottom of the store sidebar (open the menu first on a narrow screen) and asks you to confirm. Sign out of all sessions is the other item in each of those places.
+Forgot password emails a code, then the set-password screen asks for 15 characters. Five wrong passwords start a 15-minute cooldown. A code that is wrong, expired, or already used stays on the code screen with that error. Sign out on `/op` is in the account menu and asks you to confirm. Sign out on `/app` is in the top-bar account menu: Sign out and Sign out of all sessions both post and return to the sign-in page. Opening `/app/logout` directly still shows the confirm page.
 
 To sign in as yourself, add your email to `PLATFORM_ADMINS` in `.dev.vars` (comma separated) and restart. The first time, use "Email me a code", then set a password.
 
