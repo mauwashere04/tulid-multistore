@@ -4,11 +4,14 @@
  */
 import type { AstroCookies } from 'astro';
 import { env } from 'cloudflare:workers';
-import { findStoresForAdminEmail, platformDb } from '../tenant/context';
+import { findStoresForAdminEmail, platformDb, tenantDb } from '../tenant/context';
+import { getSecret } from '../secrets/store';
 import { activeTenantById } from '../tenant/registry';
 import { storeOrigin } from '../tenant/storeUrl';
 import { isPlatformAdmin } from '../platform/platformAuth';
 import { authMailer } from './authMail';
+import { turnstileDecision } from './authTurnstile';
+import { TURNSTILE_FIELD, turnstileVerdict } from './turnstile';
 import { devCapture, captureLink } from './delivery';
 import { looksLikeEmail, normalizeAddress } from './signin';
 import { hashPassword, passwordPolicy, passwordPolicyMessage, verifyPassword } from './password';
@@ -71,6 +74,7 @@ export interface AuthAstro {
   redirect: (path: string, status?: 301 | 302 | 303 | 307 | 308) => Response;
   locals: {
     tenant?: { id: string; slug: string; name?: string; urlSlug?: string; hostnames?: string[] };
+    settings?: { turnstileEnabled?: boolean; turnstileSiteKey?: string | null };
     cfContext?: { waitUntil?: (p: Promise<unknown>) => void };
   };
 }
@@ -80,7 +84,35 @@ function present(audience: Audience, astro: AuthAstro, screen: OperatorScreen): 
   const tenant = astro.locals.tenant;
   const domain = tenant?.hostnames?.[0] || (tenant?.urlSlug || tenant?.slug ? `/s/${tenant?.urlSlug || tenant?.slug}` : '');
   const store = tenant?.name && domain ? { name: tenant.name, domain } : undefined;
-  return asStoreScreen(screen, store, tenant?.slug ? `owner@${tenant.slug}.test` : null);
+  const shown = asStoreScreen(screen, store, tenant?.slug ? `owner@${tenant.slug}.test` : null);
+  shown.turnstileSiteKey = storeTurnstileKey('admin', astro) ?? undefined;
+  return shown;
+}
+
+/** The site key for a store sign-in widget, or null when Turnstile is off or this is not a store. */
+function storeTurnstileKey(audience: Audience, astro: AuthAstro): string | null {
+  if (audience !== 'customer' && audience !== 'admin') return null;
+  if (!astro.locals.tenant) return null;
+  if (astro.locals.settings?.turnstileEnabled !== true) return null;
+  const key = astro.locals.settings.turnstileSiteKey;
+  return key ? key : null;
+}
+
+/**
+ * Store sign-in may continue. Operator and platform-host screens have no store
+ * setting, so they pass. Off skips the secret and siteverify. On, a missing
+ * secret or a bad token fails. An outage fails a customer and lets an admin through.
+ */
+async function turnstileOk(audience: Audience, form: FormData | null, astro: AuthAstro): Promise<boolean> {
+  if (audience === 'operator' || !astro.locals.tenant) return true;
+  const enabled = astro.locals.settings?.turnstileEnabled === true;
+  if (!enabled) return true;
+  const secret = await getSecret(tenantDb(), 'turnstile_secret_key');
+  const verdict = secret
+    ? await turnstileVerdict(form?.get(TURNSTILE_FIELD) as string | null, secret, astro.request.headers.get('cf-connecting-ip'))
+    : null;
+  if (verdict === 'unavailable') console.error(JSON.stringify({ event: 'turnstile_unavailable', audience }));
+  return turnstileDecision(audience, { enabled, hasSecret: Boolean(secret), verdict }) === 'pass';
 }
 
 const KICKER: Record<Audience, string> = {
@@ -292,7 +324,7 @@ function loginScreen(audience: Audience, astro: AuthAstro, error?: string, notic
     lead: customer ? 'We email you a 6-digit code. There is no password.' : 'Sign in with your email and password, or email yourself a code.',
     error,
     notice,
-    body: customer ? codeRequestBody({ action: p.login }) : loginBody({ action: p.login, forgotHref: p.forgot }),
+    body: customer ? codeRequestBody({ action: p.login, turnstileSiteKey: storeTurnstileKey('customer', astro) }) : loginBody({ action: p.login, forgotHref: p.forgot }),
   });
   return page('Sign in', body);
 }
@@ -372,6 +404,7 @@ export async function authResponse(audience: Audience, which: AuthScreen, astro:
   if (which === 'login' && form) {
     const email = normalizeAddress(String(form.get('email') ?? ''));
     if (!looksLikeEmail(email)) return loginScreen(audience, astro, SIGNIN_COPY.badEmail, undefined, email);
+    if (!(await turnstileOk(audience, form, astro))) return loginScreen(audience, astro, SIGNIN_COPY.botCheck, undefined, email);
     if (intent === 'code' || audience === 'customer') return issueCode(audience, email, 'login', tenantId, astro);
     return passwordSignIn(audience, email, String(form.get('password') ?? ''), tenantId, astro);
   }
@@ -383,6 +416,7 @@ export async function authResponse(audience: Audience, which: AuthScreen, astro:
     if (astro.request.method === 'GET') return forgotScreen(audience, astro);
     const email = normalizeAddress(String(form?.get('email') ?? ''));
     if (!looksLikeEmail(email)) return forgotScreen(audience, astro, SIGNIN_COPY.badEmail, email);
+    if (!(await turnstileOk(audience, form, astro))) return forgotScreen(audience, astro, SIGNIN_COPY.botCheck, email);
     return issueCode(audience, email, 'reset', tenantId, astro);
   }
 

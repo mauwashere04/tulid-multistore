@@ -2,6 +2,7 @@
  * Every signed-out screen, as one document. No inline style attributes: public/auth.css is the design,
  * the same paper, ink, and serif as the admin. A page never names a store.
  */
+import { turnstileWidget } from './authTurnstile';
 
 export const CODE_MINUTES = 10;
 
@@ -16,7 +17,7 @@ export const SIGNIN_COPY = {
   badEmail: 'Enter a valid email address.',
   badPassword: 'Email or password is incorrect.',
   passwordWait: (minutes: number) => `Too many attempts. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`,
-  botCheck: 'Verification failed — please try again.',
+  botCheck: 'Please complete the security check and try again.',
   tooManyRequests: 'Too many requests. Try again shortly.',
   passwordShort: 'Use at least 15 characters.',
   passwordMismatch: 'Type the same password in both fields.',
@@ -100,10 +101,11 @@ export function loginBody(opts: { action: string; forgotHref: string }): string 
   ].join('');
 }
 
-export function codeRequestBody(opts: { action: string }): string {
+export function codeRequestBody(opts: { action: string; turnstileSiteKey?: string | null }): string {
   return [
     `<form method="POST" action="${escapeHtml(opts.action)}">`,
     field('email', 'email', 'Email', 'email', 'required autofocus autocomplete="email" maxlength="254"'),
+    turnstileWidget(opts.turnstileSiteKey),
     button('Email me a code', 'code'),
     `</form>`,
     `<p class="auth-fine">${escapeHtml(SIGNIN_COPY.codeLife)}</p>`,

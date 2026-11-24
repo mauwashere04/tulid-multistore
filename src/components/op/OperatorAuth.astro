@@ -17,6 +17,9 @@ const gated = operatorDevHint(import.meta.env.DEV === true && screen.devHint, sc
 const hint = gated ? devHintAccount(gated.email) : null;
 const devCode = operatorDevCode(import.meta.env.DEV === true, screen.devCode);
 const form = screen.form;
+const turnstileKey = screen.turnstileSiteKey;
+const formWidget = Boolean(turnstileKey && form?.turnstile);
+const resendWidget = Boolean(turnstileKey && screen.resend);
 ---
 
 <!doctype html>
@@ -132,6 +135,7 @@ const form = screen.form;
                     />
                   )
                 }
+                {formWidget && <div class="cf-turnstile" data-sitekey={turnstileKey} data-action="signin" />}
                 <Button type="submit" name="intent" value={form.primary.intent} pending={form.primary.pending}>{form.primary.label}</Button>
                 {
                   form.secondary && (
@@ -148,6 +152,7 @@ const form = screen.form;
               <form method="POST" action={screen.resend.action} class="fs resend-form">
                 <input type="hidden" name="email" value={screen.resend.email} />
                 {screen.resend.intent && <input type="hidden" name="intent" value={screen.resend.intent} />}
+                {resendWidget && <div class="cf-turnstile" data-sitekey={turnstileKey} data-action="signin" />}
                 <button type="submit" class="btn btn-s" data-resend={screen.resend.seconds} disabled={screen.resend.seconds > 0}>
                   {screen.resend.seconds > 0 ? `Resend code in ${Math.floor(screen.resend.seconds / 60)}:${String(screen.resend.seconds % 60).padStart(2, '0')}` : 'Resend code'}
                 </button>
@@ -183,6 +188,7 @@ const form = screen.form;
         </div>
       </div>
     </div>
+    {(formWidget || resendWidget) && <script is:inline async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>}
     <script>
       const bad = document.querySelector<HTMLElement>('[aria-invalid="true"]');
       if (bad) bad.focus();

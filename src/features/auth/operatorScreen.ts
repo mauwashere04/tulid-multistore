@@ -37,7 +37,11 @@ export interface OperatorScreen {
     hidden?: { name: string; value: string }[];
     primary: { label: string; intent: string; pending: string };
     secondary?: { label: string; intent: string; pending: string; formNoValidate?: boolean };
+    /** Render the Turnstile widget in this form. The page still needs a site key. */
+    turnstile?: boolean;
   };
+  /** Store site key. Unset means the screen renders no widget. */
+  turnstileSiteKey?: string;
   links: { href: string; label: string }[];
   fine?: string;
   /** When true, the page may show the local-dev hint. The page still checks the dev build. */
@@ -166,6 +170,7 @@ export function operatorLoginScreen(opts: {
       ],
       primary: { label: 'Sign in', intent: 'password', pending: 'Signing in…' },
       secondary: { label: 'Email me a code', intent: 'code', pending: 'Sending…', formNoValidate: true },
+      turnstile: true,
     },
     links: [{ href: opts.forgotHref, label: 'Forgot password' }],
     fine: SIGNIN_COPY.codeLife,
@@ -223,6 +228,7 @@ export function operatorForgotScreen(opts: { email: string; error?: string; acti
       action: opts.action,
       email: { value: opts.email, error: opts.error, autofocus: true, autocomplete: 'email' },
       primary: { label: 'Email me a code', intent: 'code', pending: 'Sending…' },
+      turnstile: true,
     },
     links: [{ href: opts.loginHref, label: 'Back to sign in' }],
     fine: SIGNIN_COPY.codeLife,

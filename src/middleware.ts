@@ -184,7 +184,7 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
           ? env.CHECKOUT_RATE_LIMITER
           : env.SEARCH_RATE_LIMITER;
     try {
-      if (!(await checkRateLimit(limiter, context.request, path))) {
+      if (!(await checkRateLimit(limiter, context.request, path, context.locals.tenant?.id))) {
         console.warn(JSON.stringify({ event: 'rate_limited', bucket, path }));
         return rateLimitedResponse(path);
       }

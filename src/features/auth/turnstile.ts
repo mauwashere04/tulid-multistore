@@ -31,6 +31,45 @@ export async function verifyConfiguredTurnstile(
   return verifyTurnstileToken(token, secret, remoteIp);
 }
 
+export type TurnstileVerdict = 'pass' | 'fail' | 'unavailable';
+
+/**
+ * Ask siteverify what to do with a token. A missing token or `success !== true`
+ * is a fail. A network error, timeout, 5xx, or unparsable body is unavailable.
+ * Any other non-ok status is a fail. Never throws.
+ */
+export async function turnstileVerdict(
+  token: string | null | undefined,
+  secret: string,
+  remoteIp?: string | null,
+  timeoutMs = 5000,
+): Promise<TurnstileVerdict> {
+  if (!token) return 'fail';
+  const body = new URLSearchParams();
+  body.set('secret', secret);
+  body.set('response', token);
+  if (remoteIp) body.set('remoteip', remoteIp);
+  try {
+    const res = await fetch(VERIFY_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.status >= 500) return 'unavailable';
+    if (!res.ok) return 'fail';
+    let data: { success?: boolean };
+    try {
+      data = (await res.json()) as { success?: boolean };
+    } catch {
+      return 'unavailable';
+    }
+    return data.success === true ? 'pass' : 'fail';
+  } catch {
+    return 'unavailable';
+  }
+}
+
 /**
  * Verify a Turnstile token against siteverify. Returns true only on
  * `success: true`. Never throws — any error (network, bad JSON) → false, so a
@@ -41,21 +80,5 @@ export async function verifyTurnstileToken(
   secret: string,
   remoteIp?: string | null,
 ): Promise<boolean> {
-  if (!token) return false;
-  const body = new URLSearchParams();
-  body.set('secret', secret);
-  body.set('response', token);
-  if (remoteIp) body.set('remoteip', remoteIp);
-  try {
-    const res = await fetch(VERIFY_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body,
-    });
-    if (!res.ok) return false;
-    const data = (await res.json()) as { success?: boolean };
-    return data.success === true;
-  } catch {
-    return false;
-  }
+  return (await turnstileVerdict(token, secret, remoteIp)) === 'pass';
 }
