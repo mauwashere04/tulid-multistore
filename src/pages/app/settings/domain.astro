@@ -1,0 +1,57 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import SettingsShell from '../../../components/sp/SettingsShell.astro';
+import Card from '../../../components/sp/Card.astro';
+import Badge from '../../../components/sp/Badge.astro';
+import Button from '../../../components/sp/Button.astro';
+
+const tenant = Astro.locals.tenant;
+const primary = tenant?.primaryHostname ?? '';
+const hostnames = tenant?.hostnames ?? [];
+const ordered = primary ? [primary, ...hostnames.filter((host) => host !== primary)] : [...hostnames];
+---
+
+<AdminLayout title="Settings" active="settings">
+  <SettingsShell title="Domain" subtitle="Where shoppers find your store" active="domain">
+    <Card title="Storepier address">
+      {
+        ordered.length === 0 ? (
+          <p class="hint">This store has no hostname. Shoppers reach it by its path.</p>
+        ) : (
+          <div class="stack">
+            {ordered.map((host) => (
+              <div class="stack" style="gap:8px" data-copy-host={`https://${host}`}>
+                <div class="row" style="justify-content:space-between;align-items:center">
+                  <span style="font-weight:600;overflow-wrap:anywhere">{host}</span>
+                  <span class="row" style="flex:none">
+                    {host === primary && <Badge tone="ok">Live</Badge>}
+                    <Button type="button" variant="secondary" size="sm">Copy</Button>
+                  </span>
+                </div>
+                {host === primary && <p class="hint">Always works, even with a custom domain</p>}
+              </div>
+            ))}
+          </div>
+        )
+      }
+    </Card>
+  </SettingsShell>
+  <script is:inline>
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!t || !t.closest) return;
+      var btn = t.closest('button');
+      if (!btn) return;
+      var row = btn.closest('[data-copy-host]');
+      if (!row || !navigator.clipboard) return;
+      var url = row.getAttribute('data-copy-host');
+      if (!url) return;
+      navigator.clipboard.writeText(url).then(function () {
+        btn.textContent = 'Copied';
+        setTimeout(function () {
+          btn.textContent = 'Copy';
+        }, 1500);
+      });
+    });
+  </script>
+</AdminLayout>

@@ -1,0 +1,271 @@
+---
+import { tenantDb } from '../../../features/tenant/context';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { getStoreSettings } from '../../../features/settings/db';
+import { handleSettingsPost } from '../../../features/settings/post';
+import { vaultReady } from '../../../features/secrets/store';
+import { isMethodAvailable, type PaymentMethod } from '../../../features/payments';
+import SecretField from '../../../components/SecretField.astro';
+import MethodToggle from '../../../components/MethodToggle.astro';
+import SettingsShell from '../../../components/sp/SettingsShell.astro';
+import Card from '../../../components/sp/Card.astro';
+import Badge from '../../../components/sp/Badge.astro';
+import Button from '../../../components/sp/Button.astro';
+import Alert from '../../../components/sp/Alert.astro';
+import FormErrors from '../../../components/sp/FormErrors.astro';
+
+const posted = await handleSettingsPost(Astro, '/settings/payments');
+if (posted instanceof Response) return posted;
+const { validationError, flash } = posted;
+const msg = validationError || flash || Astro.url.searchParams.get('msg');
+
+const settings = await getStoreSettings(tenantDb());
+const vault = vaultReady();
+const disabledSet = new Set(settings.disabledPaymentMethods);
+const inD1 = (name: string) => settings.configuredSecrets.includes(name);
+
+const paymentMethods: { m: PaymentMethod; label: string }[] = [
+  { m: 'stripe', label: 'Card (Stripe)' },
+  { m: 'lightning', label: 'Lightning' },
+  { m: 'opennode', label: 'Bitcoin (OpenNode)' },
+  { m: 'demo', label: 'Demo checkout' },
+];
+const pmRows = paymentMethods.map((r) => {
+  const installed = isMethodAvailable(r.m, settings, vault);
+  return { ...r, installed, enabled: installed && !disabledSet.has(r.m) };
+});
+const pmMap = Object.fromEntries(pmRows.map((r) => [r.m, r])) as Record<string, (typeof pmRows)[number]>;
+const payments = {
+  provider: settings.paymentProvider,
+  lightningBackend: settings.lightningBackend,
+  lnbitsUrl: settings.lnbitsUrl ?? '',
+  phoenixdUrl: settings.phoenixdUrl ?? '',
+  opennodeApiUrl: settings.opennodeApiUrl ?? '',
+};
+const canSaveDefault = pmRows.some((row) => row.enabled);
+---
+
+<AdminLayout title="Settings" active="settings">
+  <SettingsShell title="Payments" subtitle="How customers pay at checkout" active="payments" live>
+    {
+      validationError ? (
+        <div data-flash>
+          <FormErrors items={[{ label: 'Settings', message: validationError }]} />
+        </div>
+      ) : (
+        msg && (
+          <div data-flash>
+            <Alert tone="success">{msg}</Alert>
+          </div>
+        )
+      )
+    }
+
+    <section id="payments" class="stack">
+      <p class="hint">
+        Each method's config and keys are grouped together below. A method goes live once its key (and, for
+        Lightning, its node URL) is set; Demo is always available. Keys are stored encrypted in D1 — write-only,
+        never shown again.
+      </p>
+      {
+        !vault && (
+          <div style="overflow-wrap:anywhere">
+            <Alert tone="warning">
+              Keys are encrypted under a <code>SECRETS_KEK</code> Worker secret, which isn't set — so the key fields
+              are disabled and only Demo can take orders. Set it (
+              <code>openssl rand -base64 32 | wrangler secret put SECRETS_KEK</code>
+              ), then redeploy.
+            </Alert>
+          </div>
+        )
+      }
+
+      <Card title="Default rail">
+        <form method="POST" class="stack">
+          <input type="hidden" name="_action" value="save_default" />
+          <label class="f" for="payment_provider">
+            <span class="lb">Default rail</span>
+            <select class="sel" id="payment_provider" name="payment_provider">
+              {
+                pmRows.map((row) => (
+                  <option value={row.m} selected={payments.provider === row.m} disabled={!row.enabled}>
+                    {row.label}
+                    {row.enabled ? '' : ' — unavailable'}
+                  </option>
+                ))
+              }
+            </select>
+            <span class="hint">The enabled, configured method offered first at checkout.</span>
+          </label>
+          <div class="row">
+            <Button type="submit" disabled={!canSaveDefault}>Save</Button>
+          </div>
+        </form>
+      </Card>
+
+      <article class="sp-method">
+        <span class="lg" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"></rect><path d="M2 10h20"></path></svg>
+        </span>
+        <div>
+          <div class="row" style="gap:8px">
+            <h3>Card (Stripe)</h3>
+            {pmMap.stripe.installed ? <Badge tone="ok">Live</Badge> : <Badge tone="wa">Not live</Badge>}
+          </div>
+          <p class="d">{pmMap.stripe.installed ? 'Live' : 'Add both Stripe keys to go live'}</p>
+        </div>
+        {pmMap.stripe.installed && <MethodToggle method="stripe" enabled={pmMap.stripe.enabled} label="Card (Stripe)" />}
+        <form method="POST" class="x">
+          <input type="hidden" name="_action" value="save_stripe" />
+          <SecretField name="stripe_secret_key" label="Secret key" hint="sk_live_… or sk_test_…" storedInD1={inD1('stripe_secret_key')} vault={vault} />
+          <SecretField name="stripe_webhook_secret" label="Webhook signing secret" hint="whsec_…" storedInD1={inD1('stripe_webhook_secret')} vault={vault} />
+          {
+            vault && (
+              <div class="acts">
+                <Button type="submit">Save</Button>
+              </div>
+            )
+          }
+        </form>
+      </article>
+
+      <article class="sp-method">
+        <span class="lg" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"></path></svg>
+        </span>
+        <div>
+          <div class="row" style="gap:8px">
+            <h3>Lightning</h3>
+            {pmMap.lightning.installed ? <Badge tone="ok">Live</Badge> : <Badge tone="wa">Not live</Badge>}
+          </div>
+          <p class="d">{pmMap.lightning.installed ? 'Live' : 'Pick a node, set its URL + key to go live'}</p>
+        </div>
+        {pmMap.lightning.installed && <MethodToggle method="lightning" enabled={pmMap.lightning.enabled} label="Lightning" />}
+        <form method="POST" class="x">
+          <input type="hidden" name="_action" value="save_lightning" />
+          <label class="f" for="lightning_backend">
+            <span class="lb">Backend</span>
+            <select class="sel" id="lightning_backend" name="lightning_backend" data-lightning-backend>
+              <option value="phoenixd" selected={payments.lightningBackend === 'phoenixd'}>phoenixd</option>
+              <option value="lnbits" selected={payments.lightningBackend === 'lnbits'}>LNbits</option>
+            </select>
+          </label>
+          <div data-lightning-when="lnbits" hidden={payments.lightningBackend !== 'lnbits'} class="stack">
+            <label class="f" for="lnbits_url">
+              <span class="lb">LNbits URL</span>
+              <input
+                class="in"
+                id="lnbits_url"
+                type="url"
+                name="lnbits_url"
+                value={payments.lnbitsUrl}
+                required={payments.lightningBackend === 'lnbits'}
+                data-lightning-required-when="lnbits"
+                placeholder="https://lnbits.example.com"
+              />
+            </label>
+            <SecretField
+              name="lnbits_api_key"
+              label="LNbits invoice/read key"
+              hint="invoice/read key (not admin)"
+              storedInD1={inD1('lnbits_api_key')}
+              vault={vault}
+              required={payments.lightningBackend === 'lnbits'}
+              requiredWhen="lnbits"
+            />
+          </div>
+          <div data-lightning-when="phoenixd" hidden={payments.lightningBackend !== 'phoenixd'} class="stack">
+            <label class="f" for="phoenixd_url">
+              <span class="lb">phoenixd URL</span>
+              <input
+                class="in"
+                id="phoenixd_url"
+                type="url"
+                name="phoenixd_url"
+                value={payments.phoenixdUrl}
+                required={payments.lightningBackend === 'phoenixd'}
+                data-lightning-required-when="phoenixd"
+                placeholder="https://ln.example.com"
+              />
+            </label>
+            <SecretField
+              name="phoenixd_password"
+              label="phoenixd password"
+              hint="http-password-limited-access"
+              storedInD1={inD1('phoenixd_password')}
+              vault={vault}
+              required={payments.lightningBackend === 'phoenixd'}
+              requiredWhen="phoenixd"
+            />
+          </div>
+          {
+            vault && (
+              <div class="acts">
+                <Button type="submit">Save</Button>
+              </div>
+            )
+          }
+        </form>
+      </article>
+
+      <article class="sp-method">
+        <span class="lg" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M14.5 9.5a2.5 2.5 0 0 0-5 0c0 2.5 5 2.5 5 5a2.5 2.5 0 0 1-5 0"></path><path d="M12 7v1.5M12 15.5V17"></path></svg>
+        </span>
+        <div>
+          <div class="row" style="gap:8px">
+            <h3>Bitcoin (OpenNode)</h3>
+            {pmMap.opennode.installed ? <Badge tone="ok">Live</Badge> : <Badge tone="wa">Not live</Badge>}
+          </div>
+          <p class="d">{pmMap.opennode.installed ? 'Live' : 'Add the API key to go live'}</p>
+        </div>
+        {pmMap.opennode.installed && <MethodToggle method="opennode" enabled={pmMap.opennode.enabled} label="Bitcoin (OpenNode)" />}
+        <form method="POST" class="x">
+          <input type="hidden" name="_action" value="save_opennode" />
+          <label class="f" for="opennode_api_url">
+            <span class="lb">API URL</span>
+            <input class="in" id="opennode_api_url" type="url" name="opennode_api_url" value={payments.opennodeApiUrl} placeholder="(blank = live)" />
+          </label>
+          <SecretField name="opennode_api_key" label="API key" hint="from the OpenNode dashboard" storedInD1={inD1('opennode_api_key')} vault={vault} />
+          <div class="acts">
+            <Button type="submit">Save</Button>
+          </div>
+        </form>
+      </article>
+
+      <article class="sp-method">
+        <span class="lg" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16v10H4z"></path><path d="M8 11h8"></path></svg>
+        </span>
+        <div>
+          <h3>Demo checkout</h3>
+          <p class="d">Always available — reserves stock and places a real, demo-tagged order (no charge).</p>
+        </div>
+        <MethodToggle method="demo" enabled={pmMap.demo.enabled} label="Demo checkout" />
+      </article>
+    </section>
+  </SettingsShell>
+
+  <script is:inline>
+    (function () {
+      function syncLightning(sel) {
+        var section = sel.closest('section');
+        if (!section) return;
+        var blocks = section.querySelectorAll('[data-lightning-when]');
+        Array.prototype.forEach.call(blocks, function (block) {
+          block.hidden = block.getAttribute('data-lightning-when') !== sel.value;
+        });
+        var fields = section.querySelectorAll('[data-lightning-required-when]');
+        Array.prototype.forEach.call(fields, function (field) {
+          var active = field.getAttribute('data-lightning-required-when') === sel.value;
+          var stored = field.getAttribute('data-secret-stored') === '1';
+          field.required = active && !stored;
+        });
+      }
+      document.addEventListener('change', function (e) {
+        var target = e.target;
+        if (target && target.matches && target.matches('[data-lightning-backend]')) syncLightning(target);
+      });
+    })();
+  </script>
+</AdminLayout>

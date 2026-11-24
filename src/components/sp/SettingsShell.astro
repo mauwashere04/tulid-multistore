@@ -1,0 +1,181 @@
+---
+import { adminPath } from '../../config/addressing';
+
+interface Props {
+  title: string;
+  subtitle: string;
+  active: 'general' | 'payments' | 'currency' | 'domain' | 'shipping' | 'staff' | 'emails';
+  /** Inline-save and the one-time flash fade. General and Payments need it. */
+  live?: boolean;
+}
+
+const { title, subtitle, active, live = false } = Astro.props;
+
+const links: { id: Props['active']; href: string; label: string; icon: string }[] = [
+  {
+    id: 'general',
+    href: adminPath('/settings'),
+    label: 'General',
+    icon: '<path d="M3 9 4.5 4h15L21 9"/><path d="M3 9h18v1.5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M5 13v8h14v-8"/>',
+  },
+  {
+    id: 'payments',
+    href: adminPath('/settings/payments'),
+    label: 'Payments',
+    icon: '<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/>',
+  },
+  {
+    id: 'currency',
+    href: adminPath('/settings/currency'),
+    label: 'Currency',
+    icon: '<circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/>',
+  },
+  {
+    id: 'domain',
+    href: adminPath('/settings/domain'),
+    label: 'Domain',
+    icon: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+  },
+  {
+    id: 'shipping',
+    href: adminPath('/shipping'),
+    label: 'Shipping',
+    icon: '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
+  },
+  {
+    id: 'staff',
+    href: adminPath('/users'),
+    label: 'Staff',
+    icon: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  },
+  {
+    id: 'emails',
+    href: adminPath('/emails'),
+    label: 'Customer emails',
+    icon: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+  },
+];
+---
+
+<div class="ph">
+  <div>
+    <h1>{title}</h1>
+    <p class="sub">{subtitle}</p>
+  </div>
+  {Astro.slots.has('header') && <div class="acts"><slot name="header" /></div>}
+</div>
+<div>
+  <nav class="sp-subnav" aria-label="Settings">
+    {
+      links.map((link) => (
+        <a href={link.href} aria-current={link.id === active ? 'page' : undefined}>
+          <svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" set:html={link.icon} />
+          {link.label}
+        </a>
+      ))
+    }
+  </nav>
+  <div class="stack">
+    <slot />
+  </div>
+</div>
+
+{
+  live && (
+    <>
+      <script is:inline>
+        // Flash polish: fade the confirmation out, and strip any ?msg the URL still has
+        // (e.g. from the reindex redirect) so a refresh doesn't re-show it.
+        (function () {
+          var b = document.querySelector('[data-flash]');
+          if (b)
+            setTimeout(function () {
+              b.style.transition = 'opacity .4s';
+              b.style.opacity = '0';
+              setTimeout(function () {
+                b.remove();
+              }, 400);
+            }, 3500);
+          if (location.search.indexOf('msg=') !== -1) history.replaceState(null, '', location.pathname + location.hash);
+        })();
+      </script>
+      <script is:inline>
+        // Inline saves (progressive enhancement). Without JS each section form POSTs
+        // normally (303 + flash). With JS we submit in the background, then re-fetch the
+        // page and swap just this section's freshly-rendered markup — so chips, inputs,
+        // and toggles update without a full reload or losing your scroll position.
+        (function () {
+          if (!window.fetch || !window.DOMParser) return;
+          var path = location.pathname;
+
+          function toast(scope, text, isErr) {
+            var prev = scope.querySelector('[data-toast]');
+            if (prev) prev.remove();
+            var n = document.createElement('span');
+            n.setAttribute('data-toast', '');
+            n.textContent = text;
+            n.className = 'hint';
+            n.style.color = isErr ? 'var(--sp-danger)' : 'var(--sp-success)';
+            var btn = scope.querySelector('button[type="submit"]');
+            if (btn && btn.parentNode) btn.parentNode.insertBefore(n, btn.nextSibling);
+            else scope.appendChild(n);
+            setTimeout(function () {
+              n.style.transition = 'opacity .5s';
+              n.style.opacity = '0';
+              setTimeout(function () {
+                n.remove();
+              }, 500);
+            }, 2200);
+          }
+
+          function bind(scope) {
+            // Bind every section's same-page POST form. Querying without a descendant
+            // combinator so it works whether `scope` is the document OR a single swapped
+            // section node. form.method is lowercased by the DOM regardless of attr case;
+            // skip GET forms and ones that post elsewhere (e.g. the reindex API).
+            var forms = scope.querySelectorAll('form:not([action]):not([data-ajax])');
+            Array.prototype.forEach.call(forms, function (form) {
+              if (form.method !== 'post' || !form.closest('section[id]')) return;
+              form.setAttribute('data-ajax', '');
+              form.addEventListener('submit', function (e) {
+                e.preventDefault();
+                var section = form.closest('section[id]');
+                if (!section) return;
+                var isToggle = !!form.querySelector('[role="switch"]');
+                var btn = form.querySelector('button[type="submit"]');
+                if (btn) btn.disabled = true;
+                fetch(path, {
+                  method: 'POST',
+                  body: new FormData(form),
+                  headers: { 'X-Requested-With': 'fetch' },
+                })
+                  .then(function (r) {
+                    if (!r.ok) throw new Error('save');
+                    return fetch(path, { headers: { 'X-Requested-With': 'fetch' } });
+                  })
+                  .then(function (r) {
+                    return r.text();
+                  })
+                  .then(function (html) {
+                    var fresh = new DOMParser().parseFromString(html, 'text/html').getElementById(section.id);
+                    if (!fresh) {
+                      location.reload();
+                      return;
+                    }
+                    section.replaceWith(fresh);
+                    bind(fresh);
+                    if (!isToggle) toast(fresh, 'Saved ✓', false);
+                  })
+                  .catch(function () {
+                    if (btn) btn.disabled = false;
+                    toast(form, 'Save failed — try again', true);
+                  });
+              });
+            });
+          }
+          bind(document);
+        })();
+      </script>
+    </>
+  )
+}

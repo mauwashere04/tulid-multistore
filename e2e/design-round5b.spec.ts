@@ -116,7 +116,7 @@ function seedTheme(db: DatabaseSync): void {
 test.describe('design round 5b', () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test('admin round 5b theme @round', async ({ page }) => {
+  test('admin round 5b theme', async ({ page }) => {
     test.setTimeout(180_000);
     const shots: { name: string; wide: Buffer; narrow: Buffer }[] = [];
     try {

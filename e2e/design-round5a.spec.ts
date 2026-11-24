@@ -217,7 +217,7 @@ function seedBatch(db: DatabaseSync): void {
 test.describe('design round 5a', () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test('admin round 5a screens @round', async ({ page }) => {
+  test('admin round 5a screens', async ({ page }) => {
     test.setTimeout(180_000);
     const shots: { name: string; wide: Buffer; narrow: Buffer }[] = [];
     try {

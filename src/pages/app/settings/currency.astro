@@ -1,0 +1,46 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { formatPrice, getConfig } from '../../../config';
+import SettingsShell from '../../../components/sp/SettingsShell.astro';
+import Card from '../../../components/sp/Card.astro';
+import Badge from '../../../components/sp/Badge.astro';
+
+const code = (Astro.locals.tenant?.currency ?? getConfig().currency).toUpperCase();
+let currencyName = code;
+try {
+  currencyName = new Intl.DisplayNames('en', { type: 'currency' }).of(code) ?? code;
+} catch {
+  currencyName = code;
+}
+---
+
+<AdminLayout title="Settings" active="settings">
+  <SettingsShell title="Currency" subtitle="The currency your prices and checkout use" active="currency">
+    <Card title="Store currency">
+      <div class="row" style="justify-content:space-between;align-items:flex-start">
+        <div style="min-width:0;flex:1">
+          <b>{currencyName} · {code}</b>
+          <p class="hint">Drives price formatting, the new-product default, and checkout.</p>
+        </div>
+        <Badge tone="ok">Current</Badge>
+      </div>
+    </Card>
+    <Card title="Preview">
+      <div class="stack">
+        <div class="row" style="justify-content:flex-end">
+          <Badge tone="wa">Sample</Badge>
+        </div>
+        <div class="sp-kv">
+          <div>
+            <span>Product card</span>
+            <span>{formatPrice(2500)}</span>
+          </div>
+          <div>
+            <span>Longest price we test</span>
+            <span>{formatPrice(124999000)}</span>
+          </div>
+        </div>
+      </div>
+    </Card>
+  </SettingsShell>
+</AdminLayout>

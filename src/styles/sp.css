@@ -1557,3 +1557,119 @@ html.sp:has(.sp-shell) .content { padding: 0; }
   .sp .sp-editor-body { grid-template-columns: minmax(0, 1fr); }
   .sp .sp-editor-side { max-height: none; border-right: 0; border-bottom: 1px solid var(--sp-border); }
 }
+
+/* Settings sub-nav (mockup .snav): side list on desktop, wrapping row on a phone. */
+.sp .sp-subnav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  position: sticky;
+  top: 84px;
+  min-width: 0;
+  max-width: 100%;
+}
+.sp div:has(> .sp-subnav) {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  min-width: 0;
+}
+.sp div:has(> .sp-subnav) > :not(.sp-subnav) { min-width: 0; }
+.sp .sp-subnav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: var(--sp-text);
+  text-decoration: none;
+  font-weight: 500;
+}
+.sp .sp-subnav a svg { color: var(--sp-text-2); flex: none; }
+.sp .sp-subnav a[aria-current="page"] {
+  background: var(--sp-forest-50);
+  color: var(--sp-forest);
+  font-weight: 600;
+}
+.sp .sp-subnav a[aria-current="page"] svg { color: var(--sp-forest); }
+.sp .sp-subnav a[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--sp-forest);
+}
+
+/* Payment method card (mockup .prov). */
+.sp .sp-method {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: start;
+  padding: 20px;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-card);
+  background: var(--sp-surface);
+  min-width: 0;
+}
+.sp .sp-method .lg {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--sp-border);
+  display: grid;
+  place-items: center;
+  color: var(--sp-forest);
+  background: var(--sp-sunken);
+}
+.sp .sp-method h3 {
+  font-size: 15px;
+  font-weight: 700;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 0;
+  color: var(--sp-text);
+}
+.sp .sp-method .d { color: var(--sp-text-2); font-size: 13px; margin: 2px 0 0; }
+.sp .sp-method .x {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.sp .sp-method > form:not(.x) { justify-self: end; }
+.sp .sp-method .acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.sp .sp-method input,
+.sp .sp-method select { max-width: 100%; }
+@media (max-width: 1023px) {
+  .sp div:has(> .sp-subnav) { grid-template-columns: minmax(0, 1fr); }
+  .sp .sp-subnav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .sp .sp-subnav a { flex: 0 1 auto; max-width: 100%; }
+}
+@media (max-width: 767px) {
+  .sp .sp-method { grid-template-columns: 44px minmax(0, 1fr); padding: 16px; }
+  .sp .sp-method > form,
+  .sp .sp-method .x { grid-column: 1 / -1; }
+  .sp .sp-method > form:not(.x) { justify-self: start; }
+}
