@@ -129,6 +129,13 @@ declare namespace Cloudflare {
     // Per-store request counts (src/features/usage/meter.ts). Optional like the rate
     // limiters: a config without the binding leaves the meter idle. Local dev discards writes.
     USAGE?: import('@cloudflare/workers-types').AnalyticsEngineDataset;
+    // Worker SECRET for the usage rollup (features/usage/rollup.ts): the account id.
+    // Set with `wrangler secret put CF_ACCOUNT_ID`; never in wrangler.jsonc. Unset = the rollup skips.
+    CF_ACCOUNT_ID?: string;
+    // Worker SECRET for the usage rollup (features/usage/rollup.ts): an API token with Account
+    // Analytics: Read. Set with `wrangler secret put CF_ANALYTICS_TOKEN`; never in wrangler.jsonc.
+    // Unset = the rollup skips.
+    CF_ANALYTICS_TOKEN?: string;
     // Optional: Cloudflare Images binding for upload optimization (needs
     // Transformations enabled). Absent = uploads stored as-is (imageOptimize.ts
     // guards + falls back), so the free-plan default config omits it.

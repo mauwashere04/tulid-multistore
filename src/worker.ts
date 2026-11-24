@@ -7,7 +7,9 @@ import { releaseExpiredReservations } from './features/orders/reservations';
 import { platformDb, runWithTenant, tenantDb } from './features/tenant/context';
 import { storeBaseUrl } from './features/tenant/storeUrl';
 import { activeTenants, cronRuns, ensureDevInstrumentation, type TenantEntry } from './features/tenant/registry';
+import { getFlags } from './config/flags';
 import { dispatch, validateJobs, type CronJob } from './features/cron/dispatcher';
+import { runUsageRollup } from './features/usage/rollup';
 import { SWEEP_EVERY_MINUTES, tenantsForTick } from './features/tenant/rotation';
 import type { TenantDb } from './features/tenant/tenantDb';
 
@@ -121,6 +123,21 @@ const JOBS: CronJob[] = [
   { name: 'tenant-sweeps', everyMinutes: SWEEP_EVERY_MINUTES, run: runAllSweeps },
   // The outbox sender: queued email, every tick.
   emailOutboxJob,
+  // Usage rollup every 6 minutes: the 2-minute tick cannot schedule 5.
+  {
+    name: 'usage-rollup',
+    everyMinutes: 6,
+    run: async () => {
+      await runUsageRollup({
+        enabled: () => getFlags().usageMetering,
+        creds: () => ({ accountId: env.CF_ACCOUNT_ID, apiToken: env.CF_ANALYTICS_TOKEN }),
+        fetch: (input, init) => fetch(input, init),
+        db: platformDb(),
+        tenants: () => activeTenants(platformDb()),
+        now: () => new Date(),
+      });
+    },
+  },
 ];
 validateJobs(JOBS);
 

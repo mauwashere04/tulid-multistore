@@ -62,6 +62,10 @@ export const PLATFORM_TABLES: ReadonlySet<string> = new Set([
   'auth_codes',
   // Sign-in throttles (migration 0012).
   'auth_throttle',
+  // Usage rollup (migration 0013).
+  'usage_daily',
+  'usage_routes_daily',
+  'usage_snapshot',
 ]);
 
 /**

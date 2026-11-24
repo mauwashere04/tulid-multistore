@@ -5,15 +5,15 @@ import { getEdition, type Edition } from './edition';
  * its own feature folder. Code asks `getFlags().name`, never the edition directly, so a flag can later be driven from
  * somewhere else without touching its readers.
  *
- * Only `planLimits` is acted on today. `usageMetering` is read by features/usage/meter.ts and stays false in both
- * editions until R4 (rollup and budgets) turns it on for 'hosted'. With it off the meter does no work. The rest
- * are named here so the later work (the public API, webhooks, bookings) has a switch to hang off, and stay off
- * until that work lands.
+ * `planLimits` and `usageMetering` are acted on. The meter (features/usage/meter.ts) and the usage-rollup
+ * job (features/usage/rollup.ts) both read `usageMetering`. It is on for hosted and off for self-host, so a
+ * local Worker does not query Analytics Engine. The rest are named here so the later work (the public API,
+ * webhooks, bookings) has a switch to hang off, and stay off until that work lands.
  */
 export interface FeatureFlags {
   /** Enforce the limits in plans.json against a store's plan. Hosted only: a self-hoster has no plans. */
   planLimits: boolean;
-  /** Count requests per store. Read by features/usage/meter.ts. Stays false until R4 turns it on for hosted. */
+  /** Count requests per store and roll them into the budget snapshot. On for hosted. Self-host stays off. */
   usageMetering: boolean;
   /** The REST API under /api/v1. */
   publicApi: boolean;
@@ -27,7 +27,7 @@ export interface FeatureFlags {
 export function flagsFor(edition: Edition): Readonly<FeatureFlags> {
   return Object.freeze({
     planLimits: edition === 'hosted',
-    usageMetering: false,
+    usageMetering: edition === 'hosted',
     publicApi: false,
     webhooks: false,
     bookings: false,

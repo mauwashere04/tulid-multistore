@@ -2,8 +2,8 @@
  * Analytics Engine SQL for the usage dataset. The dataset name is fixed and the
  * only timestamp is formatted here, so nothing a visitor sends reaches the SQL.
  *
- * R4b reads two values that are not wired this round: CF_ACCOUNT_ID, and
- * CF_ANALYTICS_TOKEN (an API token with Account Analytics: Read).
+ * The usage-rollup job reads CF_ACCOUNT_ID and CF_ANALYTICS_TOKEN (an API token with Account
+ * Analytics: Read). Both are Worker secrets. Unset, queryUsage returns no_credentials and does not call fetch.
  */
 
 export const USAGE_DATASET = 'storepier_usage';
