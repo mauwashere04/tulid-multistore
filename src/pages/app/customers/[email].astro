@@ -66,10 +66,10 @@ const addressLines = ship
 ---
 
 <AdminLayout title={email} active="customers">
-  <div class="stack">
+  <div class="stack cust-page">
     <div class="ph">
       <div>
-        <Button href={adminPath('/customers')} variant="ghost" size="sm">Customers</Button>
+        <a class="crumb" href={adminPath('/customers')}>← Customers</a>
         <h1>{email}</h1>
         <p class="sub">{summary.orders > 1 ? 'Repeat customer' : 'New customer'}</p>
       </div>
@@ -106,9 +106,11 @@ const addressLines = ship
                       <a class="rl" href={adminPath(`/orders/${order.public_id}`)}>#{orderReference(order.public_id, order.id, onCfg)}</a>
                     </td>
                     <td>{formatDate(order.created_at, undefined, timeZone)}</td>
-                    <td class="st">
-                      <Badge tone={paymentTone(order)}>{paymentText(order)}</Badge>
-                      {order.payment_method && <div class="s2">{PAYMENT_LABELS[order.payment_method] ?? order.payment_method}</div>}
+                    <td class="st pay">
+                      <span class="pay-row">
+                        <Badge tone={paymentTone(order)}>{paymentText(order)}</Badge>
+                        {order.payment_method && <span class="s2">{PAYMENT_LABELS[order.payment_method] ?? order.payment_method}</span>}
+                      </span>
                     </td>
                     <td class="st">
                       {order.fulfillment_status === 'fulfilled' ? <Badge tone="ok">Fulfilled</Badge> : <Badge tone="wa">Unfulfilled</Badge>}

@@ -4,7 +4,7 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
 import Alert from '../../components/sp/Alert.astro';
 import Badge from '../../components/sp/Badge.astro';
 import Button from '../../components/sp/Button.astro';
-import { formatDate } from '../../config';
+import { formatDate, getConfig } from '../../config';
 import { tenantDb } from '../../features/tenant/context';
 import { listInstalls } from '../../features/theme/db';
 import { THEMES } from '../../themes/registry';
@@ -15,7 +15,7 @@ const live = installs.find((install) => install.role === 'live') ?? null;
 const draft = installs.find((install) => install.role === 'draft') ?? null;
 const notice = Astro.url.searchParams.get('notice');
 const error = Astro.url.searchParams.get('error');
-const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
+const storeName = Astro.locals.settings?.storeName ?? getConfig().storeName;
 const editorHref = draft ? adminPath(`/theme/editor?install=${encodeURIComponent(draft.id)}`) : adminPath('/theme/editor');
 ---
 
@@ -24,6 +24,7 @@ const editorHref = draft ? adminPath(`/theme/editor?install=${encodeURIComponent
     <div class="ph">
       <div>
         <h1>Theme</h1>
+        <p class="sub">How {storeName} looks to shoppers</p>
       </div>
     </div>
     {notice && <Alert tone="success">{notice}</Alert>}
@@ -38,15 +39,14 @@ const editorHref = draft ? adminPath(`/theme/editor?install=${encodeURIComponent
                 <Badge tone="ok">Live</Badge>
                 <span class="s2"> published {formatDate(live.updatedAt)}</span>
               </p>
-              <p><b>{live.name}</b></p>
-              <p class="s2">{themeName(live.themeId)}</p>
+              <h2 style="font:700 var(--sp-size-xl)/1.15 var(--sp-font-display);margin:0">{live.name}</h2>
             </>
           ) : (
             <p>This store has no live theme yet. It is using its default theme.</p>
           )
         }
         {draft && <p>Draft saved {formatDate(draft.updatedAt)}</p>}
-        <div class="acts">
+        <div class="acts" style="display:flex;gap:8px;flex-wrap:wrap">
           <Button href={editorHref}>Customize</Button>
           <Button href={adminPath('/theme/preview')} variant="secondary">Preview draft</Button>
           <Button href={adminPath('/theme/versions')} variant="secondary">Versions</Button>
@@ -56,6 +56,7 @@ const editorHref = draft ? adminPath(`/theme/editor?install=${encodeURIComponent
 
     <div class="stack">
       <h2>Templates</h2>
+      <p class="sub">Choose a starting layout for your store</p>
       <div class="sp-themes">
         {
           Object.values(THEMES).map((theme) => {

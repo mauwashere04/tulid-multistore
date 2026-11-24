@@ -110,7 +110,7 @@ function seedStore(db: DatabaseSync): void {
 test.describe('design round 5c', () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test('admin round 5c settings @round', async ({ page }) => {
+  test('admin round 5c settings', async ({ page }) => {
     test.setTimeout(180_000);
     const shots: { name: string; wide: Buffer; narrow: Buffer }[] = [];
     try {

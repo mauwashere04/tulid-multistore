@@ -161,7 +161,7 @@ const post = adminApiPath(`/orders/${order.public_id}`);
   <div class="stack">
     <div class="ph">
       <div>
-        <Button href={adminPath('/orders')} variant="ghost" size="sm">Orders</Button>
+        <a class="crumb" href={adminPath('/orders')}>← Orders</a>
         <h1>Order #{num}</h1>
         <p class="sub">
           {formatDate(order.created_at, undefined, timeZone)} · {itemQty} item{itemQty === 1 ? '' : 's'} · {formatPrice(order.amount_total_cents, order.currency)}
@@ -201,7 +201,7 @@ const post = adminApiPath(`/orders/${order.public_id}`);
           </div>
           <div class="card-b">
           <div class="tbl-wrap">
-            <table class="tbl">
+            <table class="tbl tbl-static">
               <thead>
                 <tr>
                   <th>Product</th>
@@ -230,35 +230,25 @@ const post = adminApiPath(`/orders/${order.public_id}`);
                 {items.length === 0 && (
                   <tr class="empty-row"><td colspan="4">No line items recorded for this order.</td></tr>
                 )}
-                <tr>
-                  <td colspan="3">Subtotal</td>
-                  <td class="n money">{formatPrice(itemsTotalCents, order.currency)}</td>
-                </tr>
-                <tr>
-                  <td colspan="3">
-                    Shipping{order.shipping_label ? ` · ${order.shipping_label}` : ''}
-                    {order.shipping_weight_grams != null && <> · {formatWeight(order.shipping_weight_grams, weightUnit)}</>}
-                  </td>
-                  <td class="n">{formatPrice(order.shipping_cents, order.currency)}</td>
-                </tr>
-                {order.discount_cents > 0 && (
-                  <tr>
-                    <td colspan="3">Discount</td>
-                    <td class="n">&minus;{formatPrice(order.discount_cents, order.currency)}</td>
-                  </tr>
-                )}
-                {order.tax_cents > 0 && (
-                  <tr>
-                    <td colspan="3">Tax</td>
-                    <td class="n">{formatPrice(order.tax_cents, order.currency)}</td>
-                  </tr>
-                )}
-                <tr>
-                  <td colspan="3"><b>Total</b></td>
-                  <td class="n money">{formatPrice(order.amount_total_cents, order.currency)}</td>
-                </tr>
               </tbody>
             </table>
+          </div>
+          <div class="sp-kv">
+            <div><span>Subtotal</span><span>{formatPrice(itemsTotalCents, order.currency)}</span></div>
+            <div>
+              <span>
+                Shipping{order.shipping_label ? ` · ${order.shipping_label}` : ''}
+                {order.shipping_weight_grams != null && <> · {formatWeight(order.shipping_weight_grams, weightUnit)}</>}
+              </span>
+              <span>{formatPrice(order.shipping_cents, order.currency)}</span>
+            </div>
+            {order.discount_cents > 0 && (
+              <div><span>Discount</span><span>&minus;{formatPrice(order.discount_cents, order.currency)}</span></div>
+            )}
+            {order.tax_cents > 0 && (
+              <div><span>Tax</span><span>{formatPrice(order.tax_cents, order.currency)}</span></div>
+            )}
+            <div><span>Total</span><span>{formatPrice(order.amount_total_cents, order.currency)}</span></div>
           </div>
           {mismatch && (
             <Alert tone="warning">

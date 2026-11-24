@@ -204,7 +204,20 @@ const siteTypeDesc =
               <Button type="submit">Save</Button>
             </div>
           </form>
+        </div>
+      </Card>
 
+      <Card title="Site type">
+        <div class="row" style="justify-content:space-between;align-items:flex-start">
+          <div style="min-width:0;flex:1">
+            <b>{siteTypeLabel}</b>
+            <p class="hint">{siteTypeDesc}</p>
+          </div>
+          <Badge tone="inf">{siteTypeLabel}</Badge>
+        </div>
+      </Card>
+
+      <Card title="Logo and home page">
           <form method="POST" class="stack">
             <input type="hidden" name="_action" value="save_logo" />
             <p class="lb" style="font-weight:600;margin:0">Logo</p>
@@ -221,7 +234,7 @@ const siteTypeDesc =
                 }
               </div>
               <input type="hidden" name="logo_image_key" value={settings.logoImageKey ?? ''} data-logo-key />
-              <MediaPicker id="logo" label={settings.logoImageKey ? 'Replace logo' : 'Choose logo'} />
+              <MediaPicker id="logo" label={settings.logoImageKey ? 'Replace logo' : 'Choose logo'} buttonClass="btn btn-s" />
               {
                 settings.logoImageKey && (
                   <button type="submit" class="btn btn-s" data-logo-remove>Remove logo</button>
@@ -290,7 +303,9 @@ const siteTypeDesc =
               <Button type="submit">Save</Button>
             </div>
           </form>
+      </Card>
 
+      <Card title="Shipping and labels">
           <a href={adminPath('/announcement')} style="color:var(--sp-text);text-decoration:none">
             <b>Announcement bar</b>
             <span class="hint" style="display:block">
@@ -349,7 +364,9 @@ const siteTypeDesc =
               }
             </form>
           </div>
+      </Card>
 
+      <Card title="Storefront features">
           <div class="stack" style="gap:0">
             {
               featureRows.map((f) => (
@@ -389,17 +406,6 @@ const siteTypeDesc =
               ))
             }
           </div>
-        </div>
-      </Card>
-
-      <Card title="Site type">
-        <div class="row" style="justify-content:space-between;align-items:flex-start">
-          <div style="min-width:0;flex:1">
-            <b>{siteTypeLabel}</b>
-            <p class="hint">{siteTypeDesc}</p>
-          </div>
-          <Badge tone="inf">{siteTypeLabel}</Badge>
-        </div>
       </Card>
     </section>
 

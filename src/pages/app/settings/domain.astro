@@ -3,7 +3,6 @@ import AdminLayout from '../../../layouts/AdminLayout.astro';
 import SettingsShell from '../../../components/sp/SettingsShell.astro';
 import Card from '../../../components/sp/Card.astro';
 import Badge from '../../../components/sp/Badge.astro';
-import Button from '../../../components/sp/Button.astro';
 
 const tenant = Astro.locals.tenant;
 const primary = tenant?.primaryHostname ?? '';
@@ -13,28 +12,35 @@ const ordered = primary ? [primary, ...hostnames.filter((host) => host !== prima
 
 <AdminLayout title="Settings" active="settings">
   <SettingsShell title="Domain" subtitle="Where shoppers find your store" active="domain">
-    <Card title="Storepier address">
+    <section class="card">
+      <div class="card-h">
+        <h2>Storepier address</h2>
+        {primary && <Badge tone="ok">Live</Badge>}
+      </div>
+      <div class="card-b">
       {
         ordered.length === 0 ? (
           <p class="hint">This store has no hostname. Shoppers reach it by its path.</p>
         ) : (
           <div class="stack">
             {ordered.map((host) => (
-              <div class="stack" style="gap:8px" data-copy-host={`https://${host}`}>
-                <div class="row" style="justify-content:space-between;align-items:center">
-                  <span style="font-weight:600;overflow-wrap:anywhere">{host}</span>
-                  <span class="row" style="flex:none">
-                    {host === primary && <Badge tone="ok">Live</Badge>}
-                    <Button type="button" variant="secondary" size="sm">Copy</Button>
-                  </span>
-                </div>
+              <div class="sp-domain-host" data-copy-host={`https://${host}`}>
+                <span class="host">{host}</span>
                 {host === primary && <p class="hint">Always works, even with a custom domain</p>}
+                <button type="button" class="btn btn-s btn-sm sp-copy">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect width="14" height="14" x="8" y="8" rx="2"></rect>
+                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
+                  </svg>
+                  <span data-copy-label>Copy</span>
+                </button>
               </div>
             ))}
           </div>
         )
       }
-    </Card>
+      </div>
+    </section>
   </SettingsShell>
   <script is:inline>
     document.addEventListener('click', function (e) {
@@ -47,9 +53,11 @@ const ordered = primary ? [primary, ...hostnames.filter((host) => host !== prima
       var url = row.getAttribute('data-copy-host');
       if (!url) return;
       navigator.clipboard.writeText(url).then(function () {
-        btn.textContent = 'Copied';
+        var label = btn.querySelector('[data-copy-label]');
+        if (!label) return;
+        label.textContent = 'Copied';
         setTimeout(function () {
-          btn.textContent = 'Copy';
+          label.textContent = 'Copy';
         }, 1500);
       });
     });

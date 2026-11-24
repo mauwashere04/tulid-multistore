@@ -9,6 +9,7 @@ const code = (Astro.locals.tenant?.currency ?? getConfig().currency).toUpperCase
 let currencyName = code;
 try {
   currencyName = new Intl.DisplayNames('en', { type: 'currency' }).of(code) ?? code;
+  if (/^philippine peso$/i.test(currencyName)) currencyName = 'Philippine peso';
 } catch {
   currencyName = code;
 }
@@ -17,19 +18,17 @@ try {
 <AdminLayout title="Settings" active="settings">
   <SettingsShell title="Currency" subtitle="The currency your prices and checkout use" active="currency">
     <Card title="Store currency">
-      <div class="row" style="justify-content:space-between;align-items:flex-start">
-        <div style="min-width:0;flex:1">
-          <b>{currencyName} · {code}</b>
-          <p class="hint">Drives price formatting, the new-product default, and checkout.</p>
-        </div>
-        <Badge tone="ok">Current</Badge>
+      <div style="border:1px solid var(--sp-forest-600);background:var(--sp-forest-50);border-radius:12px;padding:14px 16px">
+        <b>{currencyName} · {code}</b>
+        <p class="hint">Drives price formatting, the new-product default, and checkout.</p>
       </div>
     </Card>
-    <Card title="Preview">
-      <div class="stack">
-        <div class="row" style="justify-content:flex-end">
-          <Badge tone="wa">Sample</Badge>
-        </div>
+    <section class="card">
+      <div class="card-h">
+        <h2>Preview</h2>
+        <Badge tone="wa">Sample</Badge>
+      </div>
+      <div class="card-b">
         <div class="sp-kv">
           <div>
             <span>Product card</span>
@@ -41,6 +40,6 @@ try {
           </div>
         </div>
       </div>
-    </Card>
+    </section>
   </SettingsShell>
 </AdminLayout>

@@ -3,6 +3,7 @@ export const prerender = false;
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import ThemeField from '../../../components/ThemeField.astro';
 import Alert from '../../../components/sp/Alert.astro';
+import Badge from '../../../components/sp/Badge.astro';
 import Button from '../../../components/sp/Button.astro';
 import { formatDate, getConfig } from '../../../config';
 import { tenantDb } from '../../../features/tenant/context';
@@ -28,7 +29,6 @@ const imageBase = getConfig().images.baseUrl;
 const themeChoices = Object.values(THEMES).map((theme) => ({ id: theme.id, name: theme.manifest.name }));
 const notice = Astro.url.searchParams.get('notice');
 const error = Astro.url.searchParams.get('error');
-const saved = Astro.url.searchParams.has('saved');
 const tab = Astro.url.searchParams.get('tab') === 'settings' ? 'settings' : 'sections';
 const previewSrc = editing
   ? adminPath(`/preview/?preview_install=${encodeURIComponent(editing.id)}&t=${Date.now()}`)
@@ -76,14 +76,27 @@ const paneHref = (next: 'sections' | 'settings') => {
         <button type="submit" name="_op" value="save" tabindex="-1" aria-hidden="true" class="vh">Save</button>
 
         <header class="sp-editor-bar">
-          <Button href={adminPath('/theme')} variant="secondary" size="sm">Exit</Button>
-          <h1>{editing.name}</h1>
-          <span class="s2">{saved && !notice ? 'Draft saved' : `Draft saved ${formatDate(editing.updatedAt)}`}</span>
-          <div class="grow">
-            <Button href={adminPath(`/theme/preview?install=${encodeURIComponent(editing.id)}`)} variant="secondary" size="sm">Preview</Button>
+          <div class="sp-editor-left">
+            <a class="btn btn-s btn-sm" href={adminPath('/theme')}><span aria-hidden="true">← </span><span class="sp-exit-word">Exit</span></a>
+            <h1>{editing.name}</h1>
+            <Badge tone="wa">Draft</Badge>
+          </div>
+          <div class="sp-segmented sp-editor-size" role="group" aria-label="Preview size">
+            <button type="button" aria-pressed="true" data-editor-frame="desktop">Desktop</button>
+            <button type="button" aria-pressed="false" data-editor-frame="390">Mobile</button>
+          </div>
+          <div class="sp-editor-right">
+            <span class="s2 sp-editor-saved">Saved {formatDate(editing.updatedAt, { timeStyle: 'short' })}</span>
+            <a class="btn btn-s btn-sm sp-editor-preview" href={adminPath(`/theme/preview?install=${encodeURIComponent(editing.id)}`)}>Preview</a>
             <button type="button" class="btn btn-p" data-open-publish>Publish</button>
           </div>
         </header>
+        <div class="sp-editor-switch">
+          <div class="sp-segmented" role="group" aria-label="Editor view">
+            <button type="button" aria-pressed="true" data-editor-view="edit">Edit</button>
+            <button type="button" aria-pressed="false" data-editor-view="preview">Preview</button>
+          </div>
+        </div>
 
         {notice && <Alert tone="success">{notice}</Alert>}
         {error && <Alert tone="error">{error}</Alert>}
@@ -173,50 +186,34 @@ const paneHref = (next: 'sections' | 'settings') => {
               {
                 manifest.settings_schema.map((field) => {
                   const value = displayValue(field, editing.settings[field.id], manifest);
-                  const swatch = field.type === 'color' && typeof value === 'string' ? value : '';
                   return (
-                    <div>
-                      {
-                        swatch && (
-                          <div class="sp-swatch">
-                            <span class="c" style={`background:${swatch}`}></span>
-                            <span>
-                              <b>{field.label}</b>
-                              <span class="hex">{swatch}</span>
-                            </span>
-                          </div>
-                        )
-                      }
-                      {
-                        field.type === 'font' && (
-                          <div class="sp-swatch">
-                            <span>
-                              <b>{field.label}</b>
-                            </span>
-                          </div>
-                        )
-                      }
-                      <ThemeField
-                        field={field}
-                        name={settingName(field.id)}
-                        value={value}
-                        manifest={manifest}
-                        categories={categories}
-                        imageBase={imageBase}
-                      />
-                    </div>
+                    <ThemeField
+                      field={field}
+                      name={settingName(field.id)}
+                      value={value}
+                      manifest={manifest}
+                      categories={categories}
+                      imageBase={imageBase}
+                      compact={field.type === 'color'}
+                    />
                   );
                 })
               }
             </div>
           </aside>
           <div class="sp-editor-canvas">
-            <iframe title="Draft preview" src={previewSrc}></iframe>
+            <div class="sp-browser" data-editor-frame-box>
+              <div class="sp-browser-bar">{Astro.url.host} · draft</div>
+              <iframe title="Draft preview" src={previewSrc}></iframe>
+            </div>
           </div>
         </div>
 
         <dialog id="publish-dialog" class="dialog">
-          <div class="card-h"><h2>Publish your draft?</h2></div>
+          <div class="card-h">
+            <h2>Publish your draft?</h2>
+            <button type="button" class="btn btn-s btn-sm" data-close-publish aria-label="Close">×</button>
+          </div>
           <div class="card-b">
             <p>Shoppers see these changes right away. The current live version stays under Versions.</p>
           </div>
@@ -279,8 +276,29 @@ const paneHref = (next: 'sections' | 'settings') => {
     document.querySelector('[data-open-publish]')?.addEventListener('click', () => {
       if (publish instanceof HTMLDialogElement) publish.showModal();
     });
-    document.querySelector('[data-close-publish]')?.addEventListener('click', () => {
-      if (publish instanceof HTMLDialogElement) publish.close();
-    });
+    for (const closer of document.querySelectorAll('[data-close-publish]')) {
+      closer.addEventListener('click', () => {
+        if (publish instanceof HTMLDialogElement) publish.close();
+      });
+    }
+    const editorBody = document.querySelector('.sp-editor-body');
+    const frameBox = document.querySelector('[data-editor-frame-box]');
+    for (const btn of document.querySelectorAll('[data-editor-view]')) {
+      btn.addEventListener('click', () => {
+        for (const other of document.querySelectorAll('[data-editor-view]')) other.setAttribute('aria-pressed', 'false');
+        btn.setAttribute('aria-pressed', 'true');
+        if (editorBody) editorBody.classList.toggle('is-preview', btn.getAttribute('data-editor-view') === 'preview');
+      });
+    }
+    for (const btn of document.querySelectorAll('[data-editor-frame]')) {
+      btn.addEventListener('click', () => {
+        for (const other of document.querySelectorAll('[data-editor-frame]')) other.setAttribute('aria-pressed', 'false');
+        btn.setAttribute('aria-pressed', 'true');
+        if (frameBox instanceof HTMLElement) {
+          const narrow = btn.getAttribute('data-editor-frame') === '390';
+          frameBox.style.width = narrow ? '390px' : '100%';
+        }
+      });
+    }
   </script>
 </AdminLayout>

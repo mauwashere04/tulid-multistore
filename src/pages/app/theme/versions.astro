@@ -26,7 +26,7 @@ const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
   <div class="stack">
     <div class="ph">
       <div>
-        <p class="s2"><a href={adminPath('/theme')}>Theme</a></p>
+        <a class="crumb" href={adminPath('/theme')}>← Theme</a>
         <h1>Version history</h1>
         {selected && <p class="sub">{themeName(selected.themeId)}</p>}
       </div>
@@ -36,6 +36,7 @@ const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
 
     <div class="split">
       <section class="card">
+        <div class="card-h"><h2>Versions</h2></div>
         <div class="tbl-wrap">
           <table class="tbl">
             <thead>
@@ -60,7 +61,7 @@ const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
                     <td class="acts">
                       {
                         install.role === 'draft' && (
-                          <div class="acts">
+                          <div class="acts" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
                             <Button href={adminPath(`/theme/editor?install=${encodeURIComponent(install.id)}`)} variant="secondary" size="sm">Edit draft</Button>
                             <Button href={adminPath(`/theme/versions?install=${encodeURIComponent(install.id)}`)} variant="secondary" size="sm">Publish</Button>
                             <form method="POST" action={adminApiPath('/theme')}>

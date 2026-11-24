@@ -65,6 +65,13 @@ const links: { id: Props['active']; href: string; label: string; icon: string }[
   {Astro.slots.has('header') && <div class="acts"><slot name="header" /></div>}
 </div>
 <div>
+  <select class="sel sp-settings-jump" aria-label="Settings section" onchange="location.href=this.value">
+    {
+      links.map((link) => (
+        <option value={link.href} selected={link.id === active}>{`Section: ${link.label}`}</option>
+      ))
+    }
+  </select>
   <nav class="sp-subnav" aria-label="Settings">
     {
       links.map((link) => (

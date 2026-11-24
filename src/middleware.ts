@@ -320,7 +320,18 @@ function withPreviewHeaders(res: Response): Response {
   headers.set('cache-control', 'private, no-store');
   headers.set('x-robots-tag', 'noindex, nofollow');
   headers.delete('cache-tag');
+  headers.set('x-frame-options', 'SAMEORIGIN');
+  headers.set('content-security-policy', frameAncestorsSelf(headers.get('content-security-policy')));
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
+/** Keep an existing CSP and force frame-ancestors 'self' so an admin preview can be iframed by this origin only. */
+function frameAncestorsSelf(csp: string | null): string {
+  const rest = (csp ?? '')
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => part !== '' && !/^frame-ancestors\b/i.test(part));
+  return [...rest, "frame-ancestors 'self'"].join('; ');
 }
 
 // Response hardening. HSTS is separate: only the platform host and a verified custom domain, and only over HTTPS.
@@ -344,6 +355,11 @@ function hstsFor(request: Request, address: Address): string | null {
  *  (e.g. a Response.redirect to a payment provider, or a Cache API hit). */
 function withSecurityHeaders(res: Response, request: Request, address: Address): Response {
   const headers: Record<string, string> = { ...SECURITY_HEADERS };
+  const previewFrame = address.kind === 'tenant' && address.preview;
+  if (previewFrame || res.headers.get('x-frame-options') === 'SAMEORIGIN') {
+    headers['x-frame-options'] = 'SAMEORIGIN';
+    headers['content-security-policy'] = frameAncestorsSelf(res.headers.get('content-security-policy'));
+  }
   const hsts = hstsFor(request, address);
   if (hsts) headers['strict-transport-security'] = hsts;
   try {

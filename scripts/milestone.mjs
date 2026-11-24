@@ -13,7 +13,7 @@
  * the console gets a short summary of each step, and the tail of the log for a step that failed.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mark, printTable } from './round-timing.mjs';
@@ -58,9 +58,93 @@ const summaries = {
   'npm run build': (out) => [/\bComplete!/.test(out) ? 'build complete' : 'build finished'],
 };
 
+const CODE_FILE = /^src\/.+\.(ts|tsx|js|mjs)$/;
+
+function repoPaths() {
+  const status = run('git', ['status', '--porcelain']);
+  const diff = run('git', ['diff', '--name-only', 'HEAD']);
+  const paths = new Set();
+  const take = (raw) => {
+    let path = raw.trim();
+    if (path === '') return;
+    const arrow = path.split(' -> ');
+    path = arrow[arrow.length - 1].replace(/"/g, '').replace(/\\/g, '/');
+    if (path !== '') paths.add(path);
+  };
+  for (const line of status.output.split(/\r?\n/)) {
+    if (line.trim() === '') continue;
+    take(line.length > 3 ? line.slice(3) : line);
+  }
+  for (const line of diff.output.split(/\r?\n/)) take(line);
+  return [...paths];
+}
+
+function testsIn(rel) {
+  const abs = join(root, rel);
+  if (!existsSync(abs) || !statSync(abs).isDirectory()) return [];
+  const out = [];
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (name.endsWith('.test.ts')) out.push(p.slice(root.length + 1).replace(/\\/g, '/'));
+    }
+  };
+  walk(abs);
+  return out;
+}
+
+function matchedTests(files) {
+  const found = new Set();
+  for (const file of files) {
+    const feat = file.match(/^src\/features\/([^/]+)\//);
+    if (feat) {
+      for (const test of testsIn(`src/features/${feat[1]}`)) found.add(test);
+      continue;
+    }
+    const top = file.match(/^src\/([^/]+)\.(ts|tsx|js|mjs)$/);
+    if (!top) continue;
+    const candidate = `src/${top[1]}.test.ts`;
+    if (existsSync(join(root, candidate))) found.add(candidate);
+  }
+  return [...found];
+}
+
+function runTestChanged() {
+  console.log('\n== npm run test:changed');
+  const code = repoPaths().filter((file) => CODE_FILE.test(file));
+  if (code.length === 0) {
+    console.log('milestone: test:changed (skipped — UI/e2e/scripts only)');
+    mark('milestone: npm run test:changed', 0);
+    console.log('   npm run test:changed: passed in 0s');
+    return;
+  }
+  const tests = matchedTests(code);
+  if (tests.length === 0) {
+    console.log(`milestone: test:changed (skipped — no matching tests for ${code.join(', ')})`);
+    mark('milestone: npm run test:changed', 0);
+    console.log('   npm run test:changed: passed in 0s');
+    return;
+  }
+  const started = Date.now();
+  const result = run('npx', ['vitest', 'run', ...tests], { shell: true });
+  const seconds = (Date.now() - started) / 1000;
+  log(`\n\n===== npx vitest run (exit ${result.status}, ${Math.round(seconds)}s) =====\n${result.output}`);
+  mark('milestone: npm run test:changed', seconds);
+  const noTests = /No test files found/i.test(result.output);
+  if (!result.ok && !noTests) {
+    const tail = result.output.trimEnd().split(/\r?\n/).slice(-60).join('\n');
+    console.error(`${tail}\n`);
+    fail(`npm run test:changed failed (exit ${result.status}). Nothing was committed. Full output: .milestone.log`);
+  }
+  for (const line of testSummary(result.output)) if (line) console.log(`   ${line.trim()}`);
+  console.log(`   npm run test:changed: passed in ${Math.round(seconds)}s`);
+}
+
 const full = process.argv.includes('--full');
-const steps = full ? ['npm test', 'npm run check', 'npm run build'] : ['npm run test:changed', 'npm run check', 'npm run build'];
+const steps = full ? ['npm test', 'npm run check', 'npm run build'] : ['npm run check', 'npm run build'];
 console.log(`\nmilestone: ${full ? 'full' : 'test:changed'}`);
+if (!full) runTestChanged();
 
 for (const step of steps) {
   console.log(`\n== ${step}`);

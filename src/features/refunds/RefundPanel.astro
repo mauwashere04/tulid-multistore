@@ -57,9 +57,9 @@ const KIND_LABEL: Record<string, string> = {
 const dollars = (cents: number) => (cents / 100).toFixed(2);
 ---
 
-<section class="mb-8 rounded-lg border border-line">
-  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3">
-    <h2 class="font-serif text-lg tracking-tight">Refunds</h2>
+<section class="card">
+  <div class="card-h">
+    <h3 style="margin:0;font:700 var(--sp-size-md)/1.3 var(--sp-font-sans)">Refunds</h3>
     {
       state !== 'none' && (
         <span
@@ -87,7 +87,7 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
           <input type="hidden" name="_action" value="review_refund" />
           <button
             type="submit"
-            class="rounded-md border border-amber-300 bg-surface px-3 py-1.5 text-xs font-medium uppercase tracking-wider text-amber-900 hover:bg-amber-100"
+            class="btn btn-s"
           >
             Mark reviewed
           </button>
@@ -96,46 +96,42 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
     )
   }
 
-  <dl class="grid grid-cols-2 gap-x-8 gap-y-3 px-5 py-4 text-sm sm:grid-cols-3">
+  <div class="card-b">
+  <div class="sp-kv">
     <div>
-      <dt class="text-xs uppercase tracking-widest text-faint">Order total</dt>
-      <dd class="tabular-nums">{formatPrice(order.amount_total_cents, order.currency)}</dd>
+      <span>Order total</span>
+      <span>{formatPrice(order.amount_total_cents, order.currency)}</span>
     </div>
     {
       order.provider_refunded_cents > 0 && (
         <div>
-          <dt class="text-xs uppercase tracking-widest text-faint">Through provider</dt>
-          <dd class="tabular-nums">
-            {formatPrice(order.provider_refunded_cents, order.currency)}
-          </dd>
+          <span>Through provider</span>
+          <span>{formatPrice(order.provider_refunded_cents, order.currency)}</span>
         </div>
       )
     }
     {
       order.external_refunded_cents > 0 && (
         <div>
-          <dt class="text-xs uppercase tracking-widest text-faint">Recorded by hand</dt>
-          <dd class="tabular-nums">
-            {formatPrice(order.external_refunded_cents, order.currency)}
-          </dd>
+          <span>Recorded by hand</span>
+          <span>{formatPrice(order.external_refunded_cents, order.currency)}</span>
         </div>
       )
     }
     <div>
-      <dt class="text-xs uppercase tracking-widest text-faint">Total refunded</dt>
-      <dd class="font-medium tabular-nums">{formatPrice(order.refunded_cents, order.currency)}</dd>
+      <span>Total refunded</span>
+      <span>{formatPrice(order.refunded_cents, order.currency)}</span>
     </div>
     <div>
-      <dt class="text-xs uppercase tracking-widest text-faint">Refundable left</dt>
-      <dd class="tabular-nums">{formatPrice(remaining, order.currency)}</dd>
+      <span>Refundable left</span>
+      <span>{formatPrice(remaining, order.currency)}</span>
     </div>
     <div>
-      <dt class="text-xs uppercase tracking-widest text-faint">Net</dt>
-      <dd class="font-medium tabular-nums">
-        {formatPrice(order.amount_total_cents - order.refunded_cents, order.currency)}
-      </dd>
+      <span>Net</span>
+      <span>{formatPrice(order.amount_total_cents - order.refunded_cents, order.currency)}</span>
     </div>
-  </dl>
+  </div>
+  </div>
 
   {
     history.length > 0 && (
@@ -152,7 +148,7 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
               {r.amount_cents < 0 ? '−' : ''}
               {formatPrice(Math.abs(r.amount_cents), order.currency)}
             </span>
-            <span class="text-xs uppercase tracking-widest text-faint">
+            <span class="s2">
               {KIND_LABEL[r.kind] ?? r.kind}
             </span>
             <span class="text-xs text-muted">{formatDate(r.created_at, undefined, timeZone)}</span>
@@ -161,7 +157,7 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
               <span class="font-mono text-xs text-faint">{r.provider_refund_id}</span>
             )}
             {reversed.has(r.id) && (
-              <span class="text-xs uppercase tracking-widest text-faint">Voided</span>
+              <span class="s2">Voided</span>
             )}
             <span class="w-full text-xs text-muted">
               {[r.reason, r.note].filter(Boolean).join(' — ')}
@@ -181,7 +177,7 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
                   <input type="hidden" name="refund_id" value={r.public_id} />
                   <button
                     type="submit"
-                    class="text-xs uppercase tracking-widest text-faint hover:text-red-600"
+                    class="btn btn-s btn-sm"
                   >
                     Void
                   </button>
@@ -210,7 +206,7 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
                 original total would overstate what this button actually sends. */}
             <button
               type="submit"
-              class="rounded-md bg-red-600 px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-red-700"
+              class="btn btn-d"
             >
               Refund {formatPrice(remaining, order.currency)} through provider
             </button>
@@ -224,7 +220,7 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
         {canRecord && (
           <form method="POST" action={adminApiPath(`/orders/${order.public_id}`)} class="space-y-2">
             <input type="hidden" name="_action" value="record_refund" />
-            <p class="text-xs uppercase tracking-widest text-faint">
+            <p style="font-size:13px;font-weight:500;margin:0">
               {isDemo ? 'Mark demo order refunded' : 'Record a refund you already sent'}
             </p>
             <div class="flex flex-wrap items-center gap-2">
@@ -248,7 +244,7 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
               />
               <button
                 type="submit"
-                class="rounded-md border border-line px-4 py-2 text-xs font-medium uppercase tracking-wider text-muted hover:border-brand"
+                class="btn btn-s"
               >
                 {isDemo ? 'Mark refunded' : 'Record refund'}
               </button>
@@ -264,7 +260,7 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
         {canSyncProvider && (
           <form method="POST" action={adminApiPath(`/orders/${order.public_id}`)} class="space-y-2">
             <input type="hidden" name="_action" value="sync_refund" />
-            <p class="text-xs uppercase tracking-widest text-faint">
+            <p style="font-size:13px;font-weight:500;margin:0">
               Sync a refund from your provider
             </p>
             <div class="flex flex-wrap items-center gap-2">
@@ -288,7 +284,7 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
               />
               <button
                 type="submit"
-                class="rounded-md border border-line px-4 py-2 text-xs font-medium uppercase tracking-wider text-muted hover:border-brand"
+                class="btn btn-s"
               >
                 Sync total
               </button>

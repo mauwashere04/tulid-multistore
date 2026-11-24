@@ -18,18 +18,34 @@ interface Props {
   imageBase: string;
   /** Longest text for a `richtext` field. The home page keeps the default; a content page allows a whole page body. */
   maxRichText?: number;
+  /** Colour fields render once, as a swatch row. */
+  compact?: boolean;
+  /** Omit the visible label. The control keeps an accessible name. */
+  hideLabel?: boolean;
 }
 
-const { field, name, value, manifest, categories, imageBase, maxRichText = 5000 } = Astro.props;
-const control = 'w-full rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal';
+const { field, name, value, manifest, categories, imageBase, maxRichText = 5000, compact = false, hideLabel = false } = Astro.props;
+const control = 'in';
 const text = typeof value === 'string' ? value : '';
 const collectionOptions = [{ value: '', label: 'All products' }, ...categories.map((c) => ({ value: c.slug, label: c.name }))];
 ---
 
 {
-  field.type === 'image' ? (
-    <div class="flex flex-col gap-2 text-xs uppercase tracking-widest text-gray-400">
-      <span>{field.label}</span>
+  field.type === 'color' && compact ? (
+    <label class="sp-swatch">
+      <input type="color" class="c" name={name} value={text || '#000000'} aria-label={field.label} style="padding:0;cursor:pointer" />
+      {
+        !hideLabel && (
+          <span>
+            <b>{field.label}</b>
+            <span class="hex">{text || '#000000'}</span>
+          </span>
+        )
+      }
+    </label>
+  ) : field.type === 'image' ? (
+    <div class="f">
+      {!hideLabel && <span class="lb">{field.label}</span>}
       {typeof value === 'string' && value !== '' && (
         <div class="flex items-center gap-3 normal-case tracking-normal">
           <img src={mediaUrl(value, imageBase)} alt="" class="h-12 w-auto max-w-40 rounded border border-line object-contain" />
@@ -41,15 +57,15 @@ const collectionOptions = [{ value: '', label: 'All products' }, ...categories.m
       <input type="file" name={name} accept="image/jpeg,image/png,image/webp,image/gif" class="text-sm normal-case tracking-normal" />
     </div>
   ) : field.type === 'toggle' ? (
-    <label class="flex items-center gap-2 text-xs uppercase tracking-widest text-gray-400">
+    <label class="row">
       <input type="checkbox" name={name} checked={value === true} />
-      <span>{field.label}</span>
+      <span class="lb">{field.label}</span>
     </label>
   ) : field.type === 'menu' ? null : (
-    <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">
-      <span>{field.label}</span>
+    <label class="f">
+      {!hideLabel && <span class="lb">{field.label}</span>}
       {field.type === 'color' && (
-        <input type="color" name={name} value={text || '#000000'} class="h-10 w-20 cursor-pointer rounded-md border border-gray-300 p-1" />
+        <input type="color" name={name} value={text || '#000000'} aria-label={field.label} class="c" style="width:40px;height:40px;padding:0;border:1px solid var(--sp-border);border-radius:8px" />
       )}
       {field.type === 'font' && (
         <select name={name} class={control}>

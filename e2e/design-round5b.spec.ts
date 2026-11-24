@@ -102,7 +102,7 @@ function seedTheme(db: DatabaseSync): void {
     ).run(THEME.userId, id, THEME.owner);
     const install = db.prepare(
       `INSERT INTO theme_installs (tenant_id, id, theme_id, theme_version, name, role, settings_json, sections_json, updated_at)
-       VALUES (?, ?, 'essentials', '1.0.0', ?, ?, '{}', '[]', ?)`,
+       VALUES (?, ?, 'essentials', '1.0.0', ?, ?, '{}', '[{"id":"s_hero01","type":"hero","settings":{"heading":"Welcome","subheading":"","image":null,"button_label":"Shop now","button_href":"/products"}},{"id":"s_grid01","type":"product-grid","settings":{"eyebrow":"Shop","heading":"Featured products","collection":"","limit":6}}]', ?)`,
     );
     install.run(id, 'ti_e2etheme5_live', 'Essentials', 'live', '2026-11-13 16:10:00');
     install.run(id, 'ti_e2etheme5_draft', 'Essentials draft', 'draft', '2026-11-22 10:24:00');

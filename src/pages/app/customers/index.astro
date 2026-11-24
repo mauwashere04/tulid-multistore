@@ -109,18 +109,25 @@ function initials(email: string): string {
             { title: 'Add an email sign-up to your theme', detail: 'Collect subscribers before the first sale', action: 'Theme', href: adminPath('/theme') },
           ]}
         >
+          <svg slot="icon" class="ic" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
           <div slot="sample" class="sp-sample">
             <div class="sp-sample-h">
-              <h2>What a new order looks like</h2>
+              <h2>What you will see per customer</h2>
               <Badge tone="wa">Sample</Badge>
             </div>
             <section class="card">
-              <div class="card-b">
-                <p><b>#1001</b> <span>₱1,875.00</span></p>
-                <p class="s2">Stoneware mug × 2</p>
-                <p class="s2">Glass jar with bamboo lid × 1</p>
-                <p><b>₱1,875.00</b></p>
-                <p><Badge tone="ok">Paid</Badge> <Badge tone="wa">Unfulfilled</Badge></p>
+              <div class="card-b" style="display:flex;align-items:center;gap:12px">
+                <span class="logo-s" aria-hidden="true">ML</span>
+                <div style="min-width:0;flex:1">
+                  <b>Maria Lopez</b>
+                  <p class="s2" style="margin:0">2 orders · last on 2 Nov</p>
+                </div>
+                <b>₱3,540.00</b>
               </div>
             </section>
           </div>
@@ -189,7 +196,10 @@ function initials(email: string): string {
                         </div>
                       </td>
                       <td class="n desk">{customer.orders}</td>
-                      <td class="n money">{formatPrice(customer.lifetime_cents)}</td>
+                      <td class="n money">
+                        {formatPrice(customer.lifetime_cents)}
+                        <span class="cust-orders">{customer.orders === 1 ? '1 order' : `${customer.orders} orders`}</span>
+                      </td>
                       <td class="sub">{formatDate(customer.last_order, { dateStyle: 'medium' }, timeZone)}</td>
                       <td class="st">
                         {customer.orders > 1 ? <Badge tone="ok">Repeat</Badge> : <Badge tone="inf">New</Badge>}

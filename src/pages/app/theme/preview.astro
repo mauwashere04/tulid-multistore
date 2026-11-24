@@ -24,14 +24,16 @@ const back = draft
 <AdminLayout title="Preview" active="theme">
   <div class="sp-shell">
     <header class="sp-preview-bar">
-      <Button href={back} variant="secondary" size="sm">Back to editor</Button>
-      <h1>Previewing draft</h1>
-      <span>Shoppers still see the live theme</span>
-      <div class="grow">
-        <div class="sp-segmented" role="group" aria-label="Preview size">
+      <div class="sp-preview-left">
+        <a class="sp-preview-back" href={back}>← Back to editor</a>
+        <h1 class="sp-preview-title">Previewing draft</h1>
+        <span class="sp-preview-note">Shoppers still see the live theme</span>
+      </div>
+      <div class="sp-segmented" role="group" aria-label="Preview size">
           <button type="button" aria-pressed="true" data-frame="1440">Desktop</button>
           <button type="button" aria-pressed="false" data-frame="390">Mobile</button>
         </div>
+      <div class="sp-preview-right">
         {
           draft && entry && (
             <form method="POST" action={adminApiPath('/theme')}>
