@@ -1,0 +1,286 @@
+---
+export const prerender = false;
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import ThemeField from '../../../components/ThemeField.astro';
+import Alert from '../../../components/sp/Alert.astro';
+import Button from '../../../components/sp/Button.astro';
+import { formatDate, getConfig } from '../../../config';
+import { tenantDb } from '../../../features/tenant/context';
+import { listCategories } from '../../../features/categories/db';
+import { listInstalls } from '../../../features/theme/db';
+import { displayValue, sectionFieldName, settingName } from '../../../features/theme/editor';
+import { MAX_SECTIONS } from '../../../features/theme/installs';
+import { THEMES } from '../../../themes/registry';
+import { getTheme } from '../../../themes/resolve';
+import { adminApiPath, adminPath } from '../../../config/addressing';
+
+const db = tenantDb();
+const installs = await listInstalls(db);
+const live = installs.find((install) => install.role === 'live');
+const drafts = installs.filter((install) => install.role === 'draft');
+const wanted = Astro.url.searchParams.get('install');
+const selected = installs.find((install) => install.id === wanted) ?? drafts[0] ?? null;
+const editing = selected?.role === 'draft' ? selected : null;
+const entry = editing ? getTheme(editing.themeId) : null;
+const manifest = entry?.manifest ?? null;
+const categories = (await listCategories(db)).map((category) => ({ slug: category.slug, name: category.name }));
+const imageBase = getConfig().images.baseUrl;
+const themeChoices = Object.values(THEMES).map((theme) => ({ id: theme.id, name: theme.manifest.name }));
+const notice = Astro.url.searchParams.get('notice');
+const error = Astro.url.searchParams.get('error');
+const saved = Astro.url.searchParams.has('saved');
+const tab = Astro.url.searchParams.get('tab') === 'settings' ? 'settings' : 'sections';
+const previewSrc = editing
+  ? adminPath(`/preview/?preview_install=${encodeURIComponent(editing.id)}&t=${Date.now()}`)
+  : '';
+const paneHref = (next: 'sections' | 'settings') => {
+  const query = new URLSearchParams();
+  if (editing) query.set('install', editing.id);
+  if (next === 'settings') query.set('tab', 'settings');
+  const qs = query.toString();
+  return adminPath(qs ? `/theme/editor?${qs}` : '/theme/editor');
+};
+---
+
+<AdminLayout title="Theme editor" active="theme">
+  {
+    !editing || !entry || !manifest ? (
+      <div class="stack">
+        <div class="ph">
+          <div>
+            <h1>Theme editor</h1>
+            <p class="sub">No draft yet</p>
+          </div>
+        </div>
+        {notice && <Alert tone="success">{notice}</Alert>}
+        {error && <Alert tone="error">{error}</Alert>}
+        <section class="card">
+          <div class="card-b">
+            <p>Create a draft from {live ? 'the live theme' : 'the default theme'} before editing.</p>
+          </div>
+          <div class="card-f">
+            <form method="POST" action={adminApiPath('/theme')}>
+              <input type="hidden" name="_action" value="create_draft" />
+              <input type="hidden" name="return_to" value="/theme/editor" />
+              <Button type="submit">Use as draft</Button>
+            </form>
+          </div>
+        </section>
+      </div>
+    ) : (
+      <>
+      <form class="sp-shell" method="POST" action={adminApiPath('/theme')} enctype="multipart/form-data" data-theme-form>
+        <input type="hidden" name="_action" value="save" />
+        <input type="hidden" name="install" value={editing.id} />
+        <input type="hidden" name="return_to" value="/theme/editor" />
+        <button type="submit" name="_op" value="save" tabindex="-1" aria-hidden="true" class="vh">Save</button>
+
+        <header class="sp-editor-bar">
+          <Button href={adminPath('/theme')} variant="secondary" size="sm">Exit</Button>
+          <h1>{editing.name}</h1>
+          <span class="s2">{saved && !notice ? 'Draft saved' : `Draft saved ${formatDate(editing.updatedAt)}`}</span>
+          <div class="grow">
+            <Button href={adminPath(`/theme/preview?install=${encodeURIComponent(editing.id)}`)} variant="secondary" size="sm">Preview</Button>
+            <button type="button" class="btn btn-p" data-open-publish>Publish</button>
+          </div>
+        </header>
+
+        {notice && <Alert tone="success">{notice}</Alert>}
+        {error && <Alert tone="error">{error}</Alert>}
+
+        <div class="sp-editor-body">
+          <aside class="sp-editor-side">
+            <nav class="sp-editor-tabs" aria-label="Editor panels">
+              <a href={paneHref('sections')} aria-current={tab === 'sections' ? 'page' : undefined}>Sections</a>
+              <a href={paneHref('settings')} aria-current={tab === 'settings' ? 'page' : undefined}>Theme settings</a>
+            </nav>
+
+            <div class="sp-editor-pane" hidden={tab !== 'sections'}>
+              <label class="f">
+                <span>Name</span>
+                <input class="in" type="text" name="name" value={editing.name} maxlength="60" />
+              </label>
+              <label class="f">
+                <span>Theme</span>
+                <select class="sel" name="theme_id">
+                  {themeChoices.map((choice) => (
+                    <option value={choice.id} selected={choice.id === entry.id}>{choice.name}</option>
+                  ))}
+                </select>
+              </label>
+              <p class="s2">Drag a section by its handle, or use Up and Down. With no sections, the home page shows the product catalog.</p>
+              <ol data-sections>
+                {
+                  editing.sections.map((section, index) => {
+                    const def = manifest.sections[section.type];
+                    if (!def) return null;
+                    return (
+                      <li class="sp-section" data-section-item>
+                        <input type="hidden" name="order" value={section.id} />
+                        <input type="hidden" name={`type_${section.id}`} value={section.type} />
+                        <div class="sp-section-h">
+                          <span>
+                            <button type="button" data-drag-handle aria-label={`Drag ${def.label}`}>⋮⋮</button>
+                            <b>{def.label}</b>
+                          </span>
+                          <span class="acts">
+                            <button type="submit" name="_op" value={`up:${section.id}`} disabled={index === 0}>Up</button>
+                            <button type="submit" name="_op" value={`down:${section.id}`} disabled={index === editing.sections.length - 1}>Down</button>
+                            <button type="submit" name="_op" value={`remove:${section.id}`}>Remove</button>
+                          </span>
+                        </div>
+                        {
+                          def.schema.map((field) => (
+                            <ThemeField
+                              field={field}
+                              name={sectionFieldName(section.id, field.id)}
+                              value={displayValue(field, section.settings[field.id], manifest)}
+                              manifest={manifest}
+                              categories={categories}
+                              imageBase={imageBase}
+                            />
+                          ))
+                        }
+                      </li>
+                    );
+                  })
+                }
+              </ol>
+              {editing.sections.length === 0 && <p class="s2">No sections yet.</p>}
+              {
+                editing.sections.length < MAX_SECTIONS && (
+                  <div class="acts">
+                    <label class="f">
+                      <span>Add a section</span>
+                      <select class="sel" name="add_type">
+                        {Object.entries(manifest.sections).map(([type, def]) => (
+                          <option value={type}>{def.label}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <Button type="submit" name="_op" value="add" variant="secondary" size="sm">Add</Button>
+                  </div>
+                )
+              }
+              <p class="s2">
+                Header and footer menus are edited in <a href={adminPath('/navigation')}>Navigation</a>. They apply when you save them there, not when you publish.
+              </p>
+              <Button type="submit" name="_op" value="save" variant="secondary">Save draft</Button>
+              <button type="submit" class="btn btn-d" form="delete-draft" data-confirm="Delete this draft?">Delete draft</button>
+            </div>
+
+            <div class="sp-editor-pane" hidden={tab !== 'settings'}>
+              {
+                manifest.settings_schema.map((field) => {
+                  const value = displayValue(field, editing.settings[field.id], manifest);
+                  const swatch = field.type === 'color' && typeof value === 'string' ? value : '';
+                  return (
+                    <div>
+                      {
+                        swatch && (
+                          <div class="sp-swatch">
+                            <span class="c" style={`background:${swatch}`}></span>
+                            <span>
+                              <b>{field.label}</b>
+                              <span class="hex">{swatch}</span>
+                            </span>
+                          </div>
+                        )
+                      }
+                      {
+                        field.type === 'font' && (
+                          <div class="sp-swatch">
+                            <span>
+                              <b>{field.label}</b>
+                            </span>
+                          </div>
+                        )
+                      }
+                      <ThemeField
+                        field={field}
+                        name={settingName(field.id)}
+                        value={value}
+                        manifest={manifest}
+                        categories={categories}
+                        imageBase={imageBase}
+                      />
+                    </div>
+                  );
+                })
+              }
+            </div>
+          </aside>
+          <div class="sp-editor-canvas">
+            <iframe title="Draft preview" src={previewSrc}></iframe>
+          </div>
+        </div>
+
+        <dialog id="publish-dialog" class="dialog">
+          <div class="card-h"><h2>Publish your draft?</h2></div>
+          <div class="card-b">
+            <p>Shoppers see these changes right away. The current live version stays under Versions.</p>
+          </div>
+          <div class="card-f">
+            <button type="button" class="btn btn-s" data-close-publish>Keep editing</button>
+            <Button type="submit" name="_op" value="publish">Publish now</Button>
+          </div>
+        </dialog>
+      </form>
+      <form id="delete-draft" method="POST" action={adminApiPath('/theme')}>
+        <input type="hidden" name="_action" value="delete_draft" />
+        <input type="hidden" name="install" value={editing.id} />
+        <input type="hidden" name="return_to" value="/theme" />
+      </form>
+      </>
+    )
+  }
+  <script>
+    // @ts-nocheck -- plain client script, same behaviour as the previous theme editor
+    const list = document.querySelector('[data-sections]');
+    if (list) {
+      let dragged = null;
+      for (const handle of list.querySelectorAll('[data-drag-handle]')) {
+        const item = handle.closest('li');
+        handle.addEventListener('mousedown', () => {
+          if (item) item.draggable = true;
+        });
+      }
+      list.addEventListener('dragstart', (event) => {
+        const item = event.target instanceof Element ? event.target.closest('li[data-section-item]') : null;
+        if (!item || !(event instanceof DragEvent) || !event.dataTransfer) return;
+        dragged = item;
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', '');
+        item.classList.add('opacity-50');
+      });
+      list.addEventListener('dragover', (event) => {
+        if (!dragged || !(event.target instanceof Element)) return;
+        event.preventDefault();
+        const over = event.target.closest('li[data-section-item]');
+        if (!over || over === dragged) return;
+        const box = over.getBoundingClientRect();
+        const after = event.clientY > box.top + box.height / 2;
+        over.parentNode?.insertBefore(dragged, after ? over.nextSibling : over);
+      });
+      list.addEventListener('dragend', () => {
+        if (!dragged) return;
+        dragged.classList.remove('opacity-50');
+        dragged.draggable = false;
+        dragged = null;
+      });
+    }
+    for (const el of document.querySelectorAll('[data-confirm]')) {
+      el.addEventListener('click', (event) => {
+        const message = el.getAttribute('data-confirm');
+        if (message && !confirm(message)) event.preventDefault();
+      });
+    }
+    const publish = document.getElementById('publish-dialog');
+    document.querySelector('[data-open-publish]')?.addEventListener('click', () => {
+      if (publish instanceof HTMLDialogElement) publish.showModal();
+    });
+    document.querySelector('[data-close-publish]')?.addEventListener('click', () => {
+      if (publish instanceof HTMLDialogElement) publish.close();
+    });
+  </script>
+</AdminLayout>

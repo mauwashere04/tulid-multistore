@@ -129,17 +129,18 @@ const addressLines = ship
         </div>
       </Card>
       <Card title="Contact">
-        <p><span class="s2">Email</span><br /><a class="rl" href={`mailto:${email}`}>{email}</a></p>
-        {ship?.phone && <p><span class="s2">Mobile</span><br />{ship.phone}</p>}
-        {
-          addressLines.length > 0 && (
-            <div>
-              <p class="s2">Default address</p>
-              <p>{addressLines.map((line) => <span>{line}<br /></span>)}</p>
-            </div>
-          )
-        }
+        <div class="sp-kv">
+          <div><span>Email</span><span><a class="rl" href={`mailto:${email}`}>{email}</a></span></div>
+          <div><span>Mobile</span><span>{ship?.phone || '—'}</span></div>
+        </div>
       </Card>
+      {
+        addressLines.length > 0 && (
+          <Card title="Default address">
+            <p>{addressLines.map((line) => <span>{line}<br /></span>)}</p>
+          </Card>
+        )
+      }
     </div>
   </div>
 </AdminLayout>

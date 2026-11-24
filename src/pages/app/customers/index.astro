@@ -109,10 +109,20 @@ function initials(email: string): string {
             { title: 'Add an email sign-up to your theme', detail: 'Collect subscribers before the first sale', action: 'Theme', href: adminPath('/theme') },
           ]}
         >
-          <div slot="sample">
-            <p class="s2">What you will see per customer <Badge tone="wa">Sample</Badge></p>
-            <p><span class="logo-s" aria-hidden="true">ML</span> <b>Maria Lopez</b> ₱3,540.00</p>
-            <p class="s2">2 orders · last on 2 Nov</p>
+          <div slot="sample" class="sp-sample">
+            <div class="sp-sample-h">
+              <h2>What a new order looks like</h2>
+              <Badge tone="wa">Sample</Badge>
+            </div>
+            <section class="card">
+              <div class="card-b">
+                <p><b>#1001</b> <span>₱1,875.00</span></p>
+                <p class="s2">Stoneware mug × 2</p>
+                <p class="s2">Glass jar with bamboo lid × 1</p>
+                <p><b>₱1,875.00</b></p>
+                <p><Badge tone="ok">Paid</Badge> <Badge tone="wa">Unfulfilled</Badge></p>
+              </div>
+            </section>
           </div>
         </EmptyState>
       ) : (
@@ -178,9 +188,9 @@ function initials(email: string): string {
                           </div>
                         </div>
                       </td>
-                      <td class="n">{customer.orders}</td>
+                      <td class="n desk">{customer.orders}</td>
                       <td class="n money">{formatPrice(customer.lifetime_cents)}</td>
-                      <td>{formatDate(customer.last_order, { dateStyle: 'medium' }, timeZone)}</td>
+                      <td class="sub">{formatDate(customer.last_order, { dateStyle: 'medium' }, timeZone)}</td>
                       <td class="st">
                         {customer.orders > 1 ? <Badge tone="ok">Repeat</Badge> : <Badge tone="inf">New</Badge>}
                       </td>

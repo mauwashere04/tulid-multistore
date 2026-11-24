@@ -1,0 +1,152 @@
+---
+export const prerender = false;
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import Alert from '../../../components/sp/Alert.astro';
+import Badge from '../../../components/sp/Badge.astro';
+import Button from '../../../components/sp/Button.astro';
+import { formatDate } from '../../../config';
+import { tenantDb } from '../../../features/tenant/context';
+import { listInstalls } from '../../../features/theme/db';
+import { sectionFieldName, settingName } from '../../../features/theme/editor';
+import { THEMES } from '../../../themes/registry';
+import { getTheme } from '../../../themes/resolve';
+import { adminApiPath, adminPath } from '../../../config/addressing';
+
+const installs = await listInstalls(tenantDb());
+const wanted = Astro.url.searchParams.get('install');
+const notice = Astro.url.searchParams.get('notice');
+const error = Astro.url.searchParams.get('error');
+const selected = installs.find((install) => install.id === wanted) ?? installs.find((install) => install.role === 'draft') ?? installs[0] ?? null;
+const publishing = selected?.role === 'draft' ? selected : null;
+const publishingEntry = publishing ? getTheme(publishing.themeId) : null;
+const themeName = (id: string) => THEMES[id]?.manifest.name ?? id;
+---
+
+<AdminLayout title="Version history" active="theme">
+  <div class="stack">
+    <div class="ph">
+      <div>
+        <p class="s2"><a href={adminPath('/theme')}>Theme</a></p>
+        <h1>Version history</h1>
+        {selected && <p class="sub">{themeName(selected.themeId)}</p>}
+      </div>
+    </div>
+    {notice && <Alert tone="success">{notice}</Alert>}
+    {error && <Alert tone="error">{error}</Alert>}
+
+    <div class="split">
+      <section class="card">
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Status</th>
+                <th>Updated</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {
+                installs.map((install) => (
+                  <tr>
+                    <td class="k">
+                      <a class="rl" href={adminPath(`/theme/versions?install=${encodeURIComponent(install.id)}`)}>{install.name}</a>
+                    </td>
+                    <td class="st">
+                      {install.role === 'live' ? <Badge tone="ok">Live</Badge> : <Badge tone="wa">Draft</Badge>}
+                    </td>
+                    <td class="sub">{formatDate(install.updatedAt)}</td>
+                    <td class="acts">
+                      {
+                        install.role === 'draft' && (
+                          <div class="acts">
+                            <Button href={adminPath(`/theme/editor?install=${encodeURIComponent(install.id)}`)} variant="secondary" size="sm">Edit draft</Button>
+                            <Button href={adminPath(`/theme/versions?install=${encodeURIComponent(install.id)}`)} variant="secondary" size="sm">Publish</Button>
+                            <form method="POST" action={adminApiPath('/theme')}>
+                              <input type="hidden" name="_action" value="delete_draft" />
+                              <input type="hidden" name="install" value={install.id} />
+                              <input type="hidden" name="return_to" value="/theme/versions" />
+                              <button type="submit" class="btn btn-d btn-sm" data-confirm="Delete this draft?">Delete draft</button>
+                            </form>
+                          </div>
+                        )
+                      }
+                    </td>
+                  </tr>
+                ))
+              }
+              {installs.length === 0 && (
+                <tr class="empty-row"><td colspan="4">No theme install yet. Create a draft from the theme gallery.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {
+        publishing && publishingEntry && (
+          <section class="card">
+            <div class="card-h"><h2>Publish your draft?</h2></div>
+            <div class="card-b stack">
+              <p><b>{publishing.name}</b></p>
+              <p class="s2">{themeName(publishing.themeId)} · updated {formatDate(publishing.updatedAt)}</p>
+              <p>Shoppers see these changes right away. The current live version stays under Versions.</p>
+            </div>
+            <form method="POST" action={adminApiPath('/theme')} class="card-f">
+              <input type="hidden" name="_action" value="save" />
+              <input type="hidden" name="install" value={publishing.id} />
+              <input type="hidden" name="return_to" value="/theme/versions" />
+              <input type="hidden" name="name" value={publishing.name} />
+              <input type="hidden" name="theme_id" value={publishing.themeId} />
+              {
+                publishingEntry.manifest.settings_schema.map((field) => {
+                  const value = publishing.settings[field.id];
+                  if (field.type === 'image' || field.type === 'menu' || value == null) return null;
+                  if (field.type === 'toggle') {
+                    return value === true ? <input type="hidden" name={settingName(field.id)} value="1" /> : null;
+                  }
+                  return <input type="hidden" name={settingName(field.id)} value={String(value)} />;
+                })
+              }
+              {
+                publishing.sections.map((section) => (
+                  <>
+                    <input type="hidden" name="order" value={section.id} />
+                    <input type="hidden" name={`type_${section.id}`} value={section.type} />
+                    {
+                      Object.entries(section.settings).map(([key, value]) =>
+                        value == null ? null : <input type="hidden" name={sectionFieldName(section.id, key)} value={String(value)} />,
+                      )
+                    }
+                  </>
+                ))
+              }
+              <Button href={adminPath(`/theme/editor?install=${encodeURIComponent(publishing.id)}`)} variant="secondary">Keep editing</Button>
+              <Button type="submit" name="_op" value="publish">Publish now</Button>
+            </form>
+          </section>
+        )
+      }
+      {
+        selected?.role === 'live' && (
+          <section class="card">
+            <div class="card-h"><h2>{selected.name}</h2></div>
+            <div class="card-b stack">
+              <p><Badge tone="ok">Live</Badge></p>
+              <p class="s2">{themeName(selected.themeId)} · published {formatDate(selected.updatedAt)}</p>
+            </div>
+          </section>
+        )
+      }
+    </div>
+  </div>
+  <script>
+    for (const el of document.querySelectorAll('[data-confirm]')) {
+      el.addEventListener('click', (event) => {
+        const message = el.getAttribute('data-confirm');
+        if (message && !confirm(message)) event.preventDefault();
+      });
+    }
+  </script>
+</AdminLayout>

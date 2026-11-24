@@ -194,8 +194,12 @@ const post = adminApiPath(`/orders/${order.public_id}`);
 
     <div class="split">
       <div class="stack">
-        <Card title="Items">
-          <p>{fulfilled ? <Badge tone="ok">Fulfilled</Badge> : <Badge tone="wa">Unfulfilled</Badge>}</p>
+        <section class="card">
+          <div class="card-h">
+            <h2>Items</h2>
+            {fulfilled ? <Badge tone="ok">Fulfilled</Badge> : <Badge tone="wa">Unfulfilled</Badge>}
+          </div>
+          <div class="card-b">
           <div class="tbl-wrap">
             <table class="tbl">
               <thead>
@@ -261,7 +265,7 @@ const post = adminApiPath(`/orders/${order.public_id}`);
               Line items total {formatPrice(itemsTotalCents, order.currency)} differs from the order total — verify against the payment provider.
             </Alert>
           )}
-          <div slot="footer" class="stack">
+          <div class="stack">
             {labelUnreconciled && labelRecord && (
               <div>
                 <Alert tone="warning">A purchased label is not reflected on this order</Alert>
@@ -295,10 +299,7 @@ const post = adminApiPath(`/orders/${order.public_id}`);
             )}
             {fulfilled ? (
               <div class="stack">
-                <p>
-                  <Badge tone="ok">Fulfilled</Badge>
-                  {order.fulfilled_at && <span class="s2"> · {formatDate(order.fulfilled_at, undefined, timeZone)}</span>}
-                </p>
+                {order.fulfilled_at && <p class="s2">Fulfilled {formatDate(order.fulfilled_at, undefined, timeZone)}</p>}
                 {order.tracking_number && (
                   <p>
                     {carrierName(order.tracking_carrier)} ·{' '}
@@ -306,10 +307,6 @@ const post = adminApiPath(`/orders/${order.public_id}`);
                   </p>
                 )}
                 {order.label_url && <Button href={order.label_url} variant="ghost" size="sm" target="_blank" rel="noopener">Shipping label (PDF)</Button>}
-                <form method="POST" action={post}>
-                  <input type="hidden" name="_action" value="unfulfill" />
-                  <Button type="submit" variant="danger" size="sm">Mark unfulfilled</Button>
-                </form>
               </div>
             ) : (
               <div class="stack">
@@ -390,12 +387,6 @@ const post = adminApiPath(`/orders/${order.public_id}`);
                     )}
                   </div>
                 )}
-                <form method="POST" action={post} class="stack">
-                  <input type="hidden" name="_action" value="fulfill" />
-                  <Select id="carrier" name="carrier" label="Carrier" options={CARRIERS.map((c) => ({ value: c.code, label: c.name }))} />
-                  <TextInput id="tracking_number" name="tracking_number" label="Tracking #" />
-                  <Button type="submit">Mark as fulfilled</Button>
-                </form>
               </div>
             )}
             {labelAttempts.length > 0 && (
@@ -424,7 +415,36 @@ const post = adminApiPath(`/orders/${order.public_id}`);
               </details>
             )}
           </div>
-        </Card>
+          </div>
+          <div class="card-f">
+            {
+              fulfilled ? (
+                <form method="POST" action={post}>
+                  <input type="hidden" name="_action" value="unfulfill" />
+                  <Button type="submit" variant="danger" size="sm">Mark unfulfilled</Button>
+                </form>
+              ) : (
+                <>
+                  <button type="button" class="btn btn-p" data-open-fulfil>Fulfil order</button>
+                  <dialog id="fulfil-dialog" class="dialog">
+                    <form method="POST" action={post}>
+                      <div class="card-h"><h2>Mark as fulfilled</h2></div>
+                      <div class="card-b stack">
+                        <input type="hidden" name="_action" value="fulfill" />
+                        <Select id="carrier" name="carrier" label="Carrier" options={CARRIERS.map((c) => ({ value: c.code, label: c.name }))} />
+                        <TextInput id="tracking_number" name="tracking_number" label="Tracking #" />
+                      </div>
+                      <div class="card-f">
+                        <button type="button" class="btn btn-s" data-close-fulfil>Cancel</button>
+                        <Button type="submit">Mark as fulfilled</Button>
+                      </div>
+                    </form>
+                  </dialog>
+                </>
+              )
+            }
+          </div>
+        </section>
 
         <Card title="Payment">
           <p><Badge tone={paymentTone}>{paymentText}</Badge></p>
@@ -452,19 +472,31 @@ const post = adminApiPath(`/orders/${order.public_id}`);
 
       <div class="stack">
         <Card title="Customer">
-          {order.email ? (
-            <p><a class="rl" href={adminPath(`/customers/${encodeURIComponent(order.email)}`)}>{order.email}</a></p>
-          ) : (
-            <p>—</p>
-          )}
-          {ship?.phone && <p><span class="s2">Mobile</span><br />{ship.phone}</p>}
-          {order.email && (
-            <p>
-              <a class="rl" href={adminPath(`/customers/${encodeURIComponent(order.email)}`)}>
-                {customerOrders} order{customerOrders === 1 ? '' : 's'}
-              </a>
-            </p>
-          )}
+          <div class="sp-kv">
+            <div>
+              <span>Email</span>
+              <span>
+                {order.email ? (
+                  <a class="rl" href={adminPath(`/customers/${encodeURIComponent(order.email)}`)}>{order.email}</a>
+                ) : (
+                  '—'
+                )}
+              </span>
+            </div>
+            <div><span>Mobile</span><span>{ship?.phone || '—'}</span></div>
+            {
+              order.email && (
+                <div>
+                  <span>Orders</span>
+                  <span>
+                    <a class="rl" href={adminPath(`/customers/${encodeURIComponent(order.email)}`)}>
+                      {customerOrders} order{customerOrders === 1 ? '' : 's'}
+                    </a>
+                  </span>
+                </div>
+              )
+            }
+          </div>
         </Card>
         {ship && (
           <Card title="Ship to">
@@ -489,4 +521,13 @@ const post = adminApiPath(`/orders/${order.public_id}`);
       </div>
     </div>
   </div>
+  <script>
+    const fulfil = document.getElementById('fulfil-dialog');
+    document.querySelector('[data-open-fulfil]')?.addEventListener('click', () => {
+      if (fulfil instanceof HTMLDialogElement) fulfil.showModal();
+    });
+    document.querySelector('[data-close-fulfil]')?.addEventListener('click', () => {
+      if (fulfil instanceof HTMLDialogElement) fulfil.close();
+    });
+  </script>
 </AdminLayout>

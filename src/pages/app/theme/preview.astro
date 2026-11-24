@@ -1,0 +1,95 @@
+---
+export const prerender = false;
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import Button from '../../../components/sp/Button.astro';
+import { tenantDb } from '../../../features/tenant/context';
+import { listInstalls } from '../../../features/theme/db';
+import { sectionFieldName, settingName } from '../../../features/theme/editor';
+import { getTheme } from '../../../themes/resolve';
+import { adminApiPath, adminPath } from '../../../config/addressing';
+
+const installs = await listInstalls(tenantDb());
+const wanted = Astro.url.searchParams.get('install');
+const drafts = installs.filter((install) => install.role === 'draft');
+const draft = installs.find((install) => install.id === wanted && install.role === 'draft') ?? drafts[0] ?? null;
+const entry = draft ? getTheme(draft.themeId) : null;
+const src = draft
+  ? adminPath(`/preview/?preview_install=${encodeURIComponent(draft.id)}&t=${Date.now()}`)
+  : '';
+const back = draft
+  ? adminPath(`/theme/editor?install=${encodeURIComponent(draft.id)}`)
+  : adminPath('/theme/editor');
+---
+
+<AdminLayout title="Preview" active="theme">
+  <div class="sp-shell">
+    <header class="sp-preview-bar">
+      <Button href={back} variant="secondary" size="sm">Back to editor</Button>
+      <h1>Previewing draft</h1>
+      <span>Shoppers still see the live theme</span>
+      <div class="grow">
+        <div class="sp-segmented" role="group" aria-label="Preview size">
+          <button type="button" aria-pressed="true" data-frame="1440">Desktop</button>
+          <button type="button" aria-pressed="false" data-frame="390">Mobile</button>
+        </div>
+        {
+          draft && entry && (
+            <form method="POST" action={adminApiPath('/theme')}>
+              <input type="hidden" name="_action" value="save" />
+              <input type="hidden" name="_op" value="publish" />
+              <input type="hidden" name="install" value={draft.id} />
+              <input type="hidden" name="return_to" value="/theme/preview" />
+              <input type="hidden" name="name" value={draft.name} />
+              <input type="hidden" name="theme_id" value={draft.themeId} />
+              {
+                entry.manifest.settings_schema.map((field) => {
+                  const value = draft.settings[field.id];
+                  if (field.type === 'image' || field.type === 'menu' || value == null) return null;
+                  if (field.type === 'toggle') {
+                    return value === true ? <input type="hidden" name={settingName(field.id)} value="1" /> : null;
+                  }
+                  return <input type="hidden" name={settingName(field.id)} value={String(value)} />;
+                })
+              }
+              {
+                draft.sections.map((section) => (
+                  <>
+                    <input type="hidden" name="order" value={section.id} />
+                    <input type="hidden" name={`type_${section.id}`} value={section.type} />
+                    {
+                      Object.entries(section.settings).map(([key, value]) =>
+                        value == null ? null : <input type="hidden" name={sectionFieldName(section.id, key)} value={String(value)} />,
+                      )
+                    }
+                  </>
+                ))
+              }
+              <Button type="submit">Publish</Button>
+            </form>
+          )
+        }
+      </div>
+    </header>
+    <div class="sp-preview-stage">
+      {
+        draft ? (
+          <iframe class="sp-preview-frame" title="Draft preview" src={src} style="width:1440px;max-width:100%"></iframe>
+        ) : (
+          <p>No draft to preview yet.</p>
+        )
+      }
+    </div>
+  </div>
+  <script>
+    const frame = document.querySelector('.sp-preview-frame');
+    for (const btn of document.querySelectorAll('[data-frame]')) {
+      btn.addEventListener('click', () => {
+        for (const other of document.querySelectorAll('[data-frame]')) other.setAttribute('aria-pressed', 'false');
+        btn.setAttribute('aria-pressed', 'true');
+        if (frame instanceof HTMLIFrameElement) {
+          frame.style.width = `${btn.getAttribute('data-frame') || '1440'}px`;
+        }
+      });
+    }
+  </script>
+</AdminLayout>

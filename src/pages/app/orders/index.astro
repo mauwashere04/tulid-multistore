@@ -306,12 +306,20 @@ function methodLabel(method: string | null): string {
             { title: 'Set shipping rates', detail: 'So checkout can show a delivery fee', action: 'Shipping', href: adminPath('/shipping') },
           ]}
         >
-          <div slot="sample">
-            <p class="s2">What a new order looks like <Badge tone="wa">Sample</Badge></p>
-            <p><b>#1001</b> <span>₱1,875.00</span></p>
-            <p class="s2">Stoneware mug × 2</p>
-            <p class="s2">Glass jar with bamboo lid × 1</p>
-            <p><Badge tone="ok">Paid</Badge> <Badge tone="wa">Unfulfilled</Badge></p>
+          <div slot="sample" class="sp-sample">
+            <div class="sp-sample-h">
+              <h2>What a new order looks like</h2>
+              <Badge tone="wa">Sample</Badge>
+            </div>
+            <section class="card">
+              <div class="card-b">
+                <p><b>#1001</b> <span>₱1,875.00</span></p>
+                <p class="s2">Stoneware mug × 2</p>
+                <p class="s2">Glass jar with bamboo lid × 1</p>
+                <p><b>₱1,875.00</b></p>
+                <p><Badge tone="ok">Paid</Badge> <Badge tone="wa">Unfulfilled</Badge></p>
+              </div>
+            </section>
           </div>
         </EmptyState>
       ) : (
@@ -364,12 +372,9 @@ function methodLabel(method: string | null): string {
                     return (
                       <tr>
                         <td class="k">
-                          <div class="nm">
-                            <a class="rl" href={adminPath(`/orders/${order.public_id}`)}>#{num}</a>
-                            <div class="s2">{formatDate(order.created_at, undefined, timeZone)}</div>
-                          </div>
+                          <a class="rl" href={adminPath(`/orders/${order.public_id}`)}>#{num}</a>
                         </td>
-                        <td>
+                        <td class="sub">
                           {who || order.email ? (
                             order.email ? (
                               <a class="rl" href={adminPath(`/customers/${encodeURIComponent(order.email)}`)}>{who || order.email}</a>
@@ -379,17 +384,17 @@ function methodLabel(method: string | null): string {
                           ) : (
                             '—'
                           )}
-                          {who && order.email && <div class="s2">{order.email}</div>}
+                          {who && order.email && <div class="s2 desk">{order.email}</div>}
                         </td>
-                        <td>{formatDate(order.created_at, undefined, timeZone)}</td>
+                        <td class="sub">{formatDate(order.created_at, undefined, timeZone)}</td>
                         <td class="st">
                           <Badge tone={paymentTone(order)}>{paymentText(order)}</Badge>
-                          {method && <div class="s2">{method}</div>}
+                          {method && <div class="s2 desk">{method}</div>}
                         </td>
                         <td class="st">
                           {order.fulfillment_status === 'fulfilled' ? <Badge tone="ok">Fulfilled</Badge> : <Badge tone="wa">Unfulfilled</Badge>}
                         </td>
-                        <td class="n">{itemQty.get(order.id) ?? 0}</td>
+                        <td class="n desk">{itemQty.get(order.id) ?? 0}</td>
                         <td class="n money">{formatPrice(order.amount_total_cents, order.currency)}</td>
                       </tr>
                     );

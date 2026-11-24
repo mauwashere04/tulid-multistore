@@ -41,10 +41,20 @@ export const prerender = false;
 const IMAGE_FIELD = /^(s_[a-z][a-z0-9_]*|sec_[A-Za-z0-9_-]{1,40}_[a-z][a-z0-9_]*)$/;
 const MAX_UPLOADS = 10;
 
-const back = (redirect: APIContext['redirect'], id: string | null, params: Record<string, string>) => {
+const THEME_RETURNS = new Set(['/theme', '/theme/editor', '/theme/versions']);
+
+const back = (
+  redirect: APIContext['redirect'],
+  id: string | null,
+  params: Record<string, string>,
+  formData: FormData,
+) => {
+  const requested = String(formData.get('return_to') ?? '');
+  const path = THEME_RETURNS.has(requested) ? requested : '/theme';
   const query = new URLSearchParams(params);
   if (id) query.set('install', id);
-  return redirect(adminPath(`/theme?${query}`), 303);
+  const qs = query.toString();
+  return redirect(adminPath(qs ? `${path}?${qs}` : path), 303);
 };
 
 export const POST: APIRoute = async ({ request, redirect, locals }) => {
@@ -80,22 +90,22 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
             sections: defaultSectionsFor(entry.manifest),
           },
     );
-    if (!created) return back(redirect, live?.id ?? null, { error: 'Delete a draft first: a store keeps at most 5.' });
+    if (!created) return back(redirect, live?.id ?? null, { error: 'Delete a draft first: a store keeps at most 5.' }, form);
     await audit(actor, 'theme_draft_created', id, { from: live?.id ?? null, themeId: entry.id }, request);
-    return back(redirect, id, { notice: 'Draft created. Edit it, preview it, then publish.' });
+    return back(redirect, id, { notice: 'Draft created. Edit it, preview it, then publish.' }, form);
   }
 
   if (action === 'delete_draft') {
     const removed = await deleteDraft(db, installId);
     if (removed) await audit(actor, 'theme_draft_deleted', installId, undefined, request);
-    return back(redirect, null, removed ? { notice: 'Draft deleted.' } : { error: 'That draft no longer exists.' });
+    return back(redirect, null, removed ? { notice: 'Draft deleted.' } : { error: 'That draft no longer exists.' }, form);
   }
 
   if (action !== 'save') return new Response('Unknown action', { status: 400 });
 
   const existing = await getInstall(db, installId);
   if (!existing || existing.role !== 'draft') {
-    return back(redirect, null, { error: 'Only a draft can be edited. Create a draft from the live theme first.' });
+    return back(redirect, null, { error: 'Only a draft can be edited. Create a draft from the live theme first.' }, form);
   }
 
   // Uploads first: each valid image is stored under this store's theme/ prefix (the storage layer adds t/<slug>/).
@@ -133,7 +143,7 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
     sections: result.sections,
   };
   if (!(await saveDraft(db, installId, content))) {
-    return back(redirect, null, { error: 'That draft no longer exists.' });
+    return back(redirect, null, { error: 'That draft no longer exists.' }, form);
   }
   await audit(
     actor,
@@ -148,12 +158,12 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
     .join(' ');
 
   if (op.kind !== 'publish') {
-    return back(redirect, installId, warnings ? { saved: '1', error: warnings } : { saved: '1' });
+    return back(redirect, installId, warnings ? { saved: '1', error: warnings } : { saved: '1' }, form);
   }
 
   const previousLive = await liveInstallId(db);
   if (!(await publishDraft(db, installId))) {
-    return back(redirect, null, { error: 'That draft is no longer available to publish.' });
+    return back(redirect, null, { error: 'That draft is no longer available to publish.' }, form);
   }
   await audit(
     actor,
@@ -169,5 +179,5 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
   } catch {
     notice = 'Published, but the page cache could not be cleared; it will refresh on its own shortly.';
   }
-  return back(redirect, installId, warnings ? { notice, error: warnings } : { notice });
+  return back(redirect, installId, warnings ? { notice, error: warnings } : { notice }, form);
 };

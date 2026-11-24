@@ -160,18 +160,22 @@ function seedBatch(db: DatabaseSync): void {
       `INSERT INTO admin_users (id, tenant_id, email, role, status, credential_version)
        VALUES (?, ?, ?, 'owner', 'active', 1)`,
     ).run(BATCH.userId, id, BATCH.owner);
-    const order = db.prepare(
-      `INSERT INTO orders (
-         tenant_id, provider_session_id, email, amount_total_cents, currency, status, created_at, public_id,
+    const clash = db.prepare('SELECT COUNT(*) AS n FROM orders WHERE id IN (2, 3, 4, 5, 6)').get() as { n: number };
+    const fixedIds = clash.n === 0;
+    const orderSql = `tenant_id, provider_session_id, email, amount_total_cents, currency, status, created_at, public_id,
          fulfillment_status, fulfilled_at, shipping_cents, ship_address, payment_method, provider_refunded_cents,
-         shipping_label, delivery_method
-       ) VALUES (?, ?, ?, ?, 'php', 'paid', ?, ?, ?, ?, ?, ?, 'stripe', ?, 'Standard', 'shipping')`,
+         shipping_label, delivery_method`;
+    const order = db.prepare(
+      fixedIds
+        ? `INSERT INTO orders (id, ${orderSql}) VALUES (?, ?, ?, ?, ?, 'php', 'paid', ?, ?, ?, ?, ?, ?, 'stripe', ?, 'Standard', 'shipping')`
+        : `INSERT INTO orders (${orderSql}) VALUES (?, ?, ?, ?, 'php', 'paid', ?, ?, ?, ?, ?, ?, 'stripe', ?, 'Standard', 'shipping')`,
     );
     const item = db.prepare(
       `INSERT INTO order_items (tenant_id, order_id, product_id, name, price_cents, quantity)
        SELECT ?, ?, id, ?, ?, ? FROM products WHERE tenant_id = ? AND slug = ?`,
     );
     const place = (
+      rowId: number,
       key: string,
       daysAgo: number,
       email: string,
@@ -181,26 +185,28 @@ function seedBatch(db: DatabaseSync): void {
       who: string,
       city: string,
     ) => {
-      const row = order.run(
+      const values = [
         id,
         `b5-${key}`,
         email,
         cents,
         stamp(daysAgo),
-        `ord_b5aaaaaa${key}`,
+        `b5e2e5${key}`.padStart(32, '0'),
         fulfillment,
         fulfillment === 'fulfilled' ? stamp(daysAgo) : null,
         0,
         ship(who, city, '09170000001'),
         refunded,
-      );
+      ];
+      const row = fixedIds ? order.run(rowId, ...values) : order.run(...values);
       item.run(id, Number(row.lastInsertRowid), 'Batch Mug', cents, 1, id, 'batch-mug');
     };
-    place('01', 1, 'aya.batch5@e2e.test', 3600, 'unfulfilled', 0, 'Aya Reyes', 'Quezon City');
-    place('02', 2, 'aya.batch5@e2e.test', 1800, 'unfulfilled', 0, 'Aya Reyes', 'Quezon City');
-    place('03', 4, 'ben.batch5@e2e.test', 2400, 'fulfilled', 0, 'Ben Cruz', 'Makati');
-    place('04', 6, 'cam.batch5@e2e.test', 5400, 'unfulfilled', 5400, 'Cam Santos', 'Pasig');
-    place('05', 9, 'dia.batch5@e2e.test', 4800, 'unfulfilled', 0, 'Dia Tan', 'Taguig');
+    // Row ids 2–6 display as #1001–#1005 (offset 1000, step 1). Legacy hex public ids so the token is not shown.
+    place(2, '01', 1, 'aya.batch5@e2e.test', 3600, 'unfulfilled', 0, 'Aya Reyes', 'Quezon City');
+    place(3, '02', 2, 'aya.batch5@e2e.test', 1800, 'unfulfilled', 0, 'Aya Reyes', 'Quezon City');
+    place(4, '03', 4, 'ben.batch5@e2e.test', 2400, 'fulfilled', 0, 'Ben Cruz', 'Makati');
+    place(5, '04', 6, 'cam.batch5@e2e.test', 5400, 'unfulfilled', 5400, 'Cam Santos', 'Pasig');
+    place(6, '05', 9, 'dia.batch5@e2e.test', 4800, 'unfulfilled', 0, 'Dia Tan', 'Taguig');
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -225,7 +231,7 @@ test.describe('design round 5a', () => {
       shots.push({ name: '09-orders', wide: await shot(page, 1440), narrow: await shot(page, 390) });
 
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto(`${BATCH.origin}/app/orders/ord_b5aaaaaa01`);
+      await page.goto(`${BATCH.origin}/app/orders/${'b5e2e501'.padStart(32, '0')}`);
       await page.waitForLoadState('load');
       await expect(page.getByRole('heading', { name: /^Order #/ })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Items', exact: true })).toBeVisible();
