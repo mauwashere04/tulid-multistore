@@ -62,7 +62,7 @@ export async function deliverAdminLink(opts: {
   }
   try {
     const storeName = (await getSetting(tenantDb(), 'store_name')) || getConfig().storeName;
-    await emailer.send(adminLinkEmail(opts.email, url, storeName, opts.kind, opts.kind === 'invite' ? '7 days' : '15 minutes'));
+    await emailer.send({ ...adminLinkEmail(opts.email, url, storeName, opts.kind, opts.kind === 'invite' ? '7 days' : '15 minutes'), category: 'auth' });
     return 'sent';
   } catch (err) {
     console.error('Admin link email failed:', err instanceof Error ? err.message : err);

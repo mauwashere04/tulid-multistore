@@ -232,41 +232,43 @@ async function issueCode(
 function deliver(audience: Audience, email: string, code: string, link: string, astro: AuthAstro): void {
   const slug = audience === 'operator' ? '_platform' : (astro.locals.tenant?.slug ?? '_account');
   if (devCapture()) captureLink({ slug, email, kind: 'login', url: link, code });
-  const work = sendCodeMail(email, code, link).catch((error) => {
+  const work = sendCodeMail(audience, email, code, link).catch((error) => {
     console.error(JSON.stringify({ event: 'code_undeliverable', message: error instanceof Error ? error.message : 'send failed' }));
   });
   const wait = astro.locals.cfContext?.waitUntil?.bind(astro.locals.cfContext);
   if (wait) wait(work);
 }
 
-async function sendCodeMail(email: string, code: string, link: string): Promise<void> {
+async function sendCodeMail(audience: Audience, email: string, code: string, link: string): Promise<void> {
   if (devCapture()) return;
-  const { provider, scope } = await authMailer();
+  const { provider, scope } = await authMailer(audience);
   if (!provider) {
     console.error(JSON.stringify({ event: 'code_undeliverable', reason: 'no email provider', scope }));
     return;
   }
   await provider.send({
     to: email,
+    category: audience === 'customer' ? 'customer' : 'auth',
     subject: 'Your sign-in code',
     text: `Your sign-in code is ${code}.\n\nCodes last 10 minutes and work once.\n\nThis page only opens the code form. It does not sign you in:\n${link}\n\nIf you didn't request this, you can ignore this email.`,
     html: `<p>Your sign-in code is <strong>${code}</strong>.</p><p>Codes last 10 minutes and work once.</p><p><a href="${link}">Enter your code</a></p>`,
   });
 }
 
-async function sendChangedMail(email: string, astro: AuthAstro): Promise<void> {
+async function sendChangedMail(audience: Audience, email: string, astro: AuthAstro): Promise<void> {
   const work = (async () => {
     if (devCapture()) {
       captureLink({ slug: astro.locals.tenant?.slug ?? '_platform', email, kind: 'login', url: 'password-changed' });
       return;
     }
-    const { provider, scope } = await authMailer();
+    const { provider, scope } = await authMailer(audience);
     if (!provider) {
       console.error(JSON.stringify({ event: 'password_notice_failed', reason: 'no email provider', scope }));
       return;
     }
     await provider.send({
       to: email,
+      category: audience === 'customer' ? 'customer' : 'auth',
       subject: 'Your password was changed',
       text: `Your password was just changed.\n\nIf this was not you, open the sign-in page and choose Forgot password.\n\nThis email does not contain your password.`,
       html: `<p>Your password was just changed.</p><p>If this was not you, open the sign-in page and choose Forgot password.</p><p>This email does not contain your password.</p>`,
@@ -562,7 +564,7 @@ async function saveNewPassword(audience: Audience, session: SessionRow, form: Fo
   if (resetting) {
     await deleteOtherSessions(audience, session.email, null);
     clearCookie(astro.cookies, audience, secureOf(astro.url));
-    await sendChangedMail(session.email, astro);
+    await sendChangedMail(audience, session.email, astro);
     return astro.redirect(`${paths(audience).login}?saved=1`, 303);
   }
   await setSessionPurpose(session.id, 'session');
@@ -582,7 +584,7 @@ async function changePassword(audience: Audience, session: SessionRow, form: For
   if (!check.ok) return 'Current password is incorrect.';
   await savePassword(session.email, await hashPassword(password, secret));
   await deleteOtherSessions(audience, session.email, session.id);
-  await sendChangedMail(session.email, astro);
+  await sendChangedMail(audience, session.email, astro);
   return 'ok';
 }
 

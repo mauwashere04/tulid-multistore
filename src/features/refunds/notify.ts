@@ -38,12 +38,13 @@ export async function sendRefundNotice(
   if (!emailer) return;
   try {
     const storeName = (await getSetting(tenantDb(), 'store_name')) || getConfig().storeName;
-    await emailer.send(
-      orderRefundedEmail(order, deltaCents, order.refunded_cents, storeName,
+    await emailer.send({
+      ...orderRefundedEmail(order, deltaCents, order.refunded_cents, storeName,
         await guestOrderUrl(tenantDb(), order.public_id, origin),
         // This store's own wording for the refund email (Admin → Emails); never throws, falls back to the built-in text.
         await loadEmailWording(tenantDb())),
-    );
+      category: 'order',
+    });
   } catch (err) {
     console.error('Refund email failed:', err);
   }

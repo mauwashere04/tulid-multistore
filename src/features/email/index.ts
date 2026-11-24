@@ -1,13 +1,14 @@
-import { platformDb, tenantDb } from '../tenant/context';
+import { currentTenant, platformDb, tenantDb } from '../tenant/context';
 import { env } from 'cloudflare:workers';
 import { getConfig } from '../../config';
+import { getPlan } from '../../config/plans';
 import { getStoreSettings, type StoreSettings } from '../settings/db';
 import { getSecret } from '../secrets/store';
 import type { EmailProvider } from './provider';
 import { createCloudflareEmail } from './cloudflare';
 import { createResendEmail } from './resend';
 import { createBrevoEmail } from './brevo';
-import { withDailyCap } from './dailyCap';
+import { PRIORITY_RESERVE, SHARED_STORE_DAILY_MAX, withDailyCap } from './dailyCap';
 import { createPlatformEmail, platformSender, type PlatformMailVars } from './platform';
 import { withOverflowQueue } from './queue';
 
@@ -40,9 +41,19 @@ function platformBrevo(s: StoreSettings, options: EmailProviderOptions): EmailPr
   const sender = platformSender(env as unknown as PlatformMailVars);
   if (!sender) return null;
   const storeName = s.emailFromName ?? s.storeName ?? getConfig().email.fromName;
+  const tenant = currentTenant();
+  let planEmails: number;
+  try {
+    planEmails = getPlan(tenant.plan).limits.emails;
+  } catch {
+    planEmails = getPlan('free').limits.emails;
+  }
   const capped = withDailyCap(
     createBrevoEmail(sender.apiKey, { email: sender.senderEmail, name: `${storeName} via Storepier`, replyTo: s.emailFrom }),
     platformDb(),
+    undefined,
+    undefined,
+    { reserve: PRIORITY_RESERVE, store: { tenantId: tenant.id, dailyLimit: Math.min(planEmails, SHARED_STORE_DAILY_MAX) } },
   );
   return options.overflow === 'throw' ? capped : withOverflowQueue(capped, tenantDb());
 }

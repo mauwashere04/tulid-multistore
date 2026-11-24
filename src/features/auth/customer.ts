@@ -66,7 +66,7 @@ export async function requestLogin(email: string, _origin?: string): Promise<voi
     try {
       const storeName = (await getSetting(tenantDb(), 'store_name')) || getConfig().storeName;
       // This store's own wording for the sign-in email (Admin → Emails); never throws, falls back to the built-in text.
-      await emailer.send(loginLinkEmail(addr, link, storeName, await loadEmailWording(tenantDb())));
+      await emailer.send({ ...loginLinkEmail(addr, link, storeName, await loadEmailWording(tenantDb())), category: 'customer' });
     } catch (err) {
       console.error('Login email failed:', err);
     }

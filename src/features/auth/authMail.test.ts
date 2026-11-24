@@ -16,7 +16,7 @@ describe('authMailer', () => {
       },
       platform: async () => platform,
     };
-    await expect(authMailer(deps)).resolves.toEqual({ provider: platform, scope: 'platform' });
+    await expect(authMailer('operator', deps)).resolves.toEqual({ provider: platform, scope: 'platform' });
     expect(storeCalls).toBe(0);
   });
 
@@ -31,7 +31,7 @@ describe('authMailer', () => {
         return provider();
       },
     };
-    await expect(authMailer(deps)).resolves.toEqual({ provider: store, scope: 'store' });
+    await expect(authMailer('admin', deps)).resolves.toEqual({ provider: store, scope: 'store' });
     expect(platformCalls).toBe(0);
   });
 
@@ -43,7 +43,7 @@ describe('authMailer', () => {
       },
       platform: async () => provider(),
     };
-    await expect(authMailer(deps)).resolves.toEqual({ provider: null, scope: 'store' });
+    await expect(authMailer('operator', deps)).resolves.toEqual({ provider: null, scope: 'store' });
   });
 
   it('returns a null platform provider when platform() returns null', async () => {
@@ -52,10 +52,46 @@ describe('authMailer', () => {
       store: async () => provider(),
       platform: async () => null,
     };
-    await expect(authMailer(deps)).resolves.toEqual({ provider: null, scope: 'platform' });
+    await expect(authMailer('operator', deps)).resolves.toEqual({ provider: null, scope: 'platform' });
   });
 
   it('defaultAuthMailDeps.inTenant() is false outside runWithTenant', () => {
     expect(defaultAuthMailDeps.inTenant()).toBe(false);
+  });
+
+  it('falls back to the platform account for an admin when the store has no provider', async () => {
+    const platform = provider();
+    const deps: AuthMailDeps = {
+      inTenant: () => true,
+      store: async () => null,
+      platform: async () => platform,
+    };
+    await expect(authMailer('admin', deps)).resolves.toEqual({ provider: platform, scope: 'platform-fallback' });
+  });
+
+  it('does not fall back for a customer, and never asks the platform account', async () => {
+    let platformCalls = 0;
+    const deps: AuthMailDeps = {
+      inTenant: () => true,
+      store: async () => null,
+      platform: async () => {
+        platformCalls += 1;
+        return provider();
+      },
+    };
+    await expect(authMailer('customer', deps)).resolves.toEqual({ provider: null, scope: 'store' });
+    expect(platformCalls).toBe(0);
+  });
+
+  it('falls back for an admin when the store provider throws', async () => {
+    const platform = provider();
+    const deps: AuthMailDeps = {
+      inTenant: () => true,
+      store: async () => {
+        throw new Error('No tenant in scope');
+      },
+      platform: async () => platform,
+    };
+    await expect(authMailer('admin', deps)).resolves.toEqual({ provider: platform, scope: 'platform-fallback' });
   });
 });

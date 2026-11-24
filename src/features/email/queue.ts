@@ -22,12 +22,13 @@ export const MAX_ATTEMPTS = 5;
 export const DRAIN_BATCH = 5;
 export const EMAIL_OUTBOX_JOB = 'email-outbox';
 
-type QueuedMessage = Pick<EmailMessage, 'to' | 'subject' | 'html' | 'text' | 'idempotencyKey'>;
+type QueuedMessage = Pick<EmailMessage, 'to' | 'subject' | 'html' | 'text' | 'idempotencyKey' | 'category'>;
 
 /** Put a message in the store's outbox. Throws if it is too large to queue (emitEvent's payload limit). */
 export async function enqueueEmail(db: TenantDb, msg: EmailMessage): Promise<void> {
   const payload: QueuedMessage = { to: msg.to, subject: msg.subject, html: msg.html, text: msg.text };
   if (msg.idempotencyKey) payload.idempotencyKey = msg.idempotencyKey;
+  if (msg.category) payload.category = msg.category;
   await emitEvent(db, EMAIL_EVENT, payload as unknown as Record<string, unknown>).run();
 }
 
@@ -90,7 +91,7 @@ export async function drainEmailQueue(db: TenantDb, provider: EmailProvider, lim
       continue;
     }
     try {
-      await provider.send({ to: msg.to, subject: msg.subject, html: msg.html ?? '', text: msg.text ?? '', idempotencyKey: msg.idempotencyKey });
+      await provider.send({ to: msg.to, subject: msg.subject, html: msg.html ?? '', text: msg.text ?? '', idempotencyKey: msg.idempotencyKey, category: msg.category });
       await setState(db, row.id, 'delivered', row.attempts + 1);
       result.sent++;
     } catch (err) {
