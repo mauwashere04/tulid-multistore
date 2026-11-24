@@ -15,6 +15,8 @@ export interface SnapshotBody {
   held: number;
   leftover: number;
   unallocated: number;
+  /** True when pre-scaling floors exceeded capacity. Missing on an older snapshot means false. */
+  overcommitted: boolean;
   stores: Record<string, { floor: number; share: number; effective: number; used: number; level: LevelState }>;
 }
 
@@ -84,6 +86,11 @@ export function parseSnapshotBody(json: unknown): SnapshotBody | null {
   }
   if (!isPoolLevel(json.pool)) return null;
   if (!isFiniteNumber(json.room) || !isFiniteNumber(json.held) || !isFiniteNumber(json.leftover) || !isFiniteNumber(json.unallocated)) return null;
+  let overcommitted = false;
+  if (json.overcommitted !== undefined) {
+    if (typeof json.overcommitted !== 'boolean') return null;
+    overcommitted = json.overcommitted;
+  }
   if (!isRecord(json.stores)) return null;
   const stores: SnapshotBody['stores'] = {};
   for (const [tenantId, store] of Object.entries(json.stores)) {
@@ -101,6 +108,7 @@ export function parseSnapshotBody(json: unknown): SnapshotBody | null {
     held: json.held,
     leftover: json.leftover,
     unallocated: json.unallocated,
+    overcommitted,
     stores,
   };
 }

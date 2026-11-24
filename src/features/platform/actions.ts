@@ -5,6 +5,7 @@ import { randomNonce } from '../auth/hmac';
 import { INVITE_LINK_TTL, issueLink, listPendingInvites, revokeLink, signLink, type PendingInvite } from '../auth/links';
 import { captureLink, devCapture } from '../auth/delivery';
 import { platformDb, tenantDb } from '../tenant/context';
+import { readPlatformAudit, resumeStoreIn, setPlanIn, suspendStoreIn, writePlatformAudit, type PlatformAuditEntry } from './plans';
 import { getPlatformEntry, listTenants, DEFAULT_SHARD, type TenantEntry } from '../tenant/registry';
 import { provisionStore, setStoreHostname } from '../tenant/provision';
 import { adminUrl, storeBaseUrl } from '../tenant/storeUrl';
@@ -39,28 +40,29 @@ const POOL_DB_NAME = 'storepier-pool';
 
 export const operatorActor = (email: string): Actor => ({ id: 0, email, role: 'platform' });
 
-// ── platform audit trail (KV; the platform has no database) ───────────────────────────────────────────────────
+// ── platform audit trail (D1 platform_audit) ─────────────────────────────────────────────────────────────────
+// The old KV history under 'platform:audit' is not copied.
 
-export interface PlatformAuditEntry {
-  at: string;
-  operator: string;
-  action: string;
-  target: string | null;
-  detail?: unknown;
-}
+export type { PlatformAuditEntry } from './plans';
 
 export async function platformAudit(operator: string, action: string, target?: string | null, detail?: unknown): Promise<void> {
-  try {
-    const list = ((await kv().get('platform:audit', 'json')) as PlatformAuditEntry[] | null) ?? [];
-    list.unshift({ at: new Date().toISOString(), operator, action, target: target ?? null, ...(detail === undefined ? {} : { detail }) });
-    await kv().put('platform:audit', JSON.stringify(list.slice(0, 100)));
-  } catch (err) {
-    console.error('platform audit write failed:', action, err instanceof Error ? err.message : err);
-  }
+  await writePlatformAudit(platformDb(), operator, action, target ?? null, detail);
 }
 
 export async function recentPlatformAudit(limit = 15): Promise<PlatformAuditEntry[]> {
-  return (((await kv().get('platform:audit', 'json')) as PlatformAuditEntry[] | null) ?? []).slice(0, limit);
+  return readPlatformAudit(platformDb(), limit);
+}
+
+export function setPlan(slug: string, plan: string, operator: string, reason?: string) {
+  return setPlanIn(platformDb(), slug, plan, operator, reason);
+}
+
+export function suspendStore(slug: string, operator: string, reason?: string) {
+  return suspendStoreIn(platformDb(), slug, operator, reason);
+}
+
+export function resumeStore(slug: string, operator: string) {
+  return resumeStoreIn(platformDb(), slug, operator);
 }
 
 // ── stores ────────────────────────────────────────────────────────────────────────────────────────────────────

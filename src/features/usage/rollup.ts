@@ -25,6 +25,7 @@ const CREATED_AT = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 const PLATFORM = '_platform';
 
 let skippedLogged = false;
+let overcommittedDay = '';
 const unknownPlans = new Set<string>();
 
 export interface RollupDeps {
@@ -169,6 +170,11 @@ export async function runUsageRollup(deps: RollupDeps): Promise<RollupOutcome> {
   });
 
   const run = computeBudgets({ now, stores, previous, accountUsedToday });
+  if (run.overcommitted && overcommittedDay !== day) {
+    overcommittedDay = day;
+    const active = stores.filter((store) => store.active).length;
+    console.error(JSON.stringify({ event: 'usage_pool_overcommitted', committed: run.committed, capacity: run.capacity, active }));
+  }
   const byId = new Map(tenants.map((tenant) => [tenant.id, tenant]));
   const stateChanges: StateChange[] = [];
   for (const [tenantId, budget] of run.perStore) {
@@ -244,6 +250,7 @@ export async function runUsageRollup(deps: RollupDeps): Promise<RollupOutcome> {
     held: run.held,
     leftover: run.leftover,
     unallocated: run.unallocated,
+    overcommitted: run.overcommitted,
     stores: {},
   };
   for (const [tenantId, budget] of run.perStore) {

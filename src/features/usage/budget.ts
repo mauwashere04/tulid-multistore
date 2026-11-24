@@ -76,7 +76,21 @@ export interface BudgetRun {
   held: number;
   leftover: number;
   unallocated: number;
+  /** Admission capacity C. Floors are scaled so their sum never exceeds this. */
+  capacity: number;
+  /** Pre-scaling sum: paid plan floors plus Free stores at the unscaled Free floor. */
+  committed: number;
+  /** True when committed exceeds capacity. Floors were scaled; the pool was not over-promised. */
+  overcommitted: boolean;
   perStore: Map<string, StoreBudget>;
+}
+
+export interface FloorAdmission {
+  floors: Map<string, number>;
+  perPlan: Record<PlanId, number>;
+  capacity: number;
+  committed: number;
+  overcommitted: boolean;
 }
 
 const poolPoints = (cfg: BudgetConfig) => cfg.dailyCap - cfg.platformReserve;
@@ -96,27 +110,44 @@ export function lockedReserve(now: Date, spike: number): number {
 }
 
 /**
- * Floors for active stores. They must fit in (P − S) × (1 − margin). When they
- * do not, only the Free floor shrinks, and never below minFreeFloor or above
- * the plan floor. Inactive stores are omitted.
+ * Floors for this run. Active stores are admitted in plan priority. Free shrinks first, down to
+ * minFreeFloor. When paid floors plus Free floors at that minimum still exceed capacity, every
+ * plan is scaled by the same ratio so the sum of active floors never exceeds capacity. perPlan
+ * is that result, and inactive stores use it too. committed is the pre-scaling sum.
  */
-export function admittedFloors(
+export function admitFloors(
   stores: readonly { tenantId: string; plan: PlanId; active: boolean }[],
   cfg: BudgetConfig = BUDGET_DEFAULTS,
-): Map<string, number> {
+): FloorAdmission {
   const active = stores.filter((store) => store.active);
   const planFloor = (plan: PlanId) => planLimits(plan).daily_requests;
   const capacity = Math.round((poolPoints(cfg) - spikePoints(cfg)) * (1 - cfg.admissionMargin));
   const paid = active.filter((store) => store.plan !== 'free').reduce((sum, store) => sum + planFloor(store.plan), 0);
   const free = active.filter((store) => store.plan === 'free');
   const natural = active.reduce((sum, store) => sum + planFloor(store.plan), 0);
-  const freeFloor =
+  const freeBase =
     natural <= capacity || free.length === 0
       ? planFloor('free')
       : Math.min(planFloor('free'), Math.max(cfg.minFreeFloor, Math.floor((capacity - paid) / free.length)));
-  const out = new Map<string, number>();
-  for (const store of active) out.set(store.tenantId, store.plan === 'free' ? freeFloor : planFloor(store.plan));
-  return out;
+  const committed = paid + free.length * freeBase;
+  const overcommitted = committed > capacity;
+  const scale = (base: number) => (overcommitted ? Math.floor((base * capacity) / committed) : base);
+  const perPlan: Record<PlanId, number> = {
+    free: scale(freeBase),
+    starter: scale(planFloor('starter')),
+    growth: scale(planFloor('growth')),
+  };
+  const floors = new Map<string, number>();
+  for (const store of active) floors.set(store.tenantId, perPlan[store.plan]);
+  return { floors, perPlan, capacity, committed, overcommitted };
+}
+
+/** Floors for active stores only. Inactive stores are omitted. */
+export function admittedFloors(
+  stores: readonly { tenantId: string; plan: PlanId; active: boolean }[],
+  cfg: BudgetConfig = BUDGET_DEFAULTS,
+): Map<string, number> {
+  return admitFloors(stores, cfg).floors;
 }
 
 /** Account pressure. Thresholds are shares of the pool P. The account total can force black on its own. */
@@ -218,9 +249,9 @@ export function nextLevel(
 
 /**
  * One budget pass. Inactive stores hold nothing and take no share, and their
- * effective budget is still at least the plan floor. A previous pass from the
- * same UTC day stops growth while the pool is amber or red, and limits a shrink
- * to maxShrink except when the pool is black.
+ * effective budget is still at least this run's floor for their plan. A previous
+ * pass from the same UTC day stops growth while the pool is amber or red, and
+ * limits a shrink to maxShrink except when the pool is black.
  */
 export function computeBudgets(
   input: {
@@ -234,7 +265,8 @@ export function computeBudgets(
   const { now, stores, previous, accountUsedToday } = input;
   const day = utcDay(now);
   const active = stores.filter((store) => store.active);
-  const floors = admittedFloors(stores, cfg);
+  const admission = admitFloors(stores, cfg);
+  const floors = admission.floors;
   const used = stores.reduce((sum, store) => sum + store.usedToday, 0);
   const reserve = lockedReserve(now, spikePoints(cfg));
   const room = Math.max(0, poolPoints(cfg) - used - reserve);
@@ -262,7 +294,7 @@ export function computeBudgets(
   const pool = poolLevel(used, accountUsedToday, cfg);
   const perStore = new Map<string, StoreBudget>();
   for (const store of stores) {
-    const floor = store.active ? (floors.get(store.tenantId) ?? 0) : planLimits(store.plan).daily_requests;
+    const floor = store.active ? (floors.get(store.tenantId) ?? 0) : admission.perPlan[store.plan];
     const share = shares.get(store.tenantId) ?? 0;
     let effective = store.active ? store.usedToday + Math.max(0, floor - store.usedToday) + share : Math.max(store.usedToday, floor);
     const prev = previous.get(store.tenantId);
@@ -277,5 +309,15 @@ export function computeBudgets(
     const level = nextLevel(prev && prev.level.day === day ? prev.level : undefined, { used: store.usedToday, effective, floor, now }, cfg);
     perStore.set(store.tenantId, { floor, share, effective, level: level.state, notify: level.notify, state: budgetState(level.state.level) });
   }
-  return { pool, room, held, leftover, unallocated, perStore };
+  return {
+    pool,
+    room,
+    held,
+    leftover,
+    unallocated,
+    capacity: admission.capacity,
+    committed: admission.committed,
+    overcommitted: admission.overcommitted,
+    perStore,
+  };
 }

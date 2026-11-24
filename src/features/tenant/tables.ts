@@ -66,6 +66,11 @@ export const PLATFORM_TABLES: ReadonlySet<string> = new Set([
   'usage_daily',
   'usage_routes_daily',
   'usage_snapshot',
+  // Plans and platform audit (migration 0014).
+  'tenant_plans',
+  'plan_changes',
+  'invoices',
+  'platform_audit',
 ]);
 
 /**

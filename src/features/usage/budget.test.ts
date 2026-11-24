@@ -93,7 +93,8 @@ describe('admittedFloors', () => {
   it('keeps 500 for 108 Free stores and shrinks past the fit', () => {
     expect(admittedFloors(frees(108)).get('f0')).toBe(500);
     expect(admittedFloors(frees(150)).get('f0')).toBe(362);
-    expect(admittedFloors(frees(400)).get('f0')).toBe(200);
+    // R5a: 400 * 200 = 80000 > 54400, so the floor is 200 * 54400 / 80000 = 136.
+    expect(admittedFloors(frees(400)).get('f0')).toBe(136);
   });
 
   it('keeps a Growth floor while Free floors shrink, and holds nothing for an inactive store', () => {
