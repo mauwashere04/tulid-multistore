@@ -17,10 +17,14 @@ function frame(width: number): { width: number; height: number } {
   return { width, height: width === 390 ? 844 : width === 768 ? 1024 : 900 };
 }
 
+function shotFile(name: string, width: number): string {
+  return name.endsWith(String(width)) || name.endsWith('-bottom') ? `${name}.png` : `${name}-${width}.png`;
+}
+
 async function writeShot(page: Page, name: string, width: number, ours: Buffer): Promise<void> {
-  const dest = join(OUT, name.endsWith(String(width)) ? `${name}.png` : `${name}-${width}.png`);
+  const dest = join(OUT, shotFile(name, width));
   mkdirSync(dirname(dest), { recursive: true });
-  const mockName = name.endsWith(String(width)) ? name : `${name}-${width}`;
+  const mockName = shotFile(name, width).replace(/\.png$/, '');
   const mock = join(MOCK, `${mockName}.png`);
   if (!existsSync(mock)) {
     writeFileSync(dest, ours);
@@ -169,6 +173,16 @@ async function itemsFit(page: Page): Promise<void> {
   expect(over.cellOverlap).toBe(false);
 }
 
+async function listsFit(page: Page): Promise<void> {
+  const fit = await page.locator('#site-type-dialog').evaluate((dialog) => ({
+    groups: [...dialog.querySelectorAll('.sp-switch-group')].map((el) => el.scrollHeight <= el.clientHeight + 1),
+    rows: [...dialog.querySelectorAll('.sp-switch-row')].map((el) => el.getBoundingClientRect().height),
+  }));
+  expect(fit.groups).toEqual([true, true, true]);
+  expect(fit.rows).toHaveLength(10);
+  for (const height of fit.rows) expect(height).toBeGreaterThanOrEqual(36);
+}
+
 async function footerInView(page: Page): Promise<void> {
   const boxes = await page.locator('#site-type-dialog .sp-switch-f .btn').evaluateAll((buttons) =>
     buttons.map((button) => {
@@ -219,16 +233,32 @@ test('admin round 5f polish', async ({ page }) => {
     );
     expect(tiles.length).toBe(10);
     for (const length of tiles) expect(length).toBeGreaterThan(0);
+    const body = page.locator('#site-type-dialog .card-b');
     for (const width of [1440, 1024, 768, 390]) {
       await page.setViewportSize(frame(width));
+      await body.evaluate((el) => { el.scrollTop = 0; });
+      await listsFit(page);
+      if (width === 390) {
+        const scrolled = await body.evaluate((el) => el.scrollHeight > el.clientHeight);
+        expect(scrolled).toBe(true);
+      }
       await footerInView(page);
       shots.push({ name: '24-site-type-switch', width, buf: await shot(page, width) });
+      if (width === 1440) {
+        await body.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+        shots.push({ name: '24-site-type-switch-1440-bottom', width, buf: await shot(page, width) });
+      }
     }
 
     await page.setViewportSize(frame(1440));
+    const responsePromise = page.waitForResponse((response) => response.url().includes('/site-type'));
     await page.getByRole('button', { name: 'Switch to Business site', exact: true }).click();
+    expect((await responsePromise).status()).toBe(501);
     await expect(page.locator('#site-type-dialog').getByRole('alert')).toBeVisible();
     shots.push({ name: '24-site-type-switch-501-1440', width: 1440, buf: await shot(page, 1440) });
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.locator('#site-type-dialog')).toBeHidden();
+    await expect(siteCard.locator('.card-h')).toContainText('Online store');
 
     for (const item of shots) await writeShot(page, item.name, item.width, item.buf);
   } finally {

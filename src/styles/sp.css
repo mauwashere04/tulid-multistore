@@ -1814,6 +1814,7 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 .sp dialog.dialog.sp-switch > .card-h,
 .sp dialog.dialog.sp-switch > .card-f { flex: none; }
 .sp dialog.dialog.sp-switch > .card-b { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.sp dialog.dialog.sp-switch > .card-b > * { flex-shrink: 0; }
 .sp .sp-x {
   width: 36px; height: 36px; display: grid; place-items: center; flex: none;
   border: 1px solid var(--sp-border); border-radius: 8px; background: var(--sp-surface); cursor: pointer; color: var(--sp-text);
