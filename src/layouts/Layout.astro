@@ -222,7 +222,7 @@ const shell = buildShellModel({
 
     <StoreFooter model={shell} />
 
-    <StorePopup popups={popups} />
+    <StorePopup popups={popups} turnstileSiteKey={Astro.locals.settings?.turnstileEnabled ? (Astro.locals.settings.turnstileSiteKey || null) : null} />
 
     {/* Slide-out cart drawer. Progressive enhancement: hidden + inert until JS
         opens it; the /cart page and plain form posts are the no-JS baseline. */}

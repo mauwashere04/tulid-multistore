@@ -14,9 +14,10 @@ import type { StorefrontPopup } from '../models';
 interface Props {
   popup: StorefrontPopup;
   preview?: boolean;
+  turnstileSiteKey?: string | null;
 }
 
-const { popup: p, preview = false } = Astro.props;
+const { popup: p, preview = false, turnstileSiteKey = null } = Astro.props;
 const titleId = `sp-${p.id}-title`;
 const bodyId = `sp-${p.id}-body`;
 const emailId = `sp-${p.id}-email`;
@@ -99,6 +100,7 @@ const newsletter = p.newsletter;
               <div class="sp-hp" aria-hidden="true">
                 <label>Leave this field empty<input type="text" name="company_website" tabindex="-1" autocomplete="off" /></label>
               </div>
+              {turnstileSiteKey && <div class="sp-ts" data-popup-turnstile data-sitekey={turnstileSiteKey} />}
               <p class="sp-error" data-popup-error role="alert" hidden />
               <button type="submit" class="sp-btn">{newsletter.submitLabel}</button>
             </form>

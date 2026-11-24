@@ -16,9 +16,11 @@ import { POPUP_SCRIPT } from './popupScript';
  */
 interface Props {
   popups: StorefrontPopup[] | null;
+  turnstileSiteKey?: string | null;
 }
 
-const { popups } = Astro.props;
+const { popups, turnstileSiteKey = null } = Astro.props;
+const loadTurnstile = Boolean(turnstileSiteKey && popups?.some((popup) => popup.newsletter));
 ---
 
 {
@@ -36,9 +38,10 @@ const { popups } = Astro.props;
           data-starts={p.startsAt ?? undefined}
           data-ends={p.endsAt ?? undefined}
         >
-          <PopupCard popup={p} />
+          <PopupCard popup={p} turnstileSiteKey={turnstileSiteKey} />
         </template>
       ))}
+      {loadTurnstile && <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>}
       <script is:inline set:html={POPUP_SCRIPT} />
     </>
   )

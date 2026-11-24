@@ -34,6 +34,7 @@ export const POPUP_CSS = `
 .sp-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border:0;border-radius:8px;background:var(--sp-fg);color:var(--sp-bg);font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
 .sp-btn[disabled]{opacity:.6;cursor:default}
 .sp-form{display:flex;flex-direction:column;gap:12px}
+.sp-ts{margin:8px 0 0;min-height:65px}
 .sp-label{font-size:.875rem;font-weight:600}
 .sp-input{width:100%;min-height:44px;padding:0 12px;border:1px solid currentColor;border-radius:8px;background:transparent;color:inherit;font:inherit}
 .sp-input::placeholder{color:inherit;opacity:.6}

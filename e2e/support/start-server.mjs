@@ -121,6 +121,23 @@ const fingerprint = seedFingerprint();
 if (reuseSeededDb(fingerprint)) {
   console.log('[e2e] fast: reusing seeded DB');
   mark('e2e: reused seeded DB', 0);
+  // Local only, so no run inherits limits from an earlier one.
+  const tmp = join(root, '.wrangler', 'tmp');
+  mkdirSync(tmp, { recursive: true });
+  const limitsFile = join(tmp, 'e2e-reset-limits.sql');
+  writeFileSync(limitsFile, 'DELETE FROM auth_throttle;\nDELETE FROM auth_codes;\nDELETE FROM popup_signup_limits;\nDELETE FROM email_daily_sends;\n');
+  const resetLimitsStarted = Date.now();
+  try {
+    const cleared = spawnSync(process.execPath, [join(root, 'tools', 'wr.mjs'), 'd1', 'execute', 'DB_POOL', '--local', `--file=${limitsFile}`], {
+      cwd: root,
+      stdio: 'inherit',
+      timeout: 300_000,
+    });
+    if (cleared.status !== 0) fail('Resetting local rate limits failed; see the wrangler output above.');
+  } finally {
+    rmSync(limitsFile, { force: true });
+  }
+  mark('e2e: reset rate limits', (Date.now() - resetLimitsStarted) / 1000);
 } else {
   console.log('[e2e] resetting the local database (tools/reset-local-db.mjs) ...');
   const resetStarted = Date.now();

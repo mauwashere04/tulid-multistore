@@ -11,13 +11,24 @@ const emailKey = (email: string) => `pw:e:${email}`;
 const passwordIpKey = (ipKey: string) => `pw:i:${ipKey}`;
 const codeIpKey = (ipKey: string, now: number) => `code:i:${ipKey}:${Math.floor(now / 3600)}`;
 
+/** 127.0.0.0/8, ::1, and IPv4-mapped loopback. Local dev sends every request from one of these. */
+const LOOPBACK_IP = /^(?:127\.(?:\d{1,3}\.){2}\d{1,3}|::1|::ffff:127\.(?:\d{1,3}\.){2}\d{1,3})$/i;
+
+function isLoopbackIp(ip: string): boolean {
+  return LOOPBACK_IP.test(ip);
+}
+
 /**
  * A stable key for the connecting address, or null when Cloudflare did not send one.
+ * In local dev a loopback address is also null: every request shares it, so a per-IP
+ * cap would trip inside a single run. Per-email limits still apply. Production builds
+ * compile `import.meta.env.DEV` to false, so a loopback address is counted there.
  * The row stores 16 bytes of SHA-256, never the address itself.
  */
 export async function throttleIpKey(request: Request): Promise<string | null> {
   const ip = request.headers.get('cf-connecting-ip')?.trim();
   if (!ip) return null;
+  if (import.meta.env.DEV && isLoopbackIp(ip)) return null;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`auth-throttle:${ip}`)));
   return [...digest.slice(0, 16)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }

@@ -166,46 +166,66 @@ export const POPUP_SCRIPT = `(function () {
     var backdrop = root.querySelector('[data-popup-backdrop]');
     if (backdrop) backdrop.addEventListener('click', close);
 
-    var form = root.querySelector('[data-popup-form]');
-    if (form) {
-      var email = form.querySelector('input[name="email"]');
-      var trap = form.querySelector('input[name="company_website"]');
-      var send = form.querySelector('button[type="submit"]');
-      var error = form.querySelector('[data-popup-error]');
-      var success = root.querySelector('[data-popup-success]');
-      var fail = function (message) {
-        error.textContent = message;
-        error.hidden = false;
-        email.setAttribute('aria-invalid', 'true');
-        send.disabled = false;
-        email.focus();
-      };
-      form.addEventListener('submit', function (e) {
-        e.preventDefault();
-        var address = String(email.value || '').replace(/^\\s+|\\s+$/g, '');
-        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(address)) { fail('Enter a valid email address.'); return; }
-        error.hidden = true;
-        email.removeAttribute('aria-invalid');
-        send.disabled = true;
-        var body = 'email=' + encodeURIComponent(address) + '&company_website=' + encodeURIComponent(trap ? trap.value : '');
-        window.fetch(form.getAttribute('data-signup-url'), {
-          method: 'POST',
-          headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
-          body: body
-        }).then(function (res) {
-          return res.json().then(
-            function (json) { return { ok: !!(res.ok && json && json.ok), error: json && json.error }; },
-            function () { return { ok: false }; }
-          );
-        }).then(function (result) {
-          if (!result.ok) { fail(result.error || 'Something went wrong. Please try again.'); return; }
-          write(ls, key + ':done', '1');
-          form.hidden = true;
-          success.hidden = false;
-          success.focus();
-        }, function () { fail('Something went wrong. Please try again.'); });
-      });
-    }
+      var form = root.querySelector('[data-popup-form]');
+      if (form) {
+        var email = form.querySelector('input[name="email"]');
+        var trap = form.querySelector('input[name="company_website"]');
+        var send = form.querySelector('button[type="submit"]');
+        var error = form.querySelector('[data-popup-error]');
+        var success = root.querySelector('[data-popup-success]');
+        var tsBox = form.querySelector('[data-popup-turnstile]');
+        var tsId = null;
+        var tsRender = function (tries) {
+          if (!tsBox || tsId !== null) return;
+          if (window.turnstile && window.turnstile.render) {
+            tsId = window.turnstile.render(tsBox, { sitekey: tsBox.getAttribute('data-sitekey'), action: 'popup-signup', size: 'flexible' });
+          } else if (tries < 50) {
+            setTimeout(function () { tsRender(tries + 1); }, 200);
+          }
+        };
+        tsRender(0);
+        var tsReset = function () {
+          if (tsId !== null && window.turnstile && window.turnstile.reset) window.turnstile.reset(tsId);
+        };
+        var fail = function (message) {
+          error.textContent = message;
+          error.hidden = false;
+          email.setAttribute('aria-invalid', 'true');
+          send.disabled = false;
+          email.focus();
+        };
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var address = String(email.value || '').replace(/^\\s+|\\s+$/g, '');
+          if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(address)) { fail('Enter a valid email address.'); return; }
+          var token = '';
+          if (tsBox) {
+            token = (tsId !== null && window.turnstile) ? String(window.turnstile.getResponse(tsId) || '') : '';
+            if (!token) { fail('Please complete the security check and try again.'); return; }
+          }
+          error.hidden = true;
+          email.removeAttribute('aria-invalid');
+          send.disabled = true;
+          var body = 'email=' + encodeURIComponent(address) + '&company_website=' + encodeURIComponent(trap ? trap.value : '');
+          if (tsBox) body += '&cf-turnstile-response=' + encodeURIComponent(token);
+          window.fetch(form.getAttribute('data-signup-url'), {
+            method: 'POST',
+            headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+            body: body
+          }).then(function (res) {
+            return res.json().then(
+              function (json) { return { ok: !!(res.ok && json && json.ok), error: json && json.error }; },
+              function () { return { ok: false }; }
+            );
+          }).then(function (result) {
+            if (!result.ok) { tsReset(); fail(result.error || 'Something went wrong. Please try again.'); return; }
+            write(ls, key + ':done', '1');
+            form.hidden = true;
+            success.hidden = false;
+            success.focus();
+          }, function () { tsReset(); fail('Something went wrong. Please try again.'); });
+        });
+      }
 
     try { dialog.focus({ preventScroll: true }); } catch (e) { dialog.focus(); }
   }
