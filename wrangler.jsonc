@@ -74,6 +74,11 @@
 			}
 		}
 	],
+	// Per-store request counts (src/features/usage/meter.ts). The dataset is created
+	// on the first write after a deploy. Local dev accepts the binding and discards writes.
+	"analytics_engine_datasets": [
+		{ "binding": "USAGE", "dataset": "storepier_usage" }
+	],
 	"d1_databases": [
 		// Storepier: ONE pooled D1 holds every store (tenant_id on every row) and the tenant registry. A request
 		// resolves hostname -> tenant_hostnames -> tenant (+ shard) and reaches data only through tenantDb() /

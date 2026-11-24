@@ -43,6 +43,8 @@ import { readSession } from './features/auth/store';
 import { PLATFORM_HOST_DEV_PATHS } from './dev-routes/paths';
 import { THEME_LIVE_SQL, toThemeInstall, type ThemeInstallRow } from './features/theme/installs';
 import { getInstall } from './features/theme/db';
+import { getFlags } from './config/flags';
+import { meterRequest } from './features/usage/meter';
 
 /**
  * Admin auth gate. Protects the whole of /app: the admin UI (`/app/*`) and its API (`/app/api/*`).
@@ -563,7 +565,13 @@ function withPublicLinks(response: Response, links: LinkContext, requestOrigin: 
 }
 
 /**
- * First middleware: decide what the request is for (features/tenant/addressing.ts) and hand the page tree its own
+ * First middleware: one usage point per request when the flag is on. Off does no work.
+ * It runs before addressing so an early answer (unknown host, redirect) is counted too.
+ */
+const usage = defineMiddleware((context, next) => meterRequest({ enabled: () => getFlags().usageMetering, dataset: () => env.USAGE, now: () => Date.now() }, context, () => next()));
+
+/**
+ * Second middleware: decide what the request is for (features/tenant/addressing.ts) and hand the page tree its own
  * path. Host first, then path. An unknown host or path is answered here, before the origin check, settings, rate
  * limiter, cache logic or any handler runs, and makes no store-data call. Lookups are cached per isolate for 60 s.
  */
@@ -674,7 +682,7 @@ const addressing = defineMiddleware(async (context, next) => {
   return withPublicLinks(response, address.links, origin, rewriteHtml);
 });
 
-/** Second middleware: serve the request the first one resolved. `context.url` is now the page-tree path. */
+/** Third middleware: serve the request the first one resolved. `context.url` is now the page-tree path. */
 const serve = defineMiddleware(async (context, next) => {
   const address = context.locals.address;
   // Only /.well-known reaches here unresolved.
@@ -696,7 +704,7 @@ const serve = defineMiddleware(async (context, next) => {
   });
 });
 
-export const onRequest = sequence(addressing, serve);
+export const onRequest = sequence(usage, addressing, serve);
 
 /**
  * Local development only (BENCH_ENABLED=1). Under `wrangler dev`, answering a POST without reading its body (a

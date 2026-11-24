@@ -52,6 +52,11 @@
       "simple": { "limit": 60, "period": 60 }
     }
   ],
+  // Per-store request counts (src/features/usage/meter.ts). The dataset is created
+  // on the first write after a deploy. Local dev accepts the binding and discards writes.
+  "analytics_engine_datasets": [
+    { "binding": "USAGE", "dataset": "storepier_usage" }
+  ],
   // The pooled database: every store's rows (tenant_id on each) plus the tenant registry.
   "d1_databases": [
     {

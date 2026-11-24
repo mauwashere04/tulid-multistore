@@ -126,6 +126,9 @@ declare namespace Cloudflare {
     AUTH_RATE_LIMITER?: import('@cloudflare/workers-types').RateLimit;
     CHECKOUT_RATE_LIMITER?: import('@cloudflare/workers-types').RateLimit;
     SEARCH_RATE_LIMITER?: import('@cloudflare/workers-types').RateLimit;
+    // Per-store request counts (src/features/usage/meter.ts). Optional like the rate
+    // limiters: a config without the binding leaves the meter idle. Local dev discards writes.
+    USAGE?: import('@cloudflare/workers-types').AnalyticsEngineDataset;
     // Optional: Cloudflare Images binding for upload optimization (needs
     // Transformations enabled). Absent = uploads stored as-is (imageOptimize.ts
     // guards + falls back), so the free-plan default config omits it.
