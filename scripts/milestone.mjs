@@ -16,6 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseNamesZ, parseStatusZ, selectTests } from './changed-paths.mjs';
 import { mark, printTable } from './round-timing.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -46,8 +47,9 @@ const log = (text) => writeFileSync(LOG, text, { flag: 'a' });
 /** Run one command with output captured. `npm` is a .cmd shim on Windows, so it goes through the shell. */
 function run(command, args, { shell = false, env = process.env } = {}) {
   const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', shell, env, maxBuffer: 256 * 1024 * 1024 });
-  const output = plain(`${result.stdout ?? ''}${result.stderr ?? ''}`);
-  return { ok: result.status === 0, status: result.status, output, error: result.error };
+  const stdout = result.stdout ?? '';
+  const output = plain(`${stdout}${result.stderr ?? ''}`);
+  return { ok: result.status === 0, status: result.status, output, stdout, error: result.error };
 }
 
 const testSummary = (out) => [out.match(/^\s*Test Files\s.*$/m)?.[0], out.match(/^\s*Tests\s.*$/m)?.[0]];
@@ -58,25 +60,10 @@ const summaries = {
   'npm run build': (out) => [/\bComplete!/.test(out) ? 'build complete' : 'build finished'],
 };
 
-const CODE_FILE = /^src\/.+\.(ts|tsx|js|mjs)$/;
-
 function repoPaths() {
-  const status = run('git', ['status', '--porcelain']);
-  const diff = run('git', ['diff', '--name-only', 'HEAD']);
-  const paths = new Set();
-  const take = (raw) => {
-    let path = raw.trim();
-    if (path === '') return;
-    const arrow = path.split(' -> ');
-    path = arrow[arrow.length - 1].replace(/"/g, '').replace(/\\/g, '/');
-    if (path !== '') paths.add(path);
-  };
-  for (const line of status.output.split(/\r?\n/)) {
-    if (line.trim() === '') continue;
-    take(line.length > 3 ? line.slice(3) : line);
-  }
-  for (const line of diff.output.split(/\r?\n/)) take(line);
-  return [...paths];
+  const status = run('git', ['status', '--porcelain=v1', '-z', '-uall']);
+  const diff = run('git', ['diff', '--name-only', '-z', 'HEAD']);
+  return [...new Set([...parseStatusZ(status.stdout), ...parseNamesZ(diff.stdout)])];
 }
 
 function testsIn(rel) {
@@ -87,57 +74,48 @@ function testsIn(rel) {
     for (const name of readdirSync(dir)) {
       const p = join(dir, name);
       if (statSync(p).isDirectory()) walk(p);
-      else if (name.endsWith('.test.ts')) out.push(p.slice(root.length + 1).replace(/\\/g, '/'));
+      else if (name.endsWith('.test.ts') || name.endsWith('.test.mjs')) out.push(p.slice(root.length + 1).replace(/\\/g, '/'));
     }
   };
   walk(abs);
   return out;
 }
 
-function matchedTests(files) {
-  const found = new Set();
-  for (const file of files) {
-    const feat = file.match(/^src\/features\/([^/]+)\//);
-    if (feat) {
-      for (const test of testsIn(`src/features/${feat[1]}`)) found.add(test);
-      continue;
-    }
-    const top = file.match(/^src\/([^/]+)\.(ts|tsx|js|mjs)$/);
-    if (!top) continue;
-    const candidate = `src/${top[1]}.test.ts`;
-    if (existsSync(join(root, candidate))) found.add(candidate);
-  }
-  return [...found];
-}
-
 function runTestChanged() {
   console.log('\n== npm run test:changed');
-  const code = repoPaths().filter((file) => CODE_FILE.test(file));
-  if (code.length === 0) {
-    console.log('milestone: test:changed (skipped — UI/e2e/scripts only)');
+  const paths = repoPaths();
+  const { explicit, related } = selectTests(paths, {
+    exists: (file) => existsSync(join(root, file)),
+    testsUnder: (dir) => testsIn(dir),
+  });
+  console.log(`test:changed: ${explicit.length} explicit, ${related.length} related`);
+  if (explicit.length > 0) console.log(`   explicit: ${explicit.join(', ')}`);
+  if (related.length > 0) console.log(`   related: ${related.join(', ')}`);
+  if (explicit.length === 0 && related.length === 0) {
+    console.log(`milestone: test:changed (skipped — no matching tests for ${paths.join(', ')})`);
     mark('milestone: npm run test:changed', 0);
     console.log('   npm run test:changed: passed in 0s');
     return;
   }
-  const tests = matchedTests(code);
-  if (tests.length === 0) {
-    console.log(`milestone: test:changed (skipped — no matching tests for ${code.join(', ')})`);
-    mark('milestone: npm run test:changed', 0);
-    console.log('   npm run test:changed: passed in 0s');
-    return;
+  const runs = [];
+  if (explicit.length > 0) runs.push(['run', '--passWithNoTests', ...explicit]);
+  if (related.length > 0) runs.push(['related', '--run', '--passWithNoTests', ...related]);
+  let seconds = 0;
+  for (const args of runs) {
+    const started = Date.now();
+    const result = run('npx', ['vitest', ...args], { shell: true });
+    seconds += (Date.now() - started) / 1000;
+    log(`\n\n===== npx vitest ${args[0]} (exit ${result.status}, ${Math.round(seconds)}s) =====\n${result.output}`);
+    const noTests = /No test files found/i.test(result.output);
+    if (!result.ok && !noTests) {
+      mark('milestone: npm run test:changed', seconds);
+      const tail = result.output.trimEnd().split(/\r?\n/).slice(-60).join('\n');
+      console.error(`${tail}\n`);
+      fail(`npm run test:changed failed (exit ${result.status}). Nothing was committed. Full output: .milestone.log`);
+    }
+    for (const line of testSummary(result.output)) if (line) console.log(`   ${line.trim()}`);
   }
-  const started = Date.now();
-  const result = run('npx', ['vitest', 'run', ...tests], { shell: true });
-  const seconds = (Date.now() - started) / 1000;
-  log(`\n\n===== npx vitest run (exit ${result.status}, ${Math.round(seconds)}s) =====\n${result.output}`);
   mark('milestone: npm run test:changed', seconds);
-  const noTests = /No test files found/i.test(result.output);
-  if (!result.ok && !noTests) {
-    const tail = result.output.trimEnd().split(/\r?\n/).slice(-60).join('\n');
-    console.error(`${tail}\n`);
-    fail(`npm run test:changed failed (exit ${result.status}). Nothing was committed. Full output: .milestone.log`);
-  }
-  for (const line of testSummary(result.output)) if (line) console.log(`   ${line.trim()}`);
   console.log(`   npm run test:changed: passed in ${Math.round(seconds)}s`);
 }
 
