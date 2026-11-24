@@ -60,6 +60,8 @@ export const PLATFORM_TABLES: ReadonlySet<string> = new Set([
   'auth_accounts',
   'auth_sessions',
   'auth_codes',
+  // Sign-in throttles (migration 0012).
+  'auth_throttle',
 ]);
 
 /**

@@ -13,7 +13,7 @@ import { devCapture, captureLink } from './delivery';
 import { looksLikeEmail, normalizeAddress } from './signin';
 import { hashPassword, passwordPolicy, passwordPolicyMessage, verifyPassword } from './password';
 import { CODE_TTL_SECONDS, codeIssueDecision, hashCode, randomCode } from './codes';
-import { clearPasswordFailures, memoryKv, passwordCooldown, recordPasswordFailure, type RateKv } from './passwordRate';
+import { clearPasswordFailures, passwordCooldown, recordPasswordFailure, takeCodeSendSlot, throttleIpKey } from './throttle';
 import { sessionCookieName, sessionCookieOptions } from './cookies';
 import { SESSION_LIMITS, type SessionKind } from './sessionPolicy';
 import {
@@ -113,18 +113,6 @@ function pepper(): string {
   return value;
 }
 
-let fallbackKv: RateKv | null = null;
-function rateKv(): RateKv {
-  const kv = (env as { PLATFORM_KV?: RateKv }).PLATFORM_KV;
-  if (kv) return kv;
-  fallbackKv ??= memoryKv();
-  return fallbackKv;
-}
-
-function clientIp(request: Request): string {
-  return request.headers.get('cf-connecting-ip')?.trim() || 'local';
-}
-
 let dummyHash: Promise<string> | null = null;
 function dummyHashFor(value: string): Promise<string> {
   dummyHash ??= hashPassword('not-a-real-password-value', value);
@@ -219,7 +207,9 @@ async function issueCode(
     console.error(JSON.stringify({ event: 'auth_unconfigured' }));
     return sent(audience, astro, false, null, email, purpose === 'reset' ? 'reset' : 'code');
   }
-  if (exists && decision === 'ok') {
+  const ipOk = await takeCodeSendSlot(platformDb(), await throttleIpKey(astro.request), Math.floor(Date.now() / 1000));
+  if (!ipOk) console.error(JSON.stringify({ event: 'code_ip_capped', audience }));
+  if (exists && decision === 'ok' && ipOk) {
     code = randomCode();
     if (audience !== 'customer') await ensureAccount(email);
     await insertCode({
@@ -496,10 +486,9 @@ export async function authResponse(audience: Audience, which: AuthScreen, astro:
 }
 
 async function passwordSignIn(audience: Audience, email: string, password: string, tenantId: string | null, astro: AuthAstro): Promise<Response | OperatorScreen> {
-  const ip = clientIp(astro.request);
+  const ipKey = await throttleIpKey(astro.request);
   const now = Math.floor(Date.now() / 1000);
-  const kv = rateKv();
-  const wait = await passwordCooldown(kv, email, ip, now);
+  const wait = await passwordCooldown(platformDb(), email, ipKey, now);
   if (wait > 0) return loginScreen(audience, astro, SIGNIN_COPY.passwordWait(Math.max(1, Math.ceil(wait / 60))), undefined, email);
   let secret: string;
   try {
@@ -513,10 +502,10 @@ async function passwordSignIn(audience: Audience, email: string, password: strin
   const result = stored ? await verifyPassword(password, stored, secret) : { ok: false, rehash: false };
   if (!stored) await verifyPassword(password, await dummyHashFor(secret), secret);
   if (!result.ok || !(await allowed(audience, email, tenantId))) {
-    if (!result.ok) await recordPasswordFailure(kv, email, ip, now);
+    if (!result.ok) await recordPasswordFailure(platformDb(), email, ipKey, now);
     return loginScreen(audience, astro, SIGNIN_COPY.badPassword, undefined, email);
   }
-  await clearPasswordFailures(kv, email, ip);
+  await clearPasswordFailures(platformDb(), email, ipKey);
   if (result.rehash) await savePassword(email, await hashPassword(password, secret));
   const purpose = account?.must_set_password ? 'set-password' : 'session';
   const session = await createSession({ kind: audience, email, purpose, activeTenantId: tenantId });

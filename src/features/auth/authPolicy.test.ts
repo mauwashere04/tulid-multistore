@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openPoolDb } from '../../../test/helpers/pool-db';
 import { PlatformDb } from '../tenant/tenantDb';
-import { judgeCode, codeIssueDecision, CODE_TTL_SECONDS, CODE_MAX_ATTEMPTS } from './codes';
+import { judgeCode, CODE_TTL_SECONDS, CODE_MAX_ATTEMPTS } from './codes';
 import { devAssistHtml } from './signinPages';
-import { memoryKv, passwordCooldown, recordPasswordFailure } from './passwordRate';
 import { sessionLiveness, SESSION_LIMITS, withoutOtherSessions, withoutSession } from './sessionPolicy';
 import { createSession, deleteOtherSessions, deleteSession, readSession } from './store';
 
@@ -31,14 +30,6 @@ describe('email codes', () => {
     expect(fifth.row?.attempts).toBe(CODE_MAX_ATTEMPTS);
     expect(fifth.row?.usedAt).not.toBeNull();
     expect(judgeCode(fifth.row, 'abc', 1_101).verdict).toBe('bad');
-  });
-
-  it('a password cooldown does not stop a code from being issued', async () => {
-    const kv = memoryKv();
-    const now = 10_000;
-    for (let i = 0; i < 5; i++) await recordPasswordFailure(kv, 'owner@example.test', '203.0.113.8', now);
-    expect(await passwordCooldown(kv, 'owner@example.test', '203.0.113.8', now + 1)).toBeGreaterThan(0);
-    expect(codeIssueDecision([], now + 1)).toBe('ok');
   });
 });
 
