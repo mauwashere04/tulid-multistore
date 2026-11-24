@@ -8,6 +8,8 @@ export interface SnapshotBody {
   day: string;
   /** UTC hour `YYYY-MM-DDTHH`, or null when usage_daily has not been written yet. */
   dailyHour: string | null;
+  /** UTC 6-hour slot `YYYY-MM-DDTHH` (HH is 00, 06, 12 or 18) of the last routes write, or null. */
+  routesSlot: string | null;
   pool: PoolLevel;
   room: number;
   held: number;
@@ -27,6 +29,15 @@ export interface DailyRow {
   requests: number;
   botRequests: number;
   errors5xx: number;
+  /** Null when this run has no p95. The upsert keeps the stored value in that case. */
+  p95Ms: number | null;
+}
+
+export interface RouteRow {
+  tenantId: string;
+  day: string;
+  route: string;
+  requests: number;
 }
 
 const HOUR_KEY = /^\d{4}-\d{2}-\d{2}T\d{2}$/;
@@ -66,6 +77,11 @@ export function parseSnapshotBody(json: unknown): SnapshotBody | null {
   if (json.dailyHour === null) dailyHour = null;
   else if (typeof json.dailyHour === 'string' && HOUR_KEY.test(json.dailyHour)) dailyHour = json.dailyHour;
   else return null;
+  let routesSlot: string | null = null;
+  if (json.routesSlot !== undefined && json.routesSlot !== null) {
+    if (typeof json.routesSlot === 'string' && HOUR_KEY.test(json.routesSlot)) routesSlot = json.routesSlot;
+    else return null;
+  }
   if (!isPoolLevel(json.pool)) return null;
   if (!isFiniteNumber(json.room) || !isFiniteNumber(json.held) || !isFiniteNumber(json.leftover) || !isFiniteNumber(json.unallocated)) return null;
   if (!isRecord(json.stores)) return null;
@@ -79,6 +95,7 @@ export function parseSnapshotBody(json: unknown): SnapshotBody | null {
     computedAt: json.computedAt,
     day: json.day,
     dailyHour,
+    routesSlot,
     pool: json.pool,
     room: json.room,
     held: json.held,
@@ -122,14 +139,24 @@ export async function humanActiveSince(db: PlatformDb, day: string): Promise<Set
 }
 
 /**
- * One batch: the snapshot upsert, one budget_state update per change, and one usage_daily upsert per row.
- * usage_routes_daily is not written.
+ * One batch: the snapshot upsert, one budget_state update per change, one usage_daily upsert per row,
+ * one usage_routes_daily upsert per route, and at most one prune.
+ *
+ * A route that falls out of today's top 10 keeps its older, smaller count. Readers take
+ * `ORDER BY requests DESC LIMIT 10`, which stays right because a route's count only grows during the day.
+ * A null p95 does not erase a value already stored.
  */
 export async function saveRun(
   db: PlatformDb,
-  run: { snapshot: SnapshotBody; stateChanges: readonly StateChange[]; dailyRows: readonly DailyRow[] },
+  run: {
+    snapshot: SnapshotBody;
+    stateChanges: readonly StateChange[];
+    dailyRows: readonly DailyRow[];
+    routeRows: readonly RouteRow[];
+    pruneBefore: string | null;
+  },
 ): Promise<void> {
-  const { snapshot, stateChanges, dailyRows } = run;
+  const { snapshot, stateChanges, dailyRows, routeRows, pruneBefore } = run;
   const statements = [
     db
       .prepare(
@@ -143,16 +170,26 @@ export async function saveRun(
     ...dailyRows.map((row) =>
       db
         .prepare(
-          `INSERT INTO usage_daily (tenant_id, day, requests, bot_requests, errors_5xx, updated_at)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+          `INSERT INTO usage_daily (tenant_id, day, requests, bot_requests, errors_5xx, p95_ms, updated_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
            ON CONFLICT(tenant_id, day) DO UPDATE SET
              requests = excluded.requests,
              bot_requests = excluded.bot_requests,
              errors_5xx = excluded.errors_5xx,
+             p95_ms = COALESCE(excluded.p95_ms, usage_daily.p95_ms),
              updated_at = excluded.updated_at`,
         )
-        .bind(row.tenantId, row.day, row.requests, row.botRequests, row.errors5xx, snapshot.computedAt),
+        .bind(row.tenantId, row.day, row.requests, row.botRequests, row.errors5xx, row.p95Ms, snapshot.computedAt),
     ),
+    ...routeRows.map((row) =>
+      db
+        .prepare(
+          `INSERT INTO usage_routes_daily (tenant_id, day, route, requests) VALUES (?1, ?2, ?3, ?4)
+           ON CONFLICT(tenant_id, day, route) DO UPDATE SET requests = excluded.requests`,
+        )
+        .bind(row.tenantId, row.day, row.route, row.requests),
+    ),
+    ...(pruneBefore === null ? [] : [db.prepare('DELETE FROM usage_routes_daily WHERE day < ?1').bind(pruneBefore)]),
   ];
   await db.batch(statements);
 }

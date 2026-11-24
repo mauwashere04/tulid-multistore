@@ -41,10 +41,13 @@ function stamp(when: Date): string {
 
 /**
  * Requests from the start of the hour 24 hours ago, which covers today and the
- * same hour yesterday. Counts are weighted by `_sample_interval`.
+ * same hour yesterday. Counts are weighted by `_sample_interval`. A `since` earlier
+ * than that start widens the window, which is how a missed midnight run still sees
+ * yesterday from 00:00. A later `since` leaves the window where it is.
  */
-export function hourlyUsageSql(now: Date, dataset = USAGE_DATASET): string {
-  const from = stamp(new Date(hourStart(now).getTime() - 24 * 60 * 60 * 1000));
+export function hourlyUsageSql(now: Date, dataset = USAGE_DATASET, since?: Date): string {
+  const defaultStart = new Date(hourStart(now).getTime() - 24 * 60 * 60 * 1000);
+  const from = stamp(since && since.getTime() < defaultStart.getTime() ? since : defaultStart);
   const name = checkedDataset(dataset);
   return [
     'SELECT index1 AS tenant,',
@@ -109,6 +112,114 @@ export function foldUsage(rows: readonly HourRow[], now: Date): Map<string, Usag
     if (row.hourMs === current || row.hourMs === previous) fold.lastHour = Math.max(fold.lastHour, row.requests);
     if (row.hourMs === yesterday) fold.sameHourYesterday = row.requests;
     out.set(row.tenant, fold);
+  }
+  return out;
+}
+
+export interface P95Row {
+  tenant: string;
+  /** UTC day, YYYY-MM-DD. */
+  day: string;
+  p95Ms: number;
+}
+
+export interface RoutePoint {
+  tenant: string;
+  day: string;
+  route: string;
+  requests: number;
+}
+
+const DAY_STAMP = /^(\d{4}-\d{2}-\d{2}) 00:00:00$/;
+
+/** p95 of request duration per tenant per UTC day. Duration is double2, weighted by the sample interval. */
+export function dailyP95Sql(since: Date, dataset = USAGE_DATASET): string {
+  const name = checkedDataset(dataset);
+  return [
+    'SELECT index1 AS tenant,',
+    "  toStartOfInterval(timestamp, INTERVAL '1' DAY) AS day,",
+    '  quantileExactWeighted(0.95)(double2, _sample_interval) AS p95_ms',
+    `FROM ${name}`,
+    `WHERE timestamp >= toDateTime('${stamp(since)}')`,
+    'GROUP BY tenant, day',
+    'FORMAT JSON',
+  ].join('\n');
+}
+
+/**
+ * Path templates (blob2) per tenant per UTC day, heaviest first. The ORDER BY is global, so LIMIT 10000
+ * only drops the smallest tails; each store's own top 10 is chosen after the rows come back.
+ */
+export function topRoutesSql(since: Date, dataset = USAGE_DATASET): string {
+  const name = checkedDataset(dataset);
+  return [
+    'SELECT index1 AS tenant,',
+    "  toStartOfInterval(timestamp, INTERVAL '1' DAY) AS day,",
+    '  blob2 AS route,',
+    '  SUM(_sample_interval * double1) AS requests',
+    `FROM ${name}`,
+    `WHERE timestamp >= toDateTime('${stamp(since)}')`,
+    'GROUP BY tenant, day, route',
+    'ORDER BY requests DESC',
+    'LIMIT 10000',
+    'FORMAT JSON',
+  ].join('\n');
+}
+
+function dayStamp(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const match = DAY_STAMP.exec(value);
+  return match ? match[1] : null;
+}
+
+/** p95 rows. A day that is not midnight, or a p95 that is not a finite number of 0 or more, is dropped. */
+export function parseP95Rows(json: unknown): P95Row[] {
+  if (!isRecord(json) || !Array.isArray(json.data)) return [];
+  const rows: P95Row[] = [];
+  for (const item of json.data) {
+    if (!isRecord(item) || typeof item.tenant !== 'string') continue;
+    const day = dayStamp(item.day);
+    const parsed = finiteNumber(item.p95_ms);
+    if (day === null || parsed === null || parsed < 0) continue;
+    rows.push({ tenant: item.tenant, day, p95Ms: Math.round(parsed) });
+  }
+  return rows;
+}
+
+/** Route rows. The template is kept to 200 characters. A non-positive count is dropped. */
+export function parseRouteRows(json: unknown): RoutePoint[] {
+  if (!isRecord(json) || !Array.isArray(json.data)) return [];
+  const rows: RoutePoint[] = [];
+  for (const item of json.data) {
+    if (!isRecord(item) || typeof item.tenant !== 'string' || typeof item.route !== 'string' || item.route === '') continue;
+    const day = dayStamp(item.day);
+    const parsed = finiteNumber(item.requests);
+    const requests = parsed === null ? null : Math.round(parsed);
+    if (day === null || requests === null || requests <= 0) continue;
+    rows.push({ tenant: item.tenant, day, route: item.route.slice(0, 200), requests });
+  }
+  return rows;
+}
+
+/**
+ * The heaviest routes per tenant per day. Rows that share a route after the 200-character cut are summed
+ * first, then the list is requests descending, route ascending, and cut to `n`.
+ */
+export function topRoutes(rows: readonly RoutePoint[], n = 10): Map<string, { route: string; requests: number }[]> {
+  const summed = new Map<string, Map<string, number>>();
+  for (const row of rows) {
+    const key = `${row.tenant}|${row.day}`;
+    const byRoute = summed.get(key) ?? new Map<string, number>();
+    byRoute.set(row.route, (byRoute.get(row.route) ?? 0) + row.requests);
+    summed.set(key, byRoute);
+  }
+  const out = new Map<string, { route: string; requests: number }[]>();
+  for (const [key, byRoute] of summed) {
+    const ranked = [...byRoute.entries()]
+      .map(([route, requests]) => ({ route, requests }))
+      .sort((a, b) => b.requests - a.requests || (a.route < b.route ? -1 : a.route > b.route ? 1 : 0))
+      .slice(0, n);
+    out.set(key, ranked);
   }
   return out;
 }
