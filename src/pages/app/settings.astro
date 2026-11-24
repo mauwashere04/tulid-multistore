@@ -14,6 +14,7 @@ import { getSecret, vaultReady } from '../../features/secrets/store';
 import {
   featureAvailability,
   semanticSearchAvailable,
+  stripeConfigured,
   turnstileConfigured,
   type RuntimeCapabilities,
 } from '../../features/settings/availability';
@@ -24,6 +25,10 @@ import { shippingFor } from '../../features/shipping/effective';
 import SecretField from '../../components/SecretField.astro';
 import { onDemandImageDeliveryAvailable } from '../../features/products/image';
 import { catalogIsOrphaned } from '../../features/navigation/db';
+import { countCustomers } from '../../features/customers/db';
+import { countOrders } from '../../features/orders/db';
+import { orderFilterClause } from '../../features/orders/filter';
+import { listInstalls } from '../../features/theme/db';
 import { adminApiPath, adminPath } from '../../config/addressing';
 import SettingsShell from '../../components/sp/SettingsShell.astro';
 import Card from '../../components/sp/Card.astro';
@@ -155,6 +160,30 @@ const siteTypeDesc =
   siteType === 'business'
     ? 'Collects leads and bookings. Nothing is deleted.'
     : 'Products, cart, checkout and orders. Switch to a Business site to collect leads and bookings instead. Nothing is deleted.';
+const countRows = async (table: 'products' | 'categories') => {
+  const row = await tenantDb()
+    .prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE tenant_id = :tenant`)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+};
+const [productsCount, categoriesCount, ordersCount, unfulfilledOrdersCount, customersCount, installs] = await Promise.all([
+  countRows('products'),
+  countRows('categories'),
+  countOrders(tenantDb()),
+  countOrders(tenantDb(), orderFilterClause({ status: null, fulfillment: 'unfulfilled', method: null, review: false })),
+  countCustomers(tenantDb()),
+  listInstalls(tenantDb()),
+]);
+const discountCodesCount = 0;
+const liveTheme = installs.find((install) => install.role === 'live') ?? null;
+const themeLabel = liveTheme?.name ?? 'Theme';
+const themeVersion = liveTheme?.themeVersion ?? '';
+const providerName = stripeConfigured(settings, capabilities)
+  ? 'Stripe'
+  : settings.configuredSecrets.some((name) => name.includes('paymongo'))
+    ? 'PayMongo'
+    : '';
+const providerKept = providerName ? `${providerName} stays connected, checkout off` : 'No payment provider connected';
 ---
 
 <AdminLayout title="Settings" active="settings">
@@ -207,15 +236,109 @@ const siteTypeDesc =
         </div>
       </Card>
 
-      <Card title="Site type">
-        <div class="row" style="justify-content:space-between;align-items:flex-start">
-          <div style="min-width:0;flex:1">
-            <b>{siteTypeLabel}</b>
-            <p class="hint">{siteTypeDesc}</p>
-          </div>
+      <section class="card">
+        <div class="card-h">
+          <h2>Site type</h2>
           <Badge tone="inf">{siteTypeLabel}</Badge>
         </div>
-      </Card>
+        <div class="card-b">
+          <div class="sp-site-row">
+            <span class="sp-site-ico" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="21" r="1"></circle><circle cx="19" cy="21" r="1"></circle><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"></path></svg>
+            </span>
+            <div style="min-width:0;flex:1">
+              <b>{siteTypeLabel}</b>
+              <p class="hint">{siteTypeDesc}</p>
+            </div>
+            <button type="button" class="btn btn-s" data-open-site-type-dialog>Change site type</button>
+          </div>
+        </div>
+      </section>
+
+      <dialog id="site-type-dialog" class="dialog sp-switch">
+        <div class="card-h">
+          <h2>Switch {storeName} to a Business site?</h2>
+          <button type="button" class="sp-x" data-close-site-type aria-label="Close">×</button>
+        </div>
+        <div class="card-b stack">
+          <p>The site stops selling and starts collecting leads and bookings. Nothing is deleted, and switching back brings everything back.</p>
+          {
+            unfulfilledOrdersCount > 0 && (
+              <Alert tone="warning">
+                {unfulfilledOrdersCount} {unfulfilledOrdersCount === 1 ? 'order is' : 'orders are'} still unfulfilled. Fulfil or cancel them first. If you switch now they wait, hidden, until you switch back.{' '}
+                <a href={adminPath('/orders?tab=fulfil')} style="text-decoration:underline">Open unfulfilled orders</a>
+              </Alert>
+            )
+          }
+          <div class="sp-switch-group">
+            <p class="sp-switch-eye">Hidden, not deleted</p>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Products and categories</span><span>{productsCount} products · {categoriesCount} categories</span></div>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Orders and invoices</span><span>{ordersCount} orders</span></div>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Customers</span><span>{customersCount} customers</span></div>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Discount codes</span><span>{discountCodesCount} codes</span></div>
+          </div>
+          <div class="sp-switch-group">
+            <p class="sp-switch-eye">Kept</p>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Payment settings</span><span>{providerKept}</span></div>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Domain, staff and pages</span><span>No change</span></div>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>{themeLabel} theme settings</span><span>{themeVersion ? `Saved as version ${themeVersion} for later` : 'Saved for later'}</span></div>
+          </div>
+          <div class="sp-switch-group">
+            <p class="sp-switch-eye">Changes</p>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Cart and checkout</span><span>Turn off right away</span></div>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Old product links</span><span>Go to the home page</span></div>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Admin navigation</span><span>Leads, Bookings, Services, Forms</span></div>
+          </div>
+          <div data-site-type-alert hidden>
+            <Alert tone="error"><span data-site-type-msg></span></Alert>
+          </div>
+        </div>
+        <div class="card-f sp-switch-f">
+          <button type="button" class="btn btn-s" data-close-site-type>Cancel</button>
+          <button type="button" class="btn btn-p" data-switch-site-type data-endpoint={adminApiPath('/site-type')}>Switch to Business site</button>
+        </div>
+      </dialog>
+      <script>
+        const siteTypeDialog = document.getElementById('site-type-dialog');
+        document.querySelector('[data-open-site-type-dialog]')?.addEventListener('click', () => {
+          if (siteTypeDialog instanceof HTMLDialogElement) siteTypeDialog.showModal();
+        });
+        for (const closer of document.querySelectorAll('[data-close-site-type]')) {
+          closer.addEventListener('click', () => {
+            if (siteTypeDialog instanceof HTMLDialogElement) siteTypeDialog.close();
+          });
+        }
+        const switchButton = document.querySelector('[data-switch-site-type]');
+        switchButton?.addEventListener('click', async () => {
+          if (!(switchButton instanceof HTMLButtonElement)) return;
+          const alertBox = document.querySelector('[data-site-type-alert]');
+          const alertText = document.querySelector('[data-site-type-msg]');
+          const show = (message: string) => {
+            if (alertText) alertText.textContent = message;
+            if (alertBox instanceof HTMLElement) alertBox.hidden = false;
+          };
+          const label = 'Switch to Business site';
+          switchButton.disabled = true;
+          switchButton.textContent = 'Switching…';
+          try {
+            const response = await fetch(switchButton.dataset.endpoint || '', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', accept: 'application/json' },
+              body: JSON.stringify({ targetType: 'business' }),
+            });
+            const data: unknown = await response.json().catch(() => null);
+            const message = data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
+              ? data.error
+              : 'Could not switch site type.';
+            show(message);
+          } catch {
+            show('Could not switch site type.');
+          } finally {
+            switchButton.disabled = false;
+            switchButton.textContent = label;
+          }
+        });
+      </script>
 
       <Card title="Logo and home page">
           <form method="POST" class="stack">

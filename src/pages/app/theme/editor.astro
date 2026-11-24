@@ -137,9 +137,9 @@ const paneHref = (next: 'sections' | 'settings') => {
                             <b>{def.label}</b>
                           </span>
                           <span class="acts">
-                            <button type="submit" name="_op" value={`up:${section.id}`} disabled={index === 0}>Up</button>
-                            <button type="submit" name="_op" value={`down:${section.id}`} disabled={index === editing.sections.length - 1}>Down</button>
-                            <button type="submit" name="_op" value={`remove:${section.id}`}>Remove</button>
+                            <button type="submit" class="btn btn-s btn-sm" name="_op" value={`up:${section.id}`} disabled={index === 0}>Up</button>
+                            <button type="submit" class="btn btn-s btn-sm" name="_op" value={`down:${section.id}`} disabled={index === editing.sections.length - 1}>Down</button>
+                            <button type="submit" class="btn btn-s btn-sm sp-remove" name="_op" value={`remove:${section.id}`}>Remove</button>
                           </span>
                         </div>
                         {

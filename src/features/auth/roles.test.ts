@@ -41,6 +41,7 @@ describe('capabilityFor', () => {
     ['/app/api/popups', 'settings'],
     ['/app/api/popups/pop_k7m2qx8vn6', 'settings'],
     ['/app/api/email/test', 'settings'],
+    ['/app/api/site-type', 'settings'],
     ['/app/setup', 'setup'],
     ['/app/theme', 'theme'],
     ['/app/api/theme', 'theme'],

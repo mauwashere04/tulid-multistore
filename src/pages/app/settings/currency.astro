@@ -18,9 +18,12 @@ try {
 <AdminLayout title="Settings" active="settings">
   <SettingsShell title="Currency" subtitle="The currency your prices and checkout use" active="currency">
     <Card title="Store currency">
-      <div style="border:1px solid var(--sp-forest-600);background:var(--sp-forest-50);border-radius:12px;padding:14px 16px">
-        <b>{currencyName} · {code}</b>
-        <p class="hint">Drives price formatting, the new-product default, and checkout.</p>
+      <div class="sp-currency-current">
+        <div>
+          <b>{currencyName} · {code}</b>
+          <p class="hint">Drives price formatting, the new-product default, and checkout.</p>
+        </div>
+        <Badge tone="ok">Current</Badge>
       </div>
     </Card>
     <section class="card">

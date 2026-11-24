@@ -200,7 +200,25 @@ const post = adminApiPath(`/orders/${order.public_id}`);
             {fulfilled ? <Badge tone="ok">Fulfilled</Badge> : <Badge tone="wa">Unfulfilled</Badge>}
           </div>
           <div class="card-b">
-          <div class="tbl-wrap">
+          <div class="sp-line-items">
+            {
+              items.map((it) => (
+                <div class="sp-line">
+                  <div>
+                    {it.product_public_id ? (
+                      <a class="rl" href={adminPath(`/products/${it.product_public_id}/edit`)}><b>{it.name}</b></a>
+                    ) : (
+                      <b>{it.name}</b>
+                    )}
+                    <p class="hint">{formatPrice(it.price_cents, order.currency)} × {it.quantity}</p>
+                  </div>
+                  <b>{formatPrice(it.price_cents * it.quantity, order.currency)}</b>
+                </div>
+              ))
+            }
+            {items.length === 0 && <p class="hint">No line items recorded for this order.</p>}
+          </div>
+          <div class="tbl-wrap sp-items-table">
             <table class="tbl tbl-static">
               <thead>
                 <tr>
