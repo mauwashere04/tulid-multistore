@@ -8,6 +8,7 @@ import { createCloudflareEmail } from './cloudflare';
 import { createResendEmail } from './resend';
 import { createBrevoEmail } from './brevo';
 import { withDailyCap } from './dailyCap';
+import { createPlatformEmail, platformSender, type PlatformMailVars } from './platform';
 import { withOverflowQueue } from './queue';
 
 export type { EmailProvider, EmailMessage } from './provider';
@@ -36,16 +37,19 @@ export interface EmailProviderOptions {
 
 /** The platform's shared Brevo account for this store, or null when it is not configured. */
 function platformBrevo(s: StoreSettings, options: EmailProviderOptions): EmailProvider | null {
-  const vars = env as unknown as { BREVO_API_KEY?: string; BREVO_SENDER_EMAIL?: string };
-  const apiKey = vars.BREVO_API_KEY?.trim();
-  const senderEmail = vars.BREVO_SENDER_EMAIL?.trim();
-  if (!apiKey || !senderEmail) return null;
+  const sender = platformSender(env as unknown as PlatformMailVars);
+  if (!sender) return null;
   const storeName = s.emailFromName ?? s.storeName ?? getConfig().email.fromName;
   const capped = withDailyCap(
-    createBrevoEmail(apiKey, { email: senderEmail, name: `${storeName} via Storepier`, replyTo: s.emailFrom }),
+    createBrevoEmail(sender.apiKey, { email: sender.senderEmail, name: `${storeName} via Storepier`, replyTo: s.emailFrom }),
     platformDb(),
   );
   return options.overflow === 'throw' ? capped : withOverflowQueue(capped, tenantDb());
+}
+
+/** Sign-in mail with no store in scope. Null when the platform Brevo account is not configured. */
+export function getPlatformEmailProvider(): EmailProvider | null {
+  return createPlatformEmail(env as unknown as PlatformMailVars, platformDb());
 }
 
 export async function getEmailProvider(

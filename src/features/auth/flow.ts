@@ -8,6 +8,7 @@ import { findStoresForAdminEmail, platformDb } from '../tenant/context';
 import { activeTenantById } from '../tenant/registry';
 import { storeOrigin } from '../tenant/storeUrl';
 import { isPlatformAdmin } from '../platform/platformAuth';
+import { authMailer } from './authMail';
 import { devCapture, captureLink } from './delivery';
 import { looksLikeEmail, normalizeAddress } from './signin';
 import { hashPassword, passwordPolicy, passwordPolicyMessage, verifyPassword } from './password';
@@ -250,13 +251,12 @@ function deliver(audience: Audience, email: string, code: string, link: string, 
 
 async function sendCodeMail(email: string, code: string, link: string): Promise<void> {
   if (devCapture()) return;
-  const { getEmailProvider } = await import('../email');
-  const emailer = await getEmailProvider().catch(() => null);
-  if (!emailer) {
-    console.error(JSON.stringify({ event: 'code_undeliverable', reason: 'no email provider' }));
+  const { provider, scope } = await authMailer();
+  if (!provider) {
+    console.error(JSON.stringify({ event: 'code_undeliverable', reason: 'no email provider', scope }));
     return;
   }
-  await emailer.send({
+  await provider.send({
     to: email,
     subject: 'Your sign-in code',
     text: `Your sign-in code is ${code}.\n\nCodes last 10 minutes and work once.\n\nThis page only opens the code form. It does not sign you in:\n${link}\n\nIf you didn't request this, you can ignore this email.`,
@@ -270,10 +270,12 @@ async function sendChangedMail(email: string, astro: AuthAstro): Promise<void> {
       captureLink({ slug: astro.locals.tenant?.slug ?? '_platform', email, kind: 'login', url: 'password-changed' });
       return;
     }
-    const { getEmailProvider } = await import('../email');
-    const emailer = await getEmailProvider().catch(() => null);
-    if (!emailer) return;
-    await emailer.send({
+    const { provider, scope } = await authMailer();
+    if (!provider) {
+      console.error(JSON.stringify({ event: 'password_notice_failed', reason: 'no email provider', scope }));
+      return;
+    }
+    await provider.send({
       to: email,
       subject: 'Your password was changed',
       text: `Your password was just changed.\n\nIf this was not you, open the sign-in page and choose Forgot password.\n\nThis email does not contain your password.`,
