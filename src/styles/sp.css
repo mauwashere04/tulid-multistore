@@ -1778,12 +1778,20 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 
 .sp .sp-section-h .acts { display: inline-flex; gap: 6px; align-items: center; flex-wrap: nowrap; }
 .sp .sp-section-h .acts .sp-remove { color: var(--sp-danger); border-color: var(--sp-danger-line); }
+.sp .sp-items-card { container-type: inline-size; container-name: items; min-width: 0; }
 .sp .sp-line-items { display: none; }
 .sp .sp-items-table { min-width: 0; }
 .sp .sp-items-table .tbl { width: 100%; table-layout: fixed; }
+.sp .sp-items-table th,
+.sp .sp-items-table td { overflow-wrap: anywhere; }
 .sp .sp-line { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--sp-border); }
-.sp .sp-line .hint { margin: 2px 0 0; }
+.sp .sp-line > div { min-width: 0; }
+.sp .sp-line .hint { margin: 2px 0 0; overflow-wrap: anywhere; }
 .sp .sp-line > b { flex: none; }
+@container items (max-width: 480px) {
+  .sp .sp-items-table { display: none; }
+  .sp .sp-line-items { display: block; }
+}
 @media (max-width: 767px) {
   .sp .sp-items-table { display: none; }
   .sp .sp-line-items { display: block; }
@@ -1794,32 +1802,58 @@ html.sp:has(.sp-shell) .content { padding: 0; }
   display: grid; place-items: center; flex: none; color: var(--sp-text);
 }
 .sp .sp-site-row > .btn { margin-left: auto; flex: none; }
-.sp .sp-switch { width: min(560px, calc(100% - 32px)); }
-.sp .sp-x {
-  width: 32px; height: 32px; display: grid; place-items: center; flex: none;
-  border: 1px solid var(--sp-border); border-radius: 8px; background: var(--sp-surface); cursor: pointer;
+.sp dialog.dialog.sp-switch:not([open]) { display: none; }
+.sp dialog.dialog.sp-switch[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100% - 32px));
+  height: auto;
+  max-height: min(88dvh, 760px);
+  overflow: hidden;
 }
+.sp dialog.dialog.sp-switch > .card-h,
+.sp dialog.dialog.sp-switch > .card-f { flex: none; }
+.sp dialog.dialog.sp-switch > .card-b { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.sp .sp-x {
+  width: 36px; height: 36px; display: grid; place-items: center; flex: none;
+  border: 1px solid var(--sp-border); border-radius: 8px; background: var(--sp-surface); cursor: pointer; color: var(--sp-text);
+}
+.sp .sp-warn { flex: none; }
+.sp .sp-switch-warn { min-width: 0; }
+.sp .sp-switch-warn a { color: inherit; text-decoration: underline; }
 .sp .sp-switch-eye {
-  margin: 0; padding: 10px 12px 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
+  margin: 14px 0 6px; padding: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
   text-transform: uppercase; color: var(--sp-text-2);
 }
 .sp .sp-switch-group { border: 1px solid var(--sp-border); border-radius: 12px; overflow: hidden; }
 .sp .sp-switch-row {
   display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--sp-border);
 }
-.sp .sp-switch-row:first-of-type { border-top: 0; }
-.sp .sp-switch-ico { width: 28px; height: 28px; border-radius: 8px; background: var(--sp-sunken); flex: none; }
-.sp .sp-switch-row > span:last-child { margin-left: auto; color: var(--sp-text-2); text-align: right; }
-.sp .sp-switch-f { justify-content: flex-end; }
+.sp .sp-switch-row:first-child { border-top: 0; }
+.sp .sp-switch-ico {
+  width: 28px; height: 28px; border-radius: 8px; background: var(--sp-forest-50); color: var(--sp-forest-600);
+  display: grid; place-items: center; flex: none;
+}
+.sp .sp-switch-row > span:nth-child(2) { min-width: 0; }
+.sp .sp-switch-row > span:last-child { margin-left: auto; color: var(--sp-text-2); text-align: right; max-width: 52%; }
+.sp .sp-switch-f { flex: none; justify-content: flex-end; border-top: 1px solid var(--sp-border); }
 .sp .sp-currency-current {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
   border: 1px solid var(--sp-forest-600); background: var(--sp-forest-50); border-radius: 12px; padding: 14px 16px;
 }
 @media (max-width: 767px) {
+  .sp dialog.dialog.sp-switch[open] {
+    inset: auto 0 0 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 92dvh;
+    margin: 0;
+    border-radius: 16px 16px 0 0;
+  }
   .sp .sp-site-row { flex-wrap: wrap; }
   .sp .sp-site-row > .btn { width: 100%; margin-left: 0; }
   .sp .sp-switch-row { flex-wrap: wrap; align-items: flex-start; }
-  .sp .sp-switch-row > span:last-child { flex-basis: 100%; margin-left: 38px; text-align: left; }
+  .sp .sp-switch-row > span:last-child { flex-basis: 100%; margin-left: 38px; text-align: left; max-width: none; }
   .sp .sp-switch-f { flex-direction: column-reverse; align-items: stretch; }
-  .sp .sp-switch-f .btn { width: 100%; }
+  .sp .sp-switch-f .btn { width: 100%; flex: none; }
 }

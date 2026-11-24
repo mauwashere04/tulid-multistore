@@ -7,7 +7,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const cli = join(root, 'node_modules', '@playwright', 'test', 'cli.js');
 const started = Date.now();
 
-const child = spawn(process.execPath, [cli, 'test', '--project=desktop', 'e2e/design-match-round5e.spec.ts'], {
+const child = spawn(process.execPath, [cli, 'test', '--project=desktop', 'e2e/design-match-round5f.spec.ts'], {
   cwd: root,
   stdio: 'inherit',
   shell: false,

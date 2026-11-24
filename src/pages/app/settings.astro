@@ -175,6 +175,11 @@ const [productsCount, categoriesCount, ordersCount, unfulfilledOrdersCount, cust
   listInstalls(tenantDb()),
 ]);
 const discountCodesCount = 0;
+const countLabel = (count: number, singular: string, plural: string) => `${count} ${count === 1 ? singular : plural}`;
+const hiddenProducts = `${countLabel(productsCount, 'product', 'products')} · ${countLabel(categoriesCount, 'category', 'categories')}`;
+const hiddenOrders = countLabel(ordersCount, 'order', 'orders');
+const hiddenCustomers = countLabel(customersCount, 'customer', 'customers');
+const hiddenCodes = countLabel(discountCodesCount, 'code', 'codes');
 const liveTheme = installs.find((install) => install.role === 'live') ?? null;
 const themeLabel = liveTheme?.name ?? 'Theme';
 const themeVersion = liveTheme?.themeVersion ?? '';
@@ -258,36 +263,38 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
       <dialog id="site-type-dialog" class="dialog sp-switch">
         <div class="card-h">
           <h2>Switch {storeName} to a Business site?</h2>
-          <button type="button" class="sp-x" data-close-site-type aria-label="Close">×</button>
+          <button type="button" class="sp-x" data-close-site-type aria-label="Close">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+          </button>
         </div>
         <div class="card-b stack">
           <p>The site stops selling and starts collecting leads and bookings. Nothing is deleted, and switching back brings everything back.</p>
           {
             unfulfilledOrdersCount > 0 && (
               <Alert tone="warning">
-                {unfulfilledOrdersCount} {unfulfilledOrdersCount === 1 ? 'order is' : 'orders are'} still unfulfilled. Fulfil or cancel them first. If you switch now they wait, hidden, until you switch back.{' '}
-                <a href={adminPath('/orders?tab=fulfil')} style="text-decoration:underline">Open unfulfilled orders</a>
+                <svg class="sp-warn" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>
+                <span class="sp-switch-warn"><strong>{unfulfilledOrdersCount} {unfulfilledOrdersCount === 1 ? 'order is' : 'orders are'} still unfulfilled.</strong> Fulfil or cancel them first. If you switch now they wait, hidden, until you switch back. <a href={adminPath('/orders?tab=fulfil')}>Open unfulfilled orders</a></span>
               </Alert>
             )
           }
+          <p class="sp-switch-eye">Hidden, not deleted</p>
           <div class="sp-switch-group">
-            <p class="sp-switch-eye">Hidden, not deleted</p>
-            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Products and categories</span><span>{productsCount} products · {categoriesCount} categories</span></div>
-            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Orders and invoices</span><span>{ordersCount} orders</span></div>
-            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Customers</span><span>{customersCount} customers</span></div>
-            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Discount codes</span><span>{discountCodesCount} codes</span></div>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5V8z"></path><path d="m3.3 7 8.7 5 8.7-5"></path><path d="M12 22V12"></path></svg></span><span>Products and categories</span><span>{hiddenProducts}</span></div>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2h16v20l-2-1-2 1-2-1-2 1-2-1-2 1-2-1-2 1V2z"></path><path d="M8 7h8M8 11h8M8 15h5"></path></svg></span><span>Orders and invoices</span><span>{hiddenOrders}</span></div>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg></span><span>Customers</span><span>{hiddenCustomers}</span></div>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41 12 22l-9-9V4h9l8.59 8.59a2 2 0 0 1 0 2.82z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg></span><span>Discount codes</span><span>{hiddenCodes}</span></div>
           </div>
+          <p class="sp-switch-eye">Kept</p>
           <div class="sp-switch-group">
-            <p class="sp-switch-eye">Kept</p>
-            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Payment settings</span><span>{providerKept}</span></div>
-            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Domain, staff and pages</span><span>No change</span></div>
-            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>{themeLabel} theme settings</span><span>{themeVersion ? `Saved as version ${themeVersion} for later` : 'Saved for later'}</span></div>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M2 10h20"></path></svg></span><span>Payment settings</span><span>{providerKept}</span></div>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M2 12h20"></path><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg></span><span>Domain, staff and pages</span><span>No change</span></div>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a10 10 0 1 1 8.5-15.3"></path><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle><circle cx="7.5" cy="12.5" r=".5" fill="currentColor"></circle></svg></span><span>{themeLabel} theme settings</span><span>{themeVersion ? `Saved as version ${themeVersion} for later` : 'Saved for later'}</span></div>
           </div>
+          <p class="sp-switch-eye">Changes</p>
           <div class="sp-switch-group">
-            <p class="sp-switch-eye">Changes</p>
-            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Cart and checkout</span><span>Turn off right away</span></div>
-            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Old product links</span><span>Go to the home page</span></div>
-            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"></span><span>Admin navigation</span><span>Leads, Bookings, Services, Forms</span></div>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="21" r="1"></circle><circle cx="19" cy="21" r="1"></circle><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"></path></svg></span><span>Cart and checkout</span><span>Turn off right away</span></div>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></span><span>Old product links</span><span>Go to the home page</span></div>
+            <div class="sp-switch-row"><span class="sp-switch-ico" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect></svg></span><span>Admin navigation</span><span>Leads, Bookings, Services, Forms</span></div>
           </div>
           <div data-site-type-alert hidden>
             <Alert tone="error"><span data-site-type-msg></span></Alert>
@@ -326,10 +333,8 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
               headers: { 'content-type': 'application/json', accept: 'application/json' },
               body: JSON.stringify({ targetType: 'business' }),
             });
-            const data: unknown = await response.json().catch(() => null);
-            const message = data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
-              ? data.error
-              : 'Could not switch site type.';
+            const data = (await response.json().catch(() => null)) as { error?: string } | null;
+            const message = typeof data?.error === 'string' ? data.error : 'Could not switch site type.';
             show(message);
           } catch {
             show('Could not switch site type.');
