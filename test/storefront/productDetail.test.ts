@@ -39,6 +39,7 @@ const purchase = (overrides: Partial<ProductPurchaseModel> = {}): ProductPurchas
   showAddToCart: true,
   showBuyNow: true,
   variantLabel: null,
+  optionAxes: null,
   variants: [],
   extras: [],
   ...overrides,
@@ -57,6 +58,7 @@ const withOptions = (overrides: Partial<ProductPurchaseModel> = {}) =>
         soldOut: false,
         defaultSelected: true,
         imageAnchor: 'pimg_front0001',
+        optionValues: null,
       },
       {
         id: 'var_bbbbbbbbbb',
@@ -66,6 +68,7 @@ const withOptions = (overrides: Partial<ProductPurchaseModel> = {}) =>
         soldOut: true,
         defaultSelected: false,
         imageAnchor: '',
+        optionValues: null,
       },
     ],
     extras: [

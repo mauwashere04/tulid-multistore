@@ -255,6 +255,9 @@ export interface StorefrontVariant {
   defaultSelected: boolean;
   /** Gallery anchor to scroll to when this variant is chosen; '' when none. */
   imageAnchor: string;
+  /** This variant's value per option (e.g. ["Black", "M"]); null when the
+   *  product's options do not split into a multi-option picker. */
+  optionValues: string[] | null;
 }
 
 /** A checkbox add-on layered on the line price. */
@@ -284,6 +287,9 @@ export interface ProductPurchaseModel {
   showBuyNow: boolean;
   /** Merchant's name for the variant group, e.g. "Size". */
   variantLabel: string | null;
+  /** Two or more options split from "Color / Size"-style labels; null keeps the
+   *  plain variant list (one option, no options, or labels that do not split). */
+  optionAxes: { names: string[]; values: string[][] } | null;
   variants: StorefrontVariant[];
   extras: StorefrontExtra[];
 }

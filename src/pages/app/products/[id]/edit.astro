@@ -290,6 +290,10 @@ const linkedFromMenu = (await menuReferencesFor(tenantDb(), 'product', [product.
         placeholder="e.g. Size, Color"
         class="in"
       />
+      <span class="mt-1 block text-xs text-gray-500">
+        For two options, separate them with " / ", e.g. Color / Size, and write each variant the
+        same way, e.g. Black / M.
+      </span>
     </label>
 
     {/* Variants — one inline blank row is always present (no-JS can add one per

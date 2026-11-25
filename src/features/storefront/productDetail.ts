@@ -12,6 +12,7 @@ import { catalogPath } from '../settings/home';
 import { formatMoney, toMajorUnits, currencyDecimals } from '../../money';
 import { requirePublicId } from '../catalog/serialize';
 import { buildProductCard } from './productCard';
+import { buildOptionAxes } from './variantOptions';
 import type {
   ProductDetailModel,
   ProductPurchaseModel,
@@ -186,6 +187,16 @@ export async function loadProductDetail(
     },
   };
 
+  // "Color / Size" with "Black / M" labels → one picker per option; null keeps the list.
+  const optionAxes = buildOptionAxes(
+    product.variant_label,
+    variants.map((variant) => ({
+      id: requirePublicId(variant.public_id, variant.id, 'variant'),
+      label: variant.label,
+      soldOut: variant.stock <= 0,
+    })),
+  );
+
   return {
     status: 'ok',
     cacheTagIds: [product.public_id, ...related.map((candidate) => candidate.public_id)],
@@ -248,6 +259,7 @@ export async function loadProductDetail(
       // switched off — but not the absence of any rail that can take money.
       showBuyNow: buyNowEnabled && canCheckout,
       variantLabel: product.variant_label,
+      optionAxes: optionAxes && { names: optionAxes.names, values: optionAxes.values },
       variants: variants.map((variant, index) => ({
         id: requirePublicId(variant.public_id, variant.id, 'variant'),
         label: variant.label,
@@ -256,6 +268,7 @@ export async function loadProductDetail(
         soldOut: variant.stock <= 0,
         defaultSelected: index === firstInStockIndex,
         imageAnchor: galleryAnchor(variant.image_id),
+        optionValues: optionAxes?.variants[index]?.values ?? null,
       })),
       extras: extras.map((extra) => ({
         id: requirePublicId(extra.public_id, extra.id, 'extra'),

@@ -82,6 +82,88 @@ if (loaded.backfillRelated) {
     }
   </script>
 
+  {/* Multi-option picker (Color × Size): one pill group per option drives the
+      hidden variant_id radios, which stay the form's source of truth. Without JS
+      the picker stays hidden and the plain variant list is used. */}
+  <script>
+    // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
+    import {
+      axesFromValues,
+      isValueAvailable,
+      resolveSelection,
+    } from '../../features/storefront/variantOptions';
+
+    const form = document.querySelector('[data-options-form]');
+    const picker = document.querySelector('[data-option-picker]');
+    if (form instanceof HTMLFormElement && picker instanceof HTMLElement) {
+      const radios = [...form.querySelectorAll('input[name="variant_id"][data-option-values]')];
+      const valuesById = new Map(radios.map((r) => [r.value, JSON.parse(r.dataset.optionValues)]));
+      const groups = [...picker.querySelectorAll('fieldset[data-option-name]')];
+      const axes = axesFromValues(
+        groups.map((g) => g.dataset.optionName || ''),
+        radios.map((r) => ({ id: r.value, values: valuesById.get(r.value), soldOut: r.disabled })),
+      );
+
+      if (axes) {
+        picker.hidden = false;
+        const list = form.querySelector('[data-variant-list]');
+        if (list instanceof HTMLElement) list.hidden = true;
+
+        const buttons = [...form.querySelectorAll('[data-purchase-button]')];
+        for (const b of buttons) b.dataset.label = b.textContent.trim();
+
+        const optInputs = (axis) => [...picker.querySelectorAll(`input[name="opt_${axis}"]`)];
+        const currentSelection = () =>
+          axes.names.map((_, axis) => optInputs(axis).find((i) => i.checked)?.value ?? '');
+
+        const refresh = () => {
+          const selection = currentSelection();
+          axes.names.forEach((_, axis) => {
+            for (const input of optInputs(axis)) {
+              const unavailable = !isValueAvailable(axes, selection, axis, input.value);
+              if (unavailable) input.setAttribute('aria-disabled', 'true');
+              else input.removeAttribute('aria-disabled');
+              const pill = input.nextElementSibling;
+              pill?.classList.toggle('line-through', unavailable);
+              pill?.classList.toggle('text-faint', unavailable);
+              const srText = pill?.querySelector('[data-option-soldout]');
+              if (srText instanceof HTMLElement) srText.hidden = !unavailable;
+            }
+            const shown = groups[axis]?.querySelector('[data-option-selected]');
+            if (shown) shown.textContent = selection[axis];
+          });
+
+          // A sold-out variant's radio is disabled + required, so a submit would
+          // fail silently on the hidden list: say so on the buttons instead.
+          const chosen = form.querySelector('input[name="variant_id"]:checked');
+          const soldOut = chosen instanceof HTMLInputElement && chosen.disabled;
+          for (const b of buttons) {
+            b.disabled = soldOut;
+            b.textContent = soldOut ? 'Sold out' : b.dataset.label;
+          }
+        };
+
+        picker.addEventListener('change', (event) => {
+          const target = event.target;
+          if (!(target instanceof HTMLInputElement) || !target.name.startsWith('opt_')) return;
+          const axis = Number(target.name.slice('opt_'.length));
+          const id = resolveSelection(axes, currentSelection(), axis);
+          const radio = radios.find((r) => r.value === id);
+          if (radio) {
+            radio.checked = true;
+            valuesById.get(radio.value).forEach((value, j) => {
+              for (const input of optInputs(j)) input.checked = input.value === value;
+            });
+          }
+          refresh();
+          form.dispatchEvent(new Event('change'));
+        });
+
+        refresh();
+      }
+    }
+  </script>
+
   <script>
     // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
     const btn = document.querySelector('[data-share]');
