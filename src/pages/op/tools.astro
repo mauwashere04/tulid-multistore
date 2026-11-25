@@ -20,6 +20,7 @@ import { STEPS } from '../../features/platform/provision';
 import { runShopifyImport, type ShopifyRunResult } from '../../features/import/shopifyRunner';
 import { runShopifyBlogImport, type ShopifyBlogRunResult } from '../../features/import/shopifyBlogRunner';
 import type { ImportRowError } from '../../features/import/shopifyCsv';
+import { countRedirects, parseRedirectLines, replaceRedirects, type RedirectLineError } from '../../features/redirects/redirects';
 import { tenantStoragePrefix } from '../../features/storage';
 import { createR2Storage } from '../../features/storage/r2';
 import { tenantDb } from '../../features/tenant/context';
@@ -39,6 +40,10 @@ let blogSlug = '';
 let blogOrigin = '';
 let blogHandle = 'guides';
 let blogResult: Extract<ShopifyBlogRunResult, { ok: true }> | null = null;
+let redirectSlug = '';
+let redirectLines = '';
+let redirectResult: { rows: number; current: number } | null = null;
+let redirectErrors: RedirectLineError[] = [];
 
 const stores = await listStores();
 
@@ -102,6 +107,26 @@ if (Astro.request.method === 'POST') {
       else {
         blogResult = res;
         notice = res.dryRun ? `Blog dry run for ${store.slug} finished. Nothing was written.` : `Blog import into ${store.slug} finished.`;
+      }
+    }
+  } else if (action === 'dry_run_redirects' || action === 'apply_redirects') {
+    redirectSlug = str('slug');
+    redirectLines = String(form.get('lines') ?? '');
+    const store = stores.find((s) => s.slug === redirectSlug && s.served);
+    if (!store) error = 'Unknown store.';
+    else {
+      const db = tenantDb({ id: store.slug, shard: DEFAULT_SHARD });
+      const parsed = parseRedirectLines(redirectLines);
+      redirectErrors = parsed.errors;
+      if (action === 'dry_run_redirects') {
+        redirectResult = { rows: parsed.rows.length, current: await countRedirects(db) };
+        notice = `Redirects dry run for ${store.slug} finished. Nothing was written.`;
+      } else if (parsed.errors.length > 0) {
+        error = 'Nothing was saved. Fix the lines below and try again.';
+      } else {
+        await replaceRedirects(db, parsed.rows);
+        redirectResult = { rows: parsed.rows.length, current: await countRedirects(db) };
+        notice = `Saved ${parsed.rows.length} redirects.`;
       }
     }
   } else {
@@ -253,6 +278,41 @@ const inviteStores = stores.filter((s) => s.served || s.source === 'mock');
             )}
             {blogResult.warnings.length > 0 && <Alert tone="warning"><ul>{blogResult.warnings.map((w) => <li>{w}</li>)}</ul></Alert>}
           </div>
+        )
+      }
+    </Card>
+  </div>
+
+  <div class="section-gap" id="redirects">
+    <Card title="Redirects">
+      <form method="POST" action={operatorPath('/tools')} class="stack">
+        <TextInput
+          id="redirects-slug"
+          name="slug"
+          label="Store"
+          required
+          value={redirectSlug}
+          hint={`One of: ${stores.filter((s) => s.served).map((s) => s.slug).join(', ') || 'no stores yet'}`}
+        />
+        <label class="f" for="redirects-lines">
+          <span class="lb">Redirects, one "from,to" per line (Apply replaces the store's whole list; Shopify paths are handled without a row)</span>
+          <textarea class="in" id="redirects-lines" name="lines" rows="6" placeholder="/old-path,/products/new-slug">{redirectLines}</textarea>
+        </label>
+        <div class="ph acts">
+          <Button type="submit" variant="secondary" name="action" value="dry_run_redirects">Dry run</Button>
+          <Button type="submit" name="action" value="apply_redirects">Apply</Button>
+        </div>
+      </form>
+      {
+        redirectResult && (
+          <p id="redirects-counts">Rows {redirectResult.rows} · In table now {redirectResult.current}</p>
+        )
+      }
+      {
+        redirectErrors.length > 0 && (
+          <Alert tone="error">
+            <ul id="redirects-errors">{redirectErrors.map((e) => <li>Line {e.line}: {e.message}</li>)}</ul>
+          </Alert>
         )
       }
     </Card>

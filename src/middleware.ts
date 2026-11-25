@@ -44,6 +44,7 @@ import { PLATFORM_HOST_DEV_PATHS } from './dev-routes/paths';
 import { THEME_LIVE_SQL, toThemeInstall, type ThemeInstallRow } from './features/theme/installs';
 import { getInstall } from './features/theme/db';
 import { getFlags } from './config/flags';
+import { redirectFor } from './features/redirects/redirects';
 import { meterRequest } from './features/usage/meter';
 
 /**
@@ -698,11 +699,33 @@ const serve = defineMiddleware(async (context, next) => {
   context.locals.tenant = tenant;
   // Everything below, including page rendering and waitUntil work, reads its database through tenantDb().
   return runWithTenant(tenant, async () => {
-    const response = withSecurityHeaders(await route(context, next), context.request, address);
+    const response = withSecurityHeaders(await oldAddressRedirect(context, await route(context, next)), context.request, address);
     await drainUnreadBody(context.request);
     return response;
   });
 });
+
+const underPrefix = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
+
+/**
+ * A storefront 404 for a GET or HEAD that an old address explains (the store's redirects table, then the Shopify path
+ * rules) becomes a 301 with the query kept. One query, and only on a 404; any error keeps the 404. The Location is
+ * root-relative, and withPublicLinks maps it for path mode like every other redirect.
+ */
+async function oldAddressRedirect(context: APIContext, response: Response): Promise<Response> {
+  if (response.status !== 404) return response;
+  const method = context.request.method;
+  if (method !== 'GET' && method !== 'HEAD') return response;
+  const path = context.url.pathname;
+  if (underPrefix(path, ADDRESSING.adminPrefix) || underPrefix(path, '/api') || underPrefix(path, '/hooks')) return response;
+  try {
+    const target = await redirectFor(tenantDb(), path);
+    return target ? redirectTo(context, target) : response;
+  } catch (error) {
+    console.error(JSON.stringify({ event: 'redirect_lookup_error', path, message: error instanceof Error ? error.message : String(error) }));
+    return response;
+  }
+}
 
 export const onRequest = sequence(usage, addressing, serve);
 

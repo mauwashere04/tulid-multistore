@@ -45,6 +45,8 @@ export const TENANT_TABLES: ReadonlySet<string> = new Set([
   // Per-store blog (migration 0010). posts before post_media: reset.sh deletes in reverse creation order.
   'posts',
   'post_media',
+  // Per-store old-address redirects (migration 0015).
+  'redirects',
 ]);
 
 /**
