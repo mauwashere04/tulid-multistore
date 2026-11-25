@@ -6,7 +6,7 @@ describe('shouldSendCustomerOrderEmail', () => {
     expect(shouldSendCustomerOrderEmail('demo')).toBe(false);
   });
 
-  it.each(['stripe', 'lightning', 'opennode', null, undefined])(
+  it.each(['stripe', 'lightning', 'opennode', 'paypal', null, undefined])(
     'allows customer email for %s orders',
     (paymentMethod) => {
       expect(shouldSendCustomerOrderEmail(paymentMethod)).toBe(true);

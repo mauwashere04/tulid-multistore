@@ -7,6 +7,7 @@ import { createStripeProvider } from './stripe';
 import { createLightningProvider } from './lightning-provider';
 import { getLightningBackend } from './lightning';
 import { createOpenNodeProvider } from './opennode';
+import { createPayPalProvider } from './paypal';
 import { createDemoProvider } from './demo';
 import { getSecret, vaultReady } from '../secrets/store';
 
@@ -14,20 +15,28 @@ export type { PaymentProvider } from './provider';
 export {
   STRIPE_CHECKOUT_TTL_SECONDS,
   OPENNODE_CHECKOUT_TTL_SECONDS,
+  PAYPAL_CHECKOUT_TTL_SECONDS,
   RESERVATION_EXPIRY_GRACE_SECONDS,
 } from './provider';
 export { DEMO_CHECKOUT_TTL_SECONDS } from './demo';
 
 // 'demo' is a first-class method — a simulated checkout (records a real, demo-tagged order). Upstream always offers
 // it; here it needs ENABLE_DEMO_RAIL=1 (see demoRailEnabled). The real rails work only when configured.
-export type PaymentMethod = 'stripe' | 'lightning' | 'opennode' | 'demo';
-const ALL_METHODS: PaymentMethod[] = ['stripe', 'lightning', 'opennode'];
+export type PaymentMethod = 'stripe' | 'lightning' | 'opennode' | 'paypal' | 'demo';
+const ALL_METHODS: PaymentMethod[] = ['stripe', 'lightning', 'opennode', 'paypal'];
 // The buttons always presented at checkout. Each real rail works if configured,
-// else its button leads to setup instructions; demo always works.
+// else its button leads to setup instructions; demo always works. PayPal is not
+// in OFFERED: it appears only once its vault keys are set (see offeredMethods).
 const OFFERED: PaymentMethod[] = ['stripe', 'lightning', 'demo'];
 
 export function isPaymentMethod(value: string): value is PaymentMethod {
-  return value === 'stripe' || value === 'lightning' || value === 'opennode' || value === 'demo';
+  return (
+    value === 'stripe' ||
+    value === 'lightning' ||
+    value === 'opennode' ||
+    value === 'paypal' ||
+    value === 'demo'
+  );
 }
 
 /**
@@ -48,6 +57,8 @@ export function isMethodAvailable(
       return has('stripe_secret_key') && has('stripe_webhook_secret');
     case 'opennode':
       return has('opennode_api_key');
+    case 'paypal':
+      return has('paypal_client_id') && has('paypal_client_secret');
     case 'lightning':
       return settings.lightningBackend === 'lnbits'
         ? !!settings.lnbitsUrl && has('lnbits_api_key')
@@ -146,6 +157,17 @@ export async function getPaymentProvider(method?: PaymentMethod): Promise<Paymen
       const key = await getSecret(tenantDb(), 'opennode_api_key');
       if (!key) throw new Error('OpenNode is not configured.');
       return createOpenNodeProvider(tenantDb(), key, settings.opennodeApiUrl ?? undefined);
+    }
+    case 'paypal': {
+      const clientId = await getSecret(tenantDb(), 'paypal_client_id');
+      const secret = await getSecret(tenantDb(), 'paypal_client_secret');
+      if (!clientId || !secret) throw new Error('PayPal is not configured.');
+      return createPayPalProvider(tenantDb(), {
+        clientId,
+        secret,
+        env: settings.paypalEnv,
+        storeName: settings.storeName ?? undefined,
+      });
     }
     case 'stripe':
     default: {

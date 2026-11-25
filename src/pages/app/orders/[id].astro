@@ -45,6 +45,7 @@ const PAYMENT_LABELS: Record<string, string> = {
   stripe: 'Card (Stripe)',
   lightning: 'Lightning',
   opennode: 'Bitcoin (OpenNode)',
+  paypal: 'PayPal',
   demo: 'Demo (no charge)',
 };
 const paymentLabel = order.payment_method ? (PAYMENT_LABELS[order.payment_method] ?? order.payment_method) : '—';

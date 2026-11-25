@@ -1,0 +1,147 @@
+Claude Code (or Kiro) · C:\dev\tulid-multistore · branch m2 · Round G1
+
+BUDGET: about 20 minutes of active work, about 25 minutes in all. PLUG THE LAPTOP IN and set Windows sleep to NEVER before you start (E1 lost 6.4 hours to a sleep gap). NO migration this round, so e2e:fast reuses the seeded DB. ONE job: build the Shopify product CSV parser, dry-run summary, and idempotent per-product D1 importer (`src/features/import/shopifyCsv.ts` + `shopifyCsv.test.ts`). This is the first Go Fitness Gear move round before the Dec 5 Shopify deadline. Not in this round: the `/op/tools` upload route/UI, downloading images to R2, or importing collections (those are G2).
+
+RULES (KB RULES 9, 15, 21, 22, 23; CLAUDE.md "Command rules"): PowerShell only. Run only these exact commands, with no pipes and no extra arguments:
+- npm run round:start (first action)
+- npm run e2e:fast (once, after all edits)
+- npm run milestone (once)
+Do not run git, npx, npm test, npm run check, npm run build or full e2e separately. Use your built-in file tools to read and edit. Never push. Never deploy. Never touch remote D1, wrangler secrets or any Cloudflare resource. Never edit HANDOFF-NOTES.md (skip CLAUDE.md's "End of session" step). No `as` casts between unrelated types, in tests too (no `as unknown as`, no `as any`): type test literals with the real interfaces. Never import `node:url` or any `node:*` module not already used in existing tests (follow `test/helpers/pool-db.ts` if reading files). When you change any function's parameter list or arity, grep for test assertions (`toHaveBeenCalledWith` etc.) on it before running `milestone`. Fix the whole class of anything you find, and audit every call site you touch. Commit message goes in .milestone-msg: "Round G1: Shopify product CSV parser and idempotent per-product D1 importer (variants, weights, SKU, untracked/continue stock, SEO, images)"
+
+ANTI-STALL (mandatory):
+- Never start a watch or long-running process. No `vitest` without `run`, no `astro dev`, no `wrangler dev`, no `npm run dev`. The only server is the one e2e:fast starts and stops itself.
+- Never run a command that waits for input. If a tool asks for an Allow/approve and nobody answers within a minute, stop and report it. Do not wait silently.
+- Read only the CONTEXT files below, plus anything an error points to. Do not explore the repo.
+- Time box: about 15 minutes after round:start, stop editing even if polish remains. Run e2e:fast, then milestone, and list what is left under "Left for G2" in the REPORT. If milestone fails, fix only what it names and run milestone again (that rerun is allowed). Do not start new work.
+- Every expected value below is worked out from the schema and rules. Assert EXACTLY these values. If one fails, re-read the rule it comes from before you touch the assertion, and in the REPORT say which side was wrong (the prompt's or the code's) and why.
+- Timeouts: the D1 re-import test writes more than 100 D1 rows across two passes (12 products + 40 variants twice = 104 rows), so give that test `{ timeout: 120_000 }` up front.
+
+CONTEXT (read only these):
+- CLAUDE.md "Command rules"
+- migrations-pool/0002_tenant_tables.sql lines 13-114 (`products`, `products_fts` triggers, `product_images`, `product_variants`)
+- migrations-pool/0006_seo.sql (`meta_title`, `meta_description`, `share_image_key`)
+- src/features/tenant/scope.ts lines 1-35 and 245-285 (tenant SQL rules and `ON CONFLICT (tenant_id, ...)`)
+- src/features/tenant/tenantDb.ts lines 67-90 (`TenantDb`, `batch`)
+- src/features/products/db.ts lines 4-51 and 418-443 (`Product`, `createProduct`, `updateProduct`)
+- src/features/products/variants.ts lines 7-23 and 181-238 (`ProductVariant`, `createVariant`, `updateVariant`)
+- src/features/products/slug.ts (all: `slugify`)
+- src/features/shipping/weight.ts lines 1-25 (`MAX_WEIGHT_GRAMS = 1_000_000`)
+- src/features/seo/seo.ts lines 15-21 and 94-101 (`TITLE_MAX = 70`, `DESCRIPTION_MAX = 160`, `clampText`)
+- src/features/ids/publicId.ts lines 14-47 and 114-140 (`generatePublicId`, `isPublicIdConflict`)
+- src/features/pages/markdown.ts lines 5-22 (`html: false` safety model — raw HTML in `products.description` is escaped on the storefront!)
+- src/money.ts lines 15-39 (`toMinorUnits`)
+- test/helpers/pool-db.ts (all: `openPoolDb`)
+
+Facts already checked:
+- `src/features/storefront/productDetail.ts` renders `product.description` through `renderMarkdown(..., { html: false })`, so saving raw Shopify `Body (HTML)` verbatim would show literal `<p>` and `<ul>` tags on the storefront. G1 converts `Body (HTML)` to clean Markdown (`htmlToMarkdown`).
+- `products` has `UNIQUE INDEX idx_products_slug ON products (tenant_id, slug)` and `UNIQUE INDEX idx_products_public_id ON products (tenant_id, public_id) WHERE public_id IS NOT NULL`.
+- `product_variants` has no unique index on `(tenant_id, product_id, label)` or `sku`, and `order_items.variant_id` references variant IDs, so re-import must update existing variants in-place (matching by `label`, then `sku`), insert only new ones, and set `active = 0` on removed ones (never `DELETE` + re-insert).
+- `scope.ts` accepts `INSERT ... VALUES (:tenant, ...) ON CONFLICT (tenant_id, slug) DO UPDATE SET ...` and accepts `INSERT INTO product_variants (tenant_id, product_id, ...) VALUES (:tenant, (SELECT id FROM products WHERE tenant_id = :tenant AND slug = ?), ...)`.
+- `src/features/import/` does not exist yet. `products` has no `sku` column (only `product_variants` has `sku`), and `productDetail.ts` shows a dropdown whenever `product_variants` has >= 1 row.
+
+STEPS
+1. NEW `src/features/import/shopifyCsv.ts` (pure parser + D1 batch importer; no `fetch`, no R2, no Astro/runtime globals).
+   - Constants:
+     - `export const UNTRACKED_STOCK = 999;`
+     - `export const REQUIRED_HEADERS = ['Handle', 'Title', 'Variant Price'] as const;`
+   - `export function parseCsv(text: string): { ok: true; rows: { rowNumber: number; cells: string[] }[] } | { ok: false; error: string }`:
+     - RFC-4180 parser. Strip leading UTF-8 BOM (`\uFEFF`) if present.
+     - Handle `\r\n`, `\n`, and `\r` line endings, quoted fields with commas, embedded newlines inside quotes, and escaped double-quotes (`""` -> `"`).
+     - Each logical CSV record carries its 1-based `rowNumber` (header = 1, first data record = 2, ...).
+     - Ignore trailing empty records (`cells.length === 1 && cells[0] === ''`).
+     - Reject unclosed quotes or stray quotes inside unquoted fields with `{ ok: false, error: 'Row <rowNumber>: malformed CSV quote' }`.
+   - `export function htmlToMarkdown(html: string | null | undefined): string | null`:
+     - Return `null` when empty/whitespace.
+     - Strip `<script\b[^>]*>[\s\S]*?<\/script>` and `<style\b[^>]*>[\s\S]*?<\/style>` completely.
+     - Convert `<h1>`..`<h6>` -> `# `..`###### ` with blank lines; `<p>`/`<div>`/`<br\s*\/?>` -> paragraph/line breaks; `<strong>`/`<b>` -> `**...**`; `<em>`/`<i>` -> `*...*`; `<li>` -> `- ...` on its own line; `<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>` -> `[text](url)` when URL starts with `https://`, `http://`, or `/` (otherwise just `text`).
+     - Strip all remaining `<[^>]+>` tags, decode `&nbsp;` (` `), `&amp;` (`&`), `&lt;` (`<`), `&gt;` (`>`), `&quot;` (`"`), `&#39;`/`&#x27;` (`'`), collapse 3+ newlines to `\n\n`, trim trailing spaces per line and outer whitespace. Return `null` if empty after cleaning.
+   - Types to export:
+     - `ImportedImage`: `{ src: string; position: number; alt: string | null }`
+     - `ImportedVariant`: `{ label: string; priceCents: number; stock: number; sku: string | null; weightGrams: number | null; requiresShipping: number; position: number; variantImageSrc: string | null }`
+     - `ImportedProduct`: `{ handle: string; slug: string; name: string; description: string | null; priceCents: number; currency: string; stock: number; active: number; variantLabel: string | null; weightGrams: number | null; requiresShipping: number; metaTitle: string; metaDescription: string; images: ImportedImage[]; variants: ImportedVariant[] }`
+     - `ImportRowError`: `{ rowNumber: number; message: string }`
+     - `ImportDryRunSummary`: `{ productCount: number; variantCount: number; simpleProductCount: number; multiVariantProductCount: number; twoOrMoreOptionCount: number; imageCount: number; untrackedOrContinueVariantCount: number; activeCount: number; inactiveCount: number }`
+     - `ShopifyParseResult`: `{ ok: true; products: ImportedProduct[]; summary: ImportDryRunSummary } | { ok: false; errors: ImportRowError[] }`
+     - `ImportApplyResult`: `{ productsCreated: number; productsUpdated: number; variantsCreated: number; variantsUpdated: number; variantsDeactivated: number; batchesRun: number }`
+   - `export function parseShopifyCsv(csvText: string, options?: { currency?: string }): ShopifyParseResult`:
+     - Default `currency` = `'usd'` (trimmed, lowercase).
+     - Parse via `parseCsv`. If empty or missing any of `REQUIRED_HEADERS` (trimmed header names), return `{ ok: false, errors: [{ rowNumber: 1, message: ... }] }`.
+     - Group rows by `Handle` preserving first-seen handle order and row order within each handle. Empty `Handle` -> error `{ rowNumber, message: 'Missing Handle' }`. Slug is `slugify(handle)`. If two distinct raw handles collapse to the same `slug`, reject the second handle's first row with `'Duplicate Handle slug "<slug>"'`.
+     - First row of a handle supplies product-level fields (missing `Title` on first row -> error `'Missing Title'`), plus `Option1 Name`, `Option2 Name`, `Option3 Name`.
+     - Identify image-only continuation rows: not the first row of the handle, `Variant Price` blank, `Option1 Value`/`Option2 Value`/`Option3 Value` all blank, `Variant SKU` blank, `Variant Grams` blank, and `Image Src` non-blank. Add the image to the product's images and do NOT create a variant for that row.
+     - On every non-image-only row:
+       - Price: `Variant Price` trimmed must match `/^\d+(?:\.\d+)?$/`; else error `'Invalid Variant Price "<raw>"'`. Convert with `toMinorUnits(Number(raw), currency)`.
+       - Weight: `Variant Grams` trimmed: `''` -> `null`; else must match `/^\d+(?:\.\d+)?$/` and `Math.round(n) <= MAX_WEIGHT_GRAMS`, else error `'Invalid Variant Grams "<raw>"'`.
+       - Requires shipping: `(row['Variant Requires Shipping'] ?? '').trim().toLowerCase()`: `'false'` or `'0'` -> `0`, `'true'` or `'1'` or `''` -> `1`, else error.
+       - Stock: `untracked = (row['Variant Inventory Tracker'] ?? '').trim() === ''`; `continuePolicy = (row['Variant Inventory Policy'] ?? '').trim().toLowerCase() === 'continue'`. If `untracked || continuePolicy`, stock = `UNTRACKED_STOCK` (`999`) and count toward `untrackedOrContinueVariantCount`. Else parse `Variant Inventory Qty` trimmed (`''` -> `'0'`): must match `/^-?\d+$/`, else error `'Invalid Variant Inventory Qty "<raw>"'`; store `Math.max(0, Number(raw))`.
+       - SKU: `(row['Variant SKU'] ?? '').trim() || null`.
+       - Variant Image: `(row['Variant Image'] ?? '').trim() || null` (if non-null, must start with `https://` or `http://`, else error).
+     - Status (on first row of handle):
+       - If `Status` is non-empty (trimmed lowercase): `'active'` -> `1`, `'draft'` or `'archived'` -> `0`, else error `'Invalid Status "<raw>"'`.
+       - Else check `Published` (trimmed lowercase): `'false'` or `'0'` -> `0`, `'true'` or `'1'` or `''` -> `1`, else error `'Invalid Published "<raw>"'`.
+     - SEO (on first row of handle): `metaTitle = clampText(seoTitle, TITLE_MAX)`, `metaDescription = clampText(seoDesc, DESCRIPTION_MAX)`.
+     - Images (on any row of handle with non-blank `Image Src`):
+       - Validate `Image Src` starts with `https://` or `http://`, else error `'Invalid Image Src "<raw>"'`.
+       - Parse `Image Position` trimmed: if non-empty must match `/^[1-9]\d*$/`, else error; if empty, use `seenImages.length + 1`.
+       - Deduplicate by `src` (keep lowest position and first non-empty `Image Alt Text`), then sort by `(position, firstSeenIndex)`.
+     - Options -> variants vs simple product:
+       - Read `optionNames = [opt1Name, opt2Name, opt3Name].map(s => s.trim()).filter(Boolean)`.
+       - If there is exactly 1 variant row AND `(optionNames.length === 0 || (optionNames.length === 1 && optionNames[0].toLowerCase() === 'title' && opt1Val.toLowerCase() === 'default title'))`:
+         - Simple product: `variantLabel = null`, `variants = []`, product `priceCents`, `stock`, `weightGrams`, `requiresShipping` come from that single row.
+       - Else (explicit option or multiple variant rows):
+         - `variantLabel = optionNames.length > 0 ? optionNames.join(' / ') : 'Option'`.
+         - For each variant row, `optVals = [opt1Val, opt2Val, opt3Val].map(s => s.trim()).filter(Boolean)`. If `optVals.length === 0`, error `'Missing option value'`.
+         - `label = optVals.join(' / ')`. If another variant of the same handle already has `label`, error `'Duplicate variant "<label>"'`.
+         - Product rollup: `priceCents = Math.min(...variants.map(v => v.priceCents))`, `stock = variants.reduce((s, v) => s + v.stock, 0)`, `weightGrams = variants[0].weightGrams`, `requiresShipping = variants.some(v => v.requiresShipping === 1) ? 1 : 0`.
+     - If any row produced errors, return `{ ok: false, errors }` (with all errors, sorted by `rowNumber`).
+     - Otherwise compute `summary` (`twoOrMoreOptionCount` = count of products whose `variantLabel` contains `' / '` or has >= 2 option names) and return `{ ok: true, products, summary }`.
+   - `export async function applyShopifyImport(db: TenantDb, products: readonly ImportedProduct[], options?: { imageKeysByUrl?: ReadonlyMap<string, string> }): Promise<ImportApplyResult>`:
+     - Pre-read in 2 queries:
+       1. `SELECT id, slug, public_id, image_key FROM products WHERE tenant_id = :tenant`
+       2. `SELECT id, product_id, label, sku FROM product_variants WHERE tenant_id = :tenant`
+     - For each product in `products`:
+       - Build ONE `db.batch(statements)` for that product (and retry on `isPublicIdConflict` up to 3 attempts regenerating public IDs):
+         1. Product upsert: `INSERT INTO products (tenant_id, name, slug, description, price_cents, currency, image_key, stock, active, variant_label, weight_grams, requires_shipping, meta_title, meta_description, public_id) VALUES (:tenant, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (tenant_id, slug) DO UPDATE SET name = excluded.name, description = excluded.description, price_cents = excluded.price_cents, currency = excluded.currency, image_key = COALESCE(excluded.image_key, products.image_key), stock = excluded.stock, active = excluded.active, variant_label = excluded.variant_label, weight_grams = excluded.weight_grams, requires_shipping = excluded.requires_shipping, meta_title = excluded.meta_title, meta_description = excluded.meta_description`
+            (where `image_key` comes from `options?.imageKeysByUrl?.get(p.images[0]?.src ?? '') ?? null`, and `public_id` is `existing?.public_id ?? generatePublicId('product')`).
+         2. Variant reconciliation against existing variants of `existing?.id`:
+            - Match each `v` in `p.variants` to an unmatched existing variant of that product by `e.label === v.label`, else (when `v.sku !== null`) by `e.sku === v.sku`.
+            - Matched: `UPDATE product_variants SET label = ?, price_cents = ?, stock = ?, sku = ?, position = ?, active = 1, weight_grams = ? WHERE tenant_id = :tenant AND id = ?` (`variantsUpdated++`).
+            - Unmatched: `INSERT INTO product_variants (tenant_id, product_id, label, price_cents, stock, sku, position, active, weight_grams, public_id) VALUES (:tenant, (SELECT id FROM products WHERE tenant_id = :tenant AND slug = ?), ?, ?, ?, ?, ?, 1, ?, ?)` (`variantsCreated++`).
+            - Any existing variant of `existing.id` not matched in this import (including if a product switched to simple with 0 variants): `UPDATE product_variants SET active = 0 WHERE tenant_id = :tenant AND id = ?` (`variantsDeactivated++`).
+       - Execute `await db.batch(statements)` (`batchesRun++`).
+
+2. NEW `src/features/import/shopifyCsv.test.ts` (one new test file; no `node:url`, no `as unknown as` casts).
+   Tests with exact expected values:
+   - T1 `parseCsv`: input `'\uFEFFHandle,Body (HTML),Variant Price\r\n"belt-1","<p>10mm, ""Pro""\nBelt</p>",49.99\r\n\r\n'` -> `ok: true`, 2 rows, row 1 `rowNumber: 1`, row 2 `rowNumber: 2`, `cells[1] === '<p>10mm, "Pro"\nBelt</p>'`. Unclosed quote on row 2 -> `ok: false`, error contains `'Row 2'`.
+   - T2 `htmlToMarkdown`: `'<p>Built <strong>tough</strong> &amp; <em>light</em>.</p><ul><li>10mm</li><li>Lever</li></ul><script>alert(1)</script>'` -> `'Built **tough** & *light*.\n\n- 10mm\n- Lever'`. `'<p>   </p>'` -> `null`.
+   - T3 Simple product (`Option1 Name: 'Title'`, `Option1 Value: 'Default Title'`, 1 variant row, `Variant Price: '43.46'`, `Variant Grams: ''`, blank tracker, policy `'deny'`) -> `ok: true`, `products` length 1, `variantLabel: null`, `variants: []`, `priceCents: 4346`, `weightGrams: null`, `stock: 999`, `summary.simpleProductCount: 1`, `summary.variantCount: 0`.
+   - T4 Two-option + image-only rows + stock rules on `lifting-belt-10mm`:
+     - Row 2: `Color`=`Black`, `Specification`=`105cm`, price `'49.99'`, grams `'950'`, sku `'GFG-BELT-BLK-105'`, tracker `''`, policy `'deny'`, image `'https://cdn.shopify.com/belt-1.jpg'` pos `'1'` alt `'Front'`.
+     - Row 3: `Black`, `120cm`, price `'49.99'`, grams `'1020'`, sku `'GFG-BELT-BLK-120'`, tracker `'shopify'`, policy `'continue'`, qty `'0'`.
+     - Row 4: `Red`, `105cm`, price `'54.99'`, grams `'950'`, sku `'GFG-BELT-RED-105'`, tracker `'shopify'`, policy `'deny'`, qty `'12'`.
+     - Row 5: `Red`, `120cm`, price `'54.99'`, grams `'1020'`, sku `'GFG-BELT-RED-120'`, tracker `'shopify'`, policy `'deny'`, qty `'-2'`.
+     - Rows 6-7: image-only continuation rows (`Image Src` pos `'3'` and `'2'`, blank price/options/sku/grams).
+     - Expect: `variantLabel: 'Color / Specification'`, `variants` length 4, labels `['Black / 105cm', 'Black / 120cm', 'Red / 105cm', 'Red / 120cm']`, stocks `[999, 999, 12, 0]`, product `priceCents: 4999`, `stock: 2010`, `weightGrams: 950`, `images` length 3 with positions `[1, 2, 3]`, `summary.twoOrMoreOptionCount: 1`.
+   - T5 Status + Published + SEO:
+     - `Status: 'archived'` -> `active: 0`.
+     - Blank `Status`, `Published: 'false'` -> `active: 0`.
+     - `SEO Title` of 85 chars -> `metaTitle.length <= 70` and ends with `'…'`.
+     - `SEO Description` of 180 chars -> `metaDescription.length <= 160` and ends with `'…'`.
+   - T6 Validation errors with exact 1-based CSV row numbers:
+     - Multi-row CSV with bad `Variant Price: '$12.00'` on row 3, `Variant Price: '-5'` on row 4, missing `Variant Price` on non-image row 5, invalid `Variant Grams: 'heavy'` on row 6, duplicate variant `'Black'` on row 7 -> `ok: false`, `errors.map(e => e.rowNumber)` toEqual `[3, 4, 5, 6, 7]`.
+   - T7 GFG-shaped fixture (12 handles, 40 variants total: e.g. 4 + 4 + 4 + 2 + 5 + 3 + 3 + 3 + 4 + 3 + 2 + 3 = 40, including `lifting-belt-10mm` as the 1 two-option handle, `knee-sleeves-7mm` with `Status: 'draft'`, plus 2 image-only rows) -> `ok: true`, `summary` toEqual `{ productCount: 12, variantCount: 40, simpleProductCount: 0, multiVariantProductCount: 12, twoOrMoreOptionCount: 1, imageCount: 14, untrackedOrContinueVariantCount: ..., activeCount: 11, inactiveCount: 1 }` (compute the exact `untrackedOrContinueVariantCount` and `imageCount` from your fixture and assert exact numbers).
+   - T8 D1 `applyShopifyImport` (`openPoolDb` + `new TenantDb(d1, 'gfg')`, `{ timeout: 120_000 }`; seed `tenants` row `'gfg'` or reset `products`/`product_variants` in `beforeEach` — check `0001_registry.sql`/`0002_tenant_tables.sql`, `products` has no FK to `tenants`, so `DELETE FROM product_variants; DELETE FROM products;` in `beforeEach` works cleanly):
+     - Pass 1 (GFG fixture): `applyShopifyImport` returns `{ productsCreated: 12, productsUpdated: 0, variantsCreated: 40, variantsUpdated: 0, variantsDeactivated: 0, batchesRun: 12 }`. `SELECT COUNT(*) AS n FROM products WHERE tenant_id = :tenant` = `12`; `SELECT COUNT(*) AS n FROM product_variants WHERE tenant_id = :tenant` = `40`. `lifting-belt-10mm` has `variant_label: 'Color / Specification'`, `price_cents: 4999`, `stock: 2010`, `weight_grams: 950`, and first variant `label: 'Black / 105cm'`, `sku: 'GFG-BELT-BLK-105'`. Record the `public_id`s of `lifting-belt-10mm` and its first variant.
+     - Pass 2 (same CSV re-imported): returns `{ productsCreated: 0, productsUpdated: 12, variantsCreated: 0, variantsUpdated: 40, variantsDeactivated: 0, batchesRun: 12 }`. Counts remain `12` and `40`, and both `public_id`s are identical to Pass 1.
+     - Pass 3 (remove `Black / 120cm` from `lifting-belt-10mm` and raise `Black / 105cm` price to `'59.99'`): returns `{ productsCreated: 0, productsUpdated: 12, variantsCreated: 0, variantsUpdated: 39, variantsDeactivated: 1, batchesRun: 12 }`. Total `product_variants` rows remain `40` (39 with `active = 1`, 1 with `active = 0`), and `lifting-belt-10mm` `price_cents` is `5499` (new min) and `Black / 105cm` is `5999`.
+
+E2E: scripts/e2e-fast.mjs stays as is. No migration, so expect "reused seeded DB". Must stay 19/19. If a dev server is already running on the e2e port, stop it first.
+
+REPORT:
+- the commit hash and the files changed
+- the `test:changed` line milestone printed (counts, plus the files it ran; `shopifyCsv.test.ts` must be among them)
+- each expected value that failed on the first try, if any, and whose side was wrong (the prompt's or the code's), with the rule it came from
+- the GFG-shaped fixture dry-run and apply summary table (columns: metric, count) ending with a **Total** row (or explicit totals row summing created/updated/deactivated)
+- "Left for G2", if the time box cut anything
+- each `e2e:fast` run (pass with counts per spec, or the exact first error)
+- the timing table exactly as milestone printed it, with its Total row

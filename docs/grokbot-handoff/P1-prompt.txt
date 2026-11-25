@@ -1,0 +1,182 @@
+Claude Code (or Kiro) · C:\dev\tulid-multistore · branch m2 · Round P1
+
+BUDGET: about 25 minutes of active work, about 30 minutes in all. PLUG THE LAPTOP IN, close other heavy apps (browsers/builds), and set Windows sleep to NEVER before you start (E1 lost 6.4 h to sleep and G1's dev startup hit 120 s under load). NO migration this round, so e2e:fast reuses the seeded DB. ONE job: build the PayPal Orders v2 checkout adapter (`createCheckout` + OAuth token cache + capture on return) and wire `'paypal'` into checkout and the return route. Not in this round: PayPal webhooks (`verifyWebhook`) and `refund()` (P2), the Payments settings UI card (P2), discount codes (P3).
+
+RULES (KB RULES 9, 15, 21, 22, 23; CLAUDE.md "Command rules"): PowerShell only. Run only these exact commands, with no pipes and no extra arguments:
+- npm run round:start (first action)
+- npm run e2e:fast (once, after all edits)
+- npm run milestone (once)
+Do not run git, npx, npm test, npm run check, npm run build or full e2e separately. Use your built-in file tools to read and edit. Never push. Never deploy. Never touch remote D1, wrangler secrets or any Cloudflare resource. Never edit HANDOFF-NOTES.md (skip CLAUDE.md's "End of session" step). No `as` casts between unrelated types, in tests too (no `as unknown as`, no `as any`): use `vi.fn<typeof fetch>()` and real `new Response(...)` objects, and type test literals with the real interfaces. Never import `node:url` or any `node:*` module not already used in existing tests. When you change any function's parameter list, union type, or array, grep for test assertions (`toHaveBeenCalledWith`, `PAYMENT_LABELS`, `SECRET_NAMES`) across `src/` before running `milestone`. Fix the whole class of anything you find, and audit every call site you touch. Commit message goes in .milestone-msg: "Round P1: PayPal Orders v2 checkout provider, OAuth token cache, and /hooks/paypal/return capture"
+
+ANTI-STALL (mandatory):
+- Never start a watch or long-running process. No `vitest` without `run`, no `astro dev`, no `wrangler dev`, no `npm run dev`. The only server is the one e2e:fast starts and stops itself.
+- Never run a command that waits for input. If a tool asks for an Allow/approve and nobody answers within a minute, stop and report it. Do not wait silently.
+- Read only the CONTEXT files below, plus anything an error points to. Do not explore the repo.
+- Time box: about 20 minutes after round:start, stop editing even if polish remains. Run e2e:fast, then milestone, and list what is left under "Left for P2" in the REPORT. If milestone fails, fix only what it names and run milestone again (that rerun is allowed). Do not start new work.
+- Every expected value below is worked out from PayPal Orders v2 and the existing schema. Assert EXACTLY these values. If one fails, re-read the rule it comes from before you touch the assertion, and in the REPORT say which side was wrong (the prompt's or the code's) and why.
+- Timeouts (Vitest 4): Vitest 4 requires the options object as the SECOND argument: `it(name, { timeout: 120_000 }, fn)` (NOT the third). Use `{ timeout: 120_000 }` on D1 tests (and `120_000` on `beforeAll` for `openPoolDb()`).
+
+CONTEXT (read only these):
+- CLAUDE.md "Command rules"
+- src/features/payments/provider.ts (all)
+- src/features/payments/index.ts (all)
+- src/features/payments/opennode.ts (all — reference for in-app shipping + `pending_payments` pattern)
+- src/features/payments/lightning/pending.ts (all: `createPendingPayment`, `getPendingByHash`, `pendingToPaidOrder`)
+- src/features/secrets/store.ts lines 1-45 (`SecretName`, `SECRET_NAMES`, `getSecret`)
+- src/features/settings/db.ts lines 70-165 and 245-260 (`SettingKey`, `StoreSettings`, `getStoreSettings`)
+- src/features/orders/db.ts lines 153-190 and 530-570 (`PaidOrderInput`, `recordPaidOrder`)
+- src/features/orders/recordWebhook.ts (all: `recordPaidWebhookOrder`)
+- src/features/orders/reservations.ts lines 280-300 (`reserveInventory` `paymentMethod` type)
+- src/features/orders/guestAccess.ts lines 25-80 (`getGuestAccess`)
+- src/features/tenant/storeUrl.ts lines 50-80 (`hooksUrl`, `storeBaseUrl`)
+- src/pages/api/checkout.ts lines 75-95, 210-265, 375-425, 730-770, 880-940
+- src/pages/checkout.astro lines 45-60, 160-170, 255-320
+- src/pages/cart.astro lines 20-35
+- src/pages/order/[token].astro lines 45-55
+- src/money.ts (all: `toMinorUnits`, `toMajorUnits`, `currencyDecimals`)
+- test/helpers/pool-db.ts (all: `openPoolDb`)
+
+Facts already checked:
+- `src/config/addressing.ts` maps `/hooks/<slug>/paypal/return` (path mode) and `/hooks/paypal/return` (host mode) directly to `/api/webhook/paypal/return`, so `src/pages/api/webhook/paypal/return.ts` works in both modes with zero middleware changes.
+- PayPal credentials (`paypal_client_id`, `paypal_client_secret`, `paypal_webhook_id`) live per-store in the encrypted D1 vault (`secrets/store.ts`), never in wrangler secrets. `paypal_env` (`'sandbox' | 'live'`, default `'sandbox'`) lives in `settings`.
+- `pending_payments` has `backend`, `payment_hash`, `amount_total_cents`, `currency`, `items`, `shipping_cents`, `shipping_label`, `shipping_weight_grams`, `delivery_method`, `ship_address`, `reservation_id`. No migration is needed.
+- `orders` has `ON CONFLICT(tenant_id, provider_session_id) DO NOTHING`, `payment_method`, and `provider_payment_id` (stores the PayPal capture id).
+- PayPal sandbox/live endpoints: `https://api-m.sandbox.paypal.com` (`'sandbox'`) and `https://api-m.paypal.com` (`'live'`).
+
+STEPS
+1. `src/features/secrets/store.ts`: add `'paypal_client_id' | 'paypal_client_secret' | 'paypal_webhook_id'` to `SecretName` and `SECRET_NAMES`.
+2. `src/features/settings/db.ts`:
+   - Add `'paypal_env'` to `SettingKey`, and `'paypal'` to `payment_provider` comment/type.
+   - Add `'paypal'` to `StoreSettings['paymentProvider']`, and add `paypalEnv: 'sandbox' | 'live'` to `StoreSettings`.
+   - In `getStoreSettings`, parse `paymentProvider` for `'paypal'` and `paypalEnv: map.get('paypal_env') === 'live' ? 'live' : 'sandbox'`.
+3. `src/features/orders/reservations.ts`: add `'paypal'` to `reserveInventory`'s `paymentMethod` parameter union.
+4. `src/features/payments/provider.ts`:
+   - `export const PAYPAL_CHECKOUT_TTL_SECONDS = 30 * 60;`
+   - Add optional `sku?: string;` to `CheckoutLineItem`.
+5. NEW `src/features/payments/paypal.ts` (never call real PayPal; accept optional `fetch?: typeof fetch` defaulting to `globalThis.fetch`):
+   - Constants and types:
+     - `export const PAYPAL_SANDBOX_BASE = 'https://api-m.sandbox.paypal.com';`
+     - `export const PAYPAL_LIVE_BASE = 'https://api-m.paypal.com';`
+     - `export type PayPalEnv = 'sandbox' | 'live';`
+     - `export function payPalBaseUrl(env: PayPalEnv): string` (`'live'` -> `PAYPAL_LIVE_BASE`, else `PAYPAL_SANDBOX_BASE`).
+     - `export interface PayPalConfig { clientId: string; secret: string; env?: PayPalEnv; storeName?: string; returnUrl?: string; fetch?: typeof fetch }`
+     - `export interface PayPalCaptureResult { status: string; orderId: string; captureId: string | null; amountCents: number | null; currency: string | null }`
+   - OAuth token cache:
+     - Module-level `Map<string, { token: string; expiresAtMs: number }>` keyed by `${base}\0${clientId}\0${secret}` (plus `export function clearPayPalTokenCache(): void` for tests).
+     - `getAccessToken`: if cached and `Date.now() < entry.expiresAtMs`, return `entry.token`. Otherwise `POST ${base}/v1/oauth2/token` with `Authorization: Basic ${btoa(`${clientId}:${secret}`)}`, `Content-Type: application/x-www-form-urlencoded`, body `'grant_type=client_credentials'`.
+     - Parse JSON with type guards (`access_token` string, `expires_in` number). Cache until `Date.now() + Math.max(0, expiresIn - 60) * 1000` (if `expiresIn > 60`). Throw clear error on non-2xx or missing token.
+   - Amount formatting helper: `formatPayPalAmount(cents: number, currency: string): string` using `toMajorUnits(cents, currency).toFixed(currencyDecimals(currency))`.
+   - `export function createPayPalProvider(db: TenantDb, config: PayPalConfig): PaymentProvider`:
+     - `createCheckout(params: CreateCheckoutParams)`:
+       - `currency = (params.lineItems[0]?.currency ?? 'usd').toUpperCase()`.
+       - `itemTotalCents = params.lineItems.reduce((s, l) => s + l.amountCents * l.quantity, 0)`.
+       - `shippingCents = params.selectedShipping?.amountCents ?? 0`.
+       - `discountCents = 0`; `taxCents = 0`; `totalCents = itemTotalCents + shippingCents - discountCents + taxCents`.
+       - `publicId = params.metadata?.public_id ?? crypto.randomUUID()`.
+       - `returnUrl = config.returnUrl ?? `${hooksUrl(currentTenant(), 'paypal')}/return``.
+       - `shippingPreference = params.selectedShipping && params.selectedShipping.deliveryMethod !== 'pickup' ? 'SET_PROVIDED_ADDRESS' : 'NO_SHIPPING'`.
+       - `POST ${base}/v2/checkout/orders` with headers `Authorization: Bearer ${token}`, `Content-Type: application/json`, `PayPal-Request-Id: create-${publicId}`, and body:
+         - `intent: 'CAPTURE'`
+         - `purchase_units`: single object `{ reference_id: publicId, custom_id: publicId, amount: { currency_code: currency, value: fmt(totalCents), breakdown: { item_total: { currency_code: currency, value: fmt(itemTotalCents) }, shipping: { currency_code: currency, value: fmt(shippingCents) }, discount: { currency_code: currency, value: fmt(discountCents) }, tax_total: { currency_code: currency, value: fmt(taxCents) } } }, items: params.lineItems.map(l => ({ name: l.name.slice(0, 127), unit_amount: { currency_code: currency, value: fmt(l.amountCents) }, quantity: String(l.quantity), ...(l.sku ? { sku: l.sku.slice(0, 127) } : {}) })), ...(shippingPreference === 'SET_PROVIDED_ADDRESS' && params.selectedShipping ? { shipping: { name: { full_name: params.selectedShipping.address.name.slice(0, 300) }, address: { address_line_1: params.selectedShipping.address.line1.slice(0, 300), ...(params.selectedShipping.address.line2 ? { address_line_2: params.selectedShipping.address.line2.slice(0, 300) } : {}), admin_area_2: params.selectedShipping.address.city.slice(0, 120), ...(params.selectedShipping.address.state ? { admin_area_1: params.selectedShipping.address.state.slice(0, 300) } : {}), postal_code: params.selectedShipping.address.postal.slice(0, 60), country_code: params.selectedShipping.address.country.toUpperCase() } } } : {}) }`
+         - `payment_source: { paypal: { experience_context: { brand_name: (config.storeName || 'Store').slice(0, 127), shipping_preference: shippingPreference, user_action: 'PAY_NOW', landing_page: 'NO_PREFERENCE', return_url: returnUrl, cancel_url: params.cancelUrl } } }`
+       - Extract PayPal `orderId` (`id` string) and approval link (`links` entry with `rel === 'payer-action'` or fallback `'approve'`). Throw if `!res.ok` or missing `orderId` / `href`.
+       - Persist pending state via `createPendingPayment(db, { publicId, paymentHash: orderId, backend: 'paypal', bolt11: null, amountSat: null, amountTotalCents: totalCents, currency: currency.toLowerCase(), email: params.selectedShipping?.email ?? null, itemsJson: params.orderItemsJson ?? null, shippingCents, shippingLabel: params.selectedShipping?.label ?? null, shippingWeightGrams: params.selectedShipping?.weightGrams ?? null, deliveryMethod: params.selectedShipping?.deliveryMethod ?? null, shipAddressJson: params.selectedShipping ? JSON.stringify(params.selectedShipping.address) : null, reservationId: params.metadata?.reservation_id ?? null, expiresAt: null })`.
+       - Return `{ url: href }`.
+     - `verifyWebhook`: throw `new Error('PayPal webhook verification is implemented in P2.')` (P2 adds `verifyWebhook` + `refund`).
+   - `export async function capturePayPalOrder(config: PayPalConfig, orderId: string): Promise<PayPalCaptureResult>`:
+     - Call `POST ${base}/v2/checkout/orders/${encodeURIComponent(orderId)}/capture` with `Authorization: Bearer ${token}`, `Content-Type: application/json`, `PayPal-Request-Id: capture-${orderId}`, body `'{}'`.
+     - If `res.status === 422`, parse JSON and check if `details` array has an item with `issue === 'ORDER_ALREADY_CAPTURED'`. If so, call `GET ${base}/v2/checkout/orders/${encodeURIComponent(orderId)}` with `Authorization: Bearer ${token}`.
+     - Throw if final response is `!res.ok`.
+     - Read capture object from `purchase_units[0].payments.captures[0]` (use type guards, no `as any`). Return `{ status: capture.status || data.status || 'UNKNOWN', orderId, captureId: capture.id ?? null, amountCents: capture.amount?.value && capture.amount?.currency_code ? toMinorUnits(Number(capture.amount.value), capture.amount.currency_code) : null, currency: capture.amount?.currency_code ? capture.amount.currency_code.toLowerCase() : null }`.
+   - `export async function settlePayPalReturn(db: TenantDb, input: { token: string; config: PayPalConfig; origin: string; recordOrder: (result: WebhookResult) => Promise<void>; guestToken: (publicId: string) => Promise<string | null> }): Promise<{ status: 303; location: string } | { status: 400 | 404 | 409 | 502; publicId?: string; message: string }>`:
+     - Validate `token` matches `/^[A-Za-z0-9_-]{1,64}$/` (else `{ status: 400, message: 'Missing or invalid PayPal token.' }`).
+     - Look up `pending = await getPendingByHash(db, token)`. If `!pending || pending.backend !== 'paypal'`, return `{ status: 404, message: 'Pending checkout not found.' }`.
+     - Call `capture = await capturePayPalOrder(input.config, token)` (catch fetch/API errors -> `{ status: 502, publicId: pending.public_id, message: 'Could not confirm PayPal payment. Please contact us with your reference.' }`).
+     - Verify `capture.status === 'COMPLETED'`, `capture.captureId !== null`, `capture.currency === pending.currency.toLowerCase()`, and `capture.amountCents === pending.amount_total_cents`.
+     - If ANY check fails: record NOTHING and return `{ status: 409, publicId: pending.public_id, message: `Payment confirmation mismatch. Please contact us with reference ${pending.public_id}.` }`.
+     - Build `paidOrder: PaidOrderInput = { ...pendingToPaidOrder(pending), paymentMethod: 'paypal', providerPaymentId: capture.captureId }`.
+     - Call `await input.recordOrder({ type: 'paypal.captured', settlePendingPaymentId: token, order: paidOrder })`.
+     - Read `guest = await input.guestToken(pending.public_id)`. Return `{ status: 303, location: guest ? `${input.origin}/order/${guest}` : `${input.origin}/` }`.
+6. `src/features/payments/index.ts`:
+   - Re-export `PAYPAL_CHECKOUT_TTL_SECONDS` from `'./provider'`.
+   - Add `'paypal'` to `PaymentMethod`, `isPaymentMethod`, and `ALL_METHODS` (`['stripe', 'lightning', 'opennode', 'paypal']`). Keep `OFFERED` as `['stripe', 'lightning', 'demo']` so `offeredMethods` only surfaces `'paypal'` once configured via `extra` (no unconfigured PayPal button on unrelated stores).
+   - In `isMethodAvailable`: `case 'paypal': return has('paypal_client_id') && has('paypal_client_secret');`
+   - In `getPaymentProvider`:
+     ```ts
+     case 'paypal': {
+       const clientId = await getSecret(tenantDb(), 'paypal_client_id');
+       const secret = await getSecret(tenantDb(), 'paypal_client_secret');
+       if (!clientId || !secret) throw new Error('PayPal is not configured.');
+       return createPayPalProvider(tenantDb(), {
+         clientId,
+         secret,
+         env: settings.paypalEnv,
+         storeName: settings.storeName ?? undefined,
+       });
+     }
+     ```
+7. Checkout + labels wiring:
+   - `src/pages/api/checkout.ts`:
+     - Import `PAYPAL_CHECKOUT_TTL_SECONDS`.
+     - In `reservationTtlSeconds`: `method === 'paypal' ? PAYPAL_CHECKOUT_TTL_SECONDS : ...`.
+     - Add `'paypal'` to the `requestedRaw` configured check (`['stripe', 'lightning', 'opennode', 'paypal']`).
+     - Add `'paypal'` to BOTH `IN_APP_SHIPPING_RAILS` and `IN_APP_JSON_RAILS`.
+   - `src/pages/checkout.astro`:
+     - Import `PAYPAL_CHECKOUT_TTL_SECONDS`, `RESERVATION_EXPIRY_GRACE_SECONDS`.
+     - Add `'paypal'` to `IN_APP_RAILS` and `RAIL_LABEL` (`paypal: 'Pay with PayPal'`).
+     - In `reservationTtl`, handle `'paypal'` (`PAYPAL_CHECKOUT_TTL_SECONDS + RESERVATION_EXPIRY_GRACE_SECONDS`).
+     - Pass `cancelUrl: rail === 'paypal' ? `${storeBaseUrl(currentTenant())}/checkout?method=paypal&cancelled=1` : `${storeBaseUrl(currentTenant())}/cart``.
+   - `src/pages/cart.astro`, `src/pages/express.astro`, `src/pages/payment-setup.astro`, `src/pages/order/[token].astro`, `src/pages/app/orders/index.astro`, `src/pages/app/orders/[id].astro`, `src/pages/app/customers/[email].astro`: add `'paypal'` label `'PayPal'` / `'Pay with PayPal'` wherever payment methods are mapped so nothing shows raw `'paypal'` or breaks type checks.
+   - `src/features/email/orderPolicy.test.ts`: add `'paypal'` to the `it.each` customer-email check!
+8. NEW `src/pages/api/webhook/paypal/return.ts`:
+   - `export const prerender = false;`
+   - `export const GET: APIRoute`:
+     - Load `settings = await getStoreSettings(tenantDb())`. If `!isMethodAvailable('paypal', settings)`, return `new Response('PayPal is not configured', { status: 404 })`.
+     - Read `clientId = await getSecret(tenantDb(), 'paypal_client_id')` and `secret = await getSecret(tenantDb(), 'paypal_client_secret')`. If `!clientId || !secret`, return 404.
+     - Read `token = url.searchParams.get('token') ?? ''`, `origin = storeBaseUrl(currentTenant())`.
+     - Call `settlePayPalReturn(tenantDb(), { token, origin, config: { clientId, secret, env: settings.paypalEnv, storeName: settings.storeName ?? undefined }, recordOrder: (result) => recordPaidWebhookOrder(result, origin, 'paypal', settings), guestToken: async (publicId) => (await getGuestAccess(tenantDb(), publicId))?.access_token ?? null })`.
+     - On `status === 303`, return `Response.redirect(res.location, 303)`.
+     - Otherwise return an HTML `Response` with `res.status` (`400 | 404 | 409 | 502`) and `content-type: text/html; charset=utf-8` displaying the escaped message and `res.publicId` reference when present (`Contact us with reference ...`).
+9. NEW `src/features/payments/paypal.test.ts` (one new test file; use `vi.fn<typeof fetch>()` and real `new Response(...)`; never call real PayPal; no `as unknown as` casts; Vitest 4 `{ timeout: 120_000 }` as SECOND arg on D1 tests).
+   Test cases with exact expected values (`clearPayPalTokenCache()` in `beforeEach`):
+   - T1 `payPalBaseUrl`: `'sandbox'` -> `'https://api-m.sandbox.paypal.com'`, `'live'` -> `'https://api-m.paypal.com'`.
+   - T2 `createCheckout` payload + `pending_payments` (using `openPoolDb()` + `new TenantDb(d1, 'gfg')`, `beforeAll(..., 120_000)`):
+     - Cart: `lineItems` `[ { name: 'Lifting Belt', amountCents: 4346, currency: 'usd', quantity: 2, sku: 'BELT-1' }, { name: 'Wrist Wraps', amountCents: 2578, currency: 'usd', quantity: 1, sku: 'WRAP-1' } ]` (`2 * 4346 + 1 * 2578 = 11270`), US shipping address (`{ name: 'Alex Rivera', line1: '100 Main St', city: 'Miami', state: 'FL', postal: '33101', country: 'US' }`, `email: 'alex@example.com'`, `label: 'Free US shipping'`, `amountCents: 0`, `deliveryMethod: 'shipping'`, `weightGrams: 1200`), `cancelUrl: 'https://shop.example/checkout?cancelled=1'`, `metadata: { public_id: 'ord_test000001', reservation_id: 'ord_test000001' }`, `orderItemsJson` with 2 real inserted `products` rows.
+     - Mock `fetch`: 1st call returns OAuth JSON `{ access_token: 'tok-1', expires_in: 32400 }`; 2nd call returns `{ id: 'PP-ORDER-1', status: 'CREATED', links: [{ rel: 'payer-action', href: 'https://www.sandbox.paypal.com/checkoutnow?token=PP-ORDER-1' }] }`.
+     - Assert `result.url` toBe `'https://www.sandbox.paypal.com/checkoutnow?token=PP-ORDER-1'`.
+     - Assert 2nd fetch URL is `'https://api-m.sandbox.paypal.com/v2/checkout/orders'`, header `'PayPal-Request-Id'` is `'create-ord_test000001'`, and parsed JSON body has:
+       - `intent`: `'CAPTURE'`
+       - `purchase_units[0].reference_id`: `'ord_test000001'`
+       - `purchase_units[0].custom_id`: `'ord_test000001'`
+       - `purchase_units[0].amount.currency_code`: `'USD'`
+       - `purchase_units[0].amount.value`: `'112.70'`
+       - `purchase_units[0].amount.breakdown`: `{ item_total: { currency_code: 'USD', value: '112.70' }, shipping: { currency_code: 'USD', value: '0.00' }, discount: { currency_code: 'USD', value: '0.00' }, tax_total: { currency_code: 'USD', value: '0.00' } }`
+       - `purchase_units[0].items` length `2` (`unit_amount.value` `'43.46'` quantity `'2'` sku `'BELT-1'`, `'25.78'` quantity `'1'` sku `'WRAP-1'`)
+       - `payment_source.paypal.experience_context.user_action`: `'PAY_NOW'`
+       - `payment_source.paypal.experience_context.shipping_preference`: `'SET_PROVIDED_ADDRESS'`
+       - `payment_source.paypal.experience_context.cancel_url`: `'https://shop.example/checkout?cancelled=1'`
+     - Assert `pending_payments` row in D1 has `payment_hash: 'PP-ORDER-1'`, `backend: 'paypal'`, `amount_total_cents: 11270`, `currency: 'usd'`.
+   - T3 Token cache + `live` base URL:
+     - Call `createCheckout` twice in `'live'` env -> `mockFetch` called `3` times total (`1` call to `'https://api-m.paypal.com/v1/oauth2/token'` with Basic auth header, `2` calls to `'https://api-m.paypal.com/v2/checkout/orders'`).
+   - T4 `settlePayPalReturn` happy path + idempotency (`{ timeout: 120_000 }`):
+     - Seed 2 `products` rows, `order_guest_access` (`ord_test000001` -> `'otk_testguest01'`), and `pending_payments` for `'PP-ORDER-1'` (`11270`, `'usd'`, `reservation_id: null`).
+     - Mock `fetch` for OAuth + `POST /v2/checkout/orders/PP-ORDER-1/capture` returning `{ id: 'PP-ORDER-1', status: 'COMPLETED', purchase_units: [{ payments: { captures: [{ id: 'CAP-1', status: 'COMPLETED', amount: { currency_code: 'USD', value: '112.70' } }] } }] }`.
+     - Call `settlePayPalReturn` using `recordPaidOrder` inside `recordOrder` -> returns `{ status: 303, location: 'https://shop.example/order/otk_testguest01' }`. Assert capture request had `PayPal-Request-Id: 'capture-PP-ORDER-1'`.
+     - Query `orders`: `1` row with `payment_method: 'paypal'`, `provider_session_id: 'PP-ORDER-1'`, `provider_payment_id: 'CAP-1'`, `amount_total_cents: 11270`, `status: 'paid'`.
+     - Call `settlePayPalReturn` a SECOND time for `'PP-ORDER-1'` -> still `1` row in `orders`, still `303` to `'https://shop.example/order/otk_testguest01'`.
+   - T5 `ORDER_ALREADY_CAPTURED` fallback (`{ timeout: 120_000 }`):
+     - Mock `POST .../capture` returning status `422` with `{ name: 'UNPROCESSABLE_ENTITY', details: [{ issue: 'ORDER_ALREADY_CAPTURED' }] }`, followed by `GET /v2/checkout/orders/PP-ORDER-2` returning `{ id: 'PP-ORDER-2', status: 'COMPLETED', purchase_units: [{ payments: { captures: [{ id: 'CAP-2', status: 'COMPLETED', amount: { currency_code: 'USD', value: '112.70' } }] } }] }`.
+     - Assert `303` redirect and `1` order created with `provider_payment_id: 'CAP-2'`.
+   - T6 Capture mismatch -> `409` and `0` orders (`{ timeout: 120_000 }`):
+     - Capture returns `'112.69'` `'USD'` against pending `11270` -> `settlePayPalReturn` returns `{ status: 409, publicId: 'ord_test000003', ... }`, and `SELECT COUNT(*) AS n FROM orders WHERE tenant_id = :tenant` is `0`.
+
+E2E: scripts/e2e-fast.mjs stays as is. No migration, so expect "reused seeded DB". Must stay 19/19. If a dev server is already running on the e2e port, stop it first.
+
+REPORT:
+- the commit hash and the files changed
+- the `test:changed` line milestone printed (counts, plus the files it ran; `paypal.test.ts` must be among them)
+- each expected value that failed on the first try, if any, and whose side was wrong (the prompt's or the code's), with the rule it came from
+- the PayPal test assertions summary table (case, expected, actual, status) ending with a **Total** row counting passed cases
+- "Left for P2", if the time box cut anything
+- each `e2e:fast` run (pass with counts per spec, or the exact first error)
+- the timing table exactly as milestone printed it, with its Total row

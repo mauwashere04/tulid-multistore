@@ -44,6 +44,15 @@ const GUIDES: Record<string, Guide> = {
       `Point its webhook at ${hooksUrl(tenant, 'opennode')}, and set the default rail to OpenNode in Settings → Payments.`,
     ],
   },
+  paypal: {
+    title: 'Set up PayPal',
+    intro: 'Pay with PayPal. Buyers approve the order on PayPal, then return here.',
+    steps: [
+      'Create a PayPal REST app (sandbox while testing) and copy the client ID and secret.',
+      'Paste them in Admin → Settings → Payments. They are stored encrypted in your database.',
+      `PayPal sends the buyer back to ${hooksUrl(tenant, 'paypal')}/return after they approve.`,
+    ],
+  },
 };
 const guide = GUIDES[method] ?? null;
 ---

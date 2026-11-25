@@ -1,0 +1,172 @@
+Claude Code (or Kiro) · C:\dev\tulid-multistore · branch m2 · Round E1
+
+BUDGET: about 15 minutes of active work, about 20 minutes in all. PLUG THE LAPTOP IN and set it to NOT sleep while this runs (R5a's check took 159 s and test:changed 236 s, the battery pattern; on AC check is about 70 s). NO migration this round, so e2e:fast reuses the seeded DB. ONE job: the store's theme reaches every email it sends, and the live sign-in code mail uses the store's editable wording. This is the Go Fitness Gear move gate: today every store mails Storepier's grey default with no logo, and the "Customer sign-in code" wording in Admin → Emails has no effect. Not in this round: the email_brand table, preview/test-send APIs, preheader editing (E2), the admin UI (E3), any new email type.
+
+RULES (KB RULES 9, 15, 21, 22, 23; CLAUDE.md "Command rules"): PowerShell only. Run only these exact commands, with no pipes and no extra arguments:
+- npm run round:start (first action)
+- npm run e2e:fast (once, after all edits)
+- npm run milestone (once)
+Do not run git, npx, npm test, npm run check, npm run build or full e2e separately. Use your built-in file tools to read and edit. Never push. Never deploy. Never touch remote D1, wrangler secrets or any Cloudflare resource. Never edit HANDOFF-NOTES.md (skip CLAUDE.md's "End of session" step). No `as` casts between unrelated types, in tests too (no `as unknown as`, no `as ThemeManifest`): type test literals with the real types instead. Use type guards for parsed JSON. Fix the whole class of anything you find, and audit every call site you touch. Commit message goes in .milestone-msg: "Round E1: store theme reaches every email (emailTheme engine, logo, contrast-safe colours, Powered by on Free), sign-in code mail uses the editable wording"
+
+ANTI-STALL (mandatory):
+- Never start a watch or long-running process. No `vitest` without `run`, no `astro dev`, no `wrangler dev`, no `npm run dev`. The only server is the one e2e:fast starts and stops itself.
+- Never run a command that waits for input. If a tool asks for an Allow/approve and nobody answers within a minute, stop and say so in the REPORT. Do not wait silently.
+- Read only the CONTEXT files below, plus anything an error points to. Do not explore the repo.
+- Time box: about 10 minutes after round:start, stop editing even if polish remains. Run e2e:fast, then milestone, and list what is left under "Left for E2" in the REPORT. If milestone fails, fix only what it names and run milestone again (that rerun is allowed). Do not start new work.
+- Every expected value below is worked out from the code and the WCAG formula. Assert EXACTLY these values. If one fails, re-read the rule it comes from before you touch the assertion, and in the REPORT say which side was wrong (the prompt's or the code's) and why.
+- Timeouts: no test in this round writes more than 5 D1 rows, so the Vitest default is enough. Any test you add that writes 100 or more D1 rows gets `{ timeout: 120_000 }` up front.
+
+CONTEXT (read only these):
+- CLAUDE.md "Command rules"
+- src/features/email/layout.ts (all), loginLink.ts, authLink.ts, guestLinkReissue.ts, orderConfirmation.ts (all)
+- src/features/email/outbox.ts lines 1-200
+- src/features/email/wording.ts lines 300-366 (EmailWording, resolveWording, wordingHtml)
+- src/features/refunds/notify.ts
+- src/features/auth/delivery.ts lines 40-70
+- src/features/auth/flow.ts lines 1-40 and 255-315
+- src/features/auth/customer.ts (all)
+- src/pages/app/api/email/test.ts
+- src/features/theme/vars.ts lines 1-45
+- src/features/theme/installs.ts lines 14-70 and 130-146 (THEME_LIVE_SQL, ThemeInstall, toThemeInstall)
+- src/themes/types.ts lines 20-75; src/themes/resolve.ts
+- src/themes/essentials/theme.json and src/themes/essentials-fork/theme.json (settings_schema and fonts only)
+- src/features/platform/plans.ts lines 1-30
+- src/features/settings/db.ts lines 110-120 (logoImageKey)
+- src/features/usage/rollupDetail.test.ts lines 1-12 and 96-160 (openPoolDb + PlatformDb helpers)
+
+Facts already checked:
+- layout.ts colours are a fixed PALETTE (brand #111827, paper #faf8f4, line #e7e2d9, card #ffffff, text #1f2937, muted #6b7280), fonts SERIF "Georgia, 'Times New Roman', serif" and SANS "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif", button radius 6px, card radius 8px. No store theme reaches any email.
+- Live sign-in codes for every audience are sent by flow.ts sendCodeMail (about lines 274-288) as bare `<p>` HTML with the fixed subject "Your sign-in code". loginLinkEmail (the builder that reads the customer_sign_in wording) is only called from customer.ts requestLogin, which has NO caller. verifyLoginToken and MAGIC_TTL in customer.ts are also dead. After those go, src/features/auth/token.ts is imported only by its own test (auth/token.test.ts). src/features/ids/token.ts is a different module and stays.
+- sendChangedMail (flow.ts about 290-309) and pages/app/api/email/test.ts also send bare HTML (test.ts interpolates storeName unescaped).
+- The theme's logo for the header is the setting logo_image_key (settings.logoImageKey). Storefront URLs use mediaUrl(key, imageBaseUrl): `${base}/${key}` with a base, else `/images/${key}`. Path-mode stores live under `${origin}` = https://<platform>/s/<slug>, and outbox links already use `${origin}/order/...`.
+- The theme registry (themes/registry) is generated and pulls in .astro files, so unit tests must NOT import themes/resolve.ts. Keep the theme maths pure over Pick<ThemeManifest, 'settings_schema' | 'fonts'>.
+- tenant_plans exists (R5a). For the Powered-by line, a store with NO tenant_plans row counts as Free (shown). Mau approved: show on Free, hide on Starter and Growth.
+
+STEPS
+1. NEW src/features/email/emailTheme.ts (pure: no D1, no request context, no themes/resolve import).
+   - Constants, exact strings:
+     - EMAIL_SERIF = "Georgia, 'Times New Roman', serif"
+     - EMAIL_SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+     - EMAIL_MONO = "Menlo, Consolas, 'Courier New', monospace"
+     - MSO_SERIF = "Georgia, serif", MSO_SANS = "Arial, sans-serif", MSO_MONO = "'Courier New', monospace"
+     - POWERED_BY = 'Powered by Storepier'
+     - LOGO_WIDTH = 160
+   - export interface EmailTheme { brand; onBrand; heading; ink; link; paper; card; line; muted: string; headingFont; bodyFont; msoHeadingFont; msoBodyFont: string; buttonRadius: number; cardRadius: number; logo: { src: string; width: number; alt: string } | null; poweredBy: boolean }
+   - export const DEFAULT_EMAIL_THEME: EmailTheme = { brand '#111827', onBrand '#ffffff', heading '#111827', ink '#1f2937', link '#111827', paper '#faf8f4', card '#ffffff', line '#e7e2d9', muted '#6b7280', headingFont EMAIL_SERIF, bodyFont EMAIL_SANS, msoHeadingFont MSO_SERIF, msoBodyFont MSO_SANS, buttonRadius 6, cardRadius 8, logo null, poweredBy false }. layout.ts PALETTE stays exported with the same six values, now read from DEFAULT_EMAIL_THEME (brand, paper, line, card, text = ink, muted), so the un-themed output is byte-identical.
+   - export function luminance(hex) and contrastRatio(a, b): WCAG 2.x relative luminance (sRGB, 0.03928/0.04045 threshold either is fine, then 0.2126/0.7152/0.0722) and (L1 + 0.05) / (L2 + 0.05), order-independent.
+   - export function emailFontFor(stack: string | null): { stack: string; mso: string }. The generic family is the LAST comma-separated token, trimmed and lower-cased: 'serif' → EMAIL_SERIF/MSO_SERIF; 'monospace' → EMAIL_MONO/MSO_MONO; anything else, or null → EMAIL_SANS/MSO_SANS. ('sans-serif' is NOT 'serif'.) Never copy the theme's stack into the email.
+   - export function emailLogoUrl(key: string | null, origin: string, imageBaseUrl: string): string | null.
+     - Key must match /^[A-Za-z0-9][A-Za-z0-9/_.-]{0,199}$/, must have no '..' path segment, and must end in .png, .jpg, .jpeg, .webp or .gif (case-insensitive). SVG and anything else → null.
+     - With imageBaseUrl (trimmed of trailing '/') → `${base}/${key}`. Otherwise → `${origin without trailing '/'}/images/${key}`.
+     - The result must start with https:// or http:// and contain no whitespace, '"', "'", '<' or '>'. Otherwise → null.
+   - export function poweredByFor(row: { plan: string; status: string } | null): boolean. true when row is null, row.plan === 'free' or row.status === 'cancelled'; otherwise false.
+   - export function resolveEmailTheme(input: { manifest: Pick<ThemeManifest, 'settings_schema' | 'fonts'>; settings: ThemeSettings; storeName: string; origin: string; imageBaseUrl: string; logoImageKey: string | null; plan: { plan: string; status: string } | null }): EmailTheme. Each value is the store's setting when it validates (cssValue from theme/vars.ts), else the manifest default when that validates, else DEFAULT_EMAIL_THEME's value. Change cssValue's third parameter type to Pick<ThemeManifest, 'fonts'> (it only reads fonts; existing callers still compile). Then:
+     - brand = color_brand. onBrand = '#ffffff' when contrastRatio('#ffffff', brand) >= 4.5, else '#111827'.
+     - card = color_surface, but '#ffffff' when luminance(surface) < 0.4 (emails stay light).
+     - ink = color_ink, but '#1f2937' when contrastRatio(ink, card) < 4.5.
+     - heading = brand when contrastRatio(brand, card) >= 3, else ink.
+     - link = color_accent when contrastRatio(accent, card) >= 4.5, else brand when that is >= 4.5, else ink.
+     - paper = color_paper. line = '#e7e2d9'. muted = '#6b7280' when contrastRatio('#6b7280', card) >= 4.5, else ink.
+     - Fonts: emailFontFor(the manifest stack of font_heading / font_body).
+     - Radius: r = the radius setting clamped by the manifest (cssValue gives e.g. '16px'; parse the number), then clamped to 0..12. buttonRadius = r, and cardRadius = min(12, r + 2).
+     - logo = emailLogoUrl(...) ? { src, width: LOGO_WIDTH, alt: storeName } : null.
+     - poweredBy = poweredByFor(plan).
+2. src/features/email/layout.ts: emailButton(href, label, theme?), emailLabel(text, theme?), emailShell(opts, theme?), emailItemsTable(items, totals, theme?).
+   - With theme undefined, the output is byte-identical to today. All existing email tests must pass unchanged.
+   - With a theme, every colour, font and radius comes from it, and emailShell adds:
+     a. First: `<meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only">`
+     b. Then: `<!--[if mso]><style>table,td,p,a,span{font-family:${msoBodyFont} !important;}h1{font-family:${msoHeadingFont} !important;}</style><![endif]-->`
+     c. When opts.preheader (new optional ShellOptions field) is set: `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;opacity:0;">${escapeHtml(preheader)}</div>`. No builder passes one this round (E2 adds the field).
+     d. The top row shows the logo when theme.logo is set: `<img src="${escapeHtml(src)}" width="${width}" alt="${escapeHtml(alt)}" style="display:block;width:${width}px;max-width:100%;height:auto;border:0;">`. Otherwise it shows the escaped store name in headingFont, coloured heading.
+     e. The card uses `background:${card};border:1px solid ${line};border-radius:${cardRadius}px;`. The h1 uses headingFont and the heading colour. Body text uses ink and bodyFont.
+     f. The button is `<td bgcolor="${brand}" style="border-radius:${buttonRadius}px;">` with link text `color:${onBrand};`.
+     g. When theme.poweredBy is true, after the footer row: `<tr><td style="padding:12px 4px 0;font-size:11px;line-height:1.5;color:${muted};">Powered by Storepier</td></tr>`. The text part is unchanged.
+3. Builders take a trailing optional `theme?: EmailTheme` and pass it to every layout call. Every inline `PALETTE.x` inside them becomes the theme value (theme ?? DEFAULT_EMAIL_THEME), so no-theme output stays byte-identical. The builders are orderConfirmationEmail, orderNotificationEmail, orderShippedEmail, orderRefundedEmail, guestLinkReissueEmail, loginLinkEmail (after `code`) and adminLinkEmail. Audit with a search for PALETTE across src: after this round only layout.ts and DEFAULT_EMAIL_THEME define colours.
+4. src/features/platform/plans.ts: add readEmailPlan(db: PlatformDb, tenantId): Promise<{ plan: string; status: string } | null>, using SELECT plan, status FROM tenant_plans WHERE tenant_id = ?1. Use a type guard on the row.
+5. NEW src/features/email/emailThemeStore.ts (runtime glue; not unit-tested):
+   - loadEmailTheme(db: TenantDb, opts: { storeName; origin; logoImageKey }): Promise<EmailTheme>.
+     - Read the live install via db.prepare(THEME_LIVE_SQL).first<ThemeInstallRow>() → toThemeInstall(row, db.tenantId).
+     - manifest = getTheme(install?.themeId ?? tryCurrentTenant()?.themeId).manifest.
+     - plan = readEmailPlan(platformDb(), db.tenantId). imageBaseUrl = getConfig().images.baseUrl.
+     - Then resolveEmailTheme. Never throws: on any error, log { event: 'email_theme_failed' } once per isolate and return { ...DEFAULT_EMAIL_THEME, poweredBy: true }.
+   - loadStoreMail(): Promise<StoreMail>, inside a tenant scope:
+     - storeName = settings.storeName || getConfig().storeName
+     - wording = loadEmailWording(tenantDb())
+     - origin = storeBaseUrl(currentTenant())
+     - theme = loadEmailTheme(...)
+     - Never throws (on error: { storeName: getConfig().storeName, wording: null, theme: undefined }).
+6. Wire every store mail:
+   - outbox.ts: `theme ??= await loadEmailTheme(db, { storeName, origin, logoImageKey: s.logoImageKey })` once per pass, the same lazy way as `wording`. Pass it to all four builders (customer receipt, owner notification, shipped, reissue).
+   - refunds/notify.ts and auth/delivery.ts (adminLinkEmail): use loadStoreMail().
+   - pages/app/api/email/test.ts: the html becomes emailShell({ storeName, heading: 'Test email', body: `<p style="margin:16px 0 0;font-size:14px;line-height:1.6;">This is a test email from your ${escapeHtml(storeName)} admin. Email delivery is working.</p>` }, theme). The subject and text are unchanged.
+7. NEW src/features/auth/codeMail.ts (pure):
+   - export interface StoreMail { storeName: string; wording: EmailWording | null; theme: EmailTheme | undefined }
+   - export const PLATFORM_EMAIL_THEME: EmailTheme = { ...DEFAULT_EMAIL_THEME } (poweredBy false, logo null)
+   - buildCodeMail(audience: 'customer' | 'admin' | 'operator', input: { to; code; link; store: StoreMail | null }): EmailMessage
+     - customer: loginLinkEmail(to, link, store?.storeName ?? 'Storepier', store?.wording ?? null, code, store?.theme). This is the sign-in fix: the customer_sign_in wording now reaches the live mail.
+     - admin with a store: subject 'Your sign-in code'; emailShell({ storeName, heading: 'Your sign-in code', subheading: 'Codes last 10 minutes and work once. Opening the page does not sign you in.', body: the code paragraph exactly as in loginLink.ts + emailButton(link, 'Enter code', theme) + the "Button not working?" paragraph from loginLink.ts, footer: "If you didn't request this, you can ignore this email." }, store.theme). The text is exactly today's flow.ts text.
+     - operator (always), or admin with no store: the same as admin but storeName 'Storepier' and theme PLATFORM_EMAIL_THEME. Operator mail never uses a store theme.
+   - buildPasswordChangedMail(input: { to; store: StoreMail | null }): subject 'Your password was changed', heading 'Your password was changed', body today's three sentences as `<p>` with ink, theme store?.theme ?? PLATFORM_EMAIL_THEME, storeName store?.storeName ?? 'Storepier'. The text is exactly today's.
+   - flow.ts:
+     - sendCodeMail: store = audience !== 'operator' && tryCurrentTenant() ? await loadStoreMail() : null; send { ...buildCodeMail(audience, { to: email, code, link, store }), category: same as today }.
+     - sendChangedMail: the same with buildPasswordChangedMail.
+     - authMailer and devCapture behaviour are unchanged (dev/e2e still captures and sends nothing).
+8. Dead code (whole class):
+   - Delete requestLogin, verifyLoginToken, MAGIC_TTL, signingSecret and every import that becomes unused in auth/customer.ts.
+   - Then delete src/features/auth/token.ts and src/features/auth/token.test.ts (no other importer; leave src/features/ids/token.ts alone).
+   - Fix the customer.ts comments that mention the magic link. Report each removal.
+
+9. Tests: ONE new file, src/features/email/emailTheme.test.ts.
+   - Typed literals ESSENTIALS and FORK: Pick<ThemeManifest, 'settings_schema' | 'fonts'>, copied from the two theme.json files. A guard test checks JSON.parse(readFileSync(...theme.json)).settings_schema / .fonts toEqual each literal.
+   - BASE input = { manifest: ESSENTIALS, settings: {}, storeName: 'Acme', origin: 'https://shop.example', imageBaseUrl: '', logoImageKey: null, plan: null }.
+
+   T1 contrastRatio('#ffffff', '#000000') toBe 21. contrastRatio('#111827', '#ffffff') toBeCloseTo(17.74, 2). contrastRatio('#ffffff', '#2563eb') toBeCloseTo(5.17, 2). contrastRatio('#facc15', '#ffffff') toBeCloseTo(1.53, 2). contrastRatio(a, b) === contrastRatio(b, a) for '#14532d'/'#ffffff' (9.11).
+   T2 emailFontFor:
+      - Essentials system-serif stack → { stack: EMAIL_SERIF, mso: 'Georgia, serif' }
+      - system-sans stack → { stack: EMAIL_SANS, mso: 'Arial, sans-serif' }
+      - system-mono stack → { stack: "Menlo, Consolas, 'Courier New', monospace", mso: "'Courier New', monospace" }
+      - fork slab-serif "Rockwell, 'Roboto Slab', 'Courier New', Courier, serif" → serif
+      - null → sans
+   T3 resolveEmailTheme(BASE) toEqual { brand '#111827', onBrand '#ffffff', heading '#111827', ink '#111827', link '#2563eb', paper '#faf8f4', card '#ffffff', line '#e7e2d9', muted '#6b7280', headingFont EMAIL_SERIF, bodyFont EMAIL_SANS, msoHeadingFont 'Georgia, serif', msoBodyFont 'Arial, sans-serif', buttonRadius 6, cardRadius 8, logo null, poweredBy true }.
+   T4 resolveEmailTheme({ ...BASE, manifest: FORK }) toMatchObject { brand '#14532d', onBrand '#ffffff', heading '#14532d', ink '#1c1917', link '#0f766e', paper '#f3f7f1', card '#ffffff', headingFont EMAIL_SERIF, bodyFont EMAIL_SANS, buttonRadius 12, cardRadius 12 }.
+   T5 Contrast fallbacks: settings { color_brand: '#FACC15', color_surface: '#1f2937', color_ink: '#d1d5db', color_accent: '#93c5fd', radius: 40, font_heading: 'system-mono' } → toMatchObject { brand '#facc15', onBrand '#111827', card '#ffffff', ink '#1f2937', heading '#1f2937', link '#1f2937', buttonRadius 12, cardRadius 12, headingFont EMAIL_MONO, msoHeadingFont "'Courier New', monospace" }. Why: white on #facc15 is 1.53; luminance(#1f2937) = 0.0215 < 0.4; #d1d5db on white is 1.47; #93c5fd on white is 1.80; radius 40 is clamped to the manifest max 16, then to 12.
+   T6 Muted guard: settings { color_surface: '#c0c0c0' } → card '#c0c0c0' (luminance 0.5271), muted '#111827' (#6b7280 on #c0c0c0 is 2.66), ink '#111827' (9.75).
+   T7 Bad values: settings { color_brand: 'red', color_paper: '#fff', radius: '8', font_body: 'comic' } → brand '#111827', paper '#faf8f4', buttonRadius 6, cardRadius 8, bodyFont EMAIL_SANS. radius 0 → buttonRadius 0, cardRadius 2.
+   T8 Logo:
+      - emailLogoUrl('media/0a1b2c3d4e5f6a7b8c9d.png', 'https://shop.example', '') → 'https://shop.example/images/media/0a1b2c3d4e5f6a7b8c9d.png'
+      - With base 'https://img.example/' → 'https://img.example/media/0a1b2c3d4e5f6a7b8c9d.png'
+      - ('media/x.webp', 'https://sp.example.workers.dev/s/acme/', '') → 'https://sp.example.workers.dev/s/acme/images/media/x.webp'
+      - null for each of: 'media/x.svg', 'media/../x.png', 'media/x".png', 'media/x.png' with origin '/relative', and a null key
+      - resolveEmailTheme({ ...BASE, storeName: 'Acme & Co', logoImageKey: 'media/0a1b2c3d4e5f6a7b8c9d.png' }).logo toEqual { src: 'https://shop.example/images/media/0a1b2c3d4e5f6a7b8c9d.png', width: 160, alt: 'Acme & Co' }
+   T9 poweredByFor:
+      - null → true; { plan: 'free', status: 'active' } → true
+      - { plan: 'starter', status: 'active' } → false; { plan: 'growth', status: 'trial' } → false; { plan: 'starter', status: 'past_due' } → false
+      - { plan: 'growth', status: 'cancelled' } → true
+   T10 Shell, no theme: emailShell({ storeName: 'Acme', heading: 'Hi', body: '<p>x</p>' }) does not contain 'color-scheme', 'Powered by' or '[if mso]', and contains "font-family:Georgia, 'Times New Roman', serif".
+   T11 Shell, themed with resolveEmailTheme(BASE):
+      - It starts with '<meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only">'.
+      - It contains '<!--[if mso]><style>table,td,p,a,span{font-family:Arial, sans-serif !important;}h1{font-family:Georgia, serif !important;}</style><![endif]-->', 'border-radius:8px', and '<tr><td style="padding:12px 4px 0;font-size:11px;line-height:1.5;color:#6b7280;">Powered by Storepier</td></tr>'.
+      - With { ...theme, poweredBy: false } it does not contain 'Powered by Storepier'.
+      - With preheader '<b>Hi</b>' it contains '&lt;b&gt;Hi&lt;/b&gt;</div>'.
+   T12 Button: emailButton('https://x.example/a', 'Go', resolveEmailTheme({ ...BASE, settings: { color_brand: '#facc15' } })) contains '<td bgcolor="#facc15" style="border-radius:6px;">' and 'color:#111827;'. emailButton('https://x.example/a', 'Go') (no theme) contains '<td bgcolor="#111827" style="border-radius:6px;">' and 'color:#ffffff;'.
+   T13 Logo in shell: themed with storeName 'Acme & Co' and the T8 logo → contains '<img src="https://shop.example/images/media/0a1b2c3d4e5f6a7b8c9d.png" width="160" alt="Acme &amp; Co" style="display:block;width:160px;max-width:100%;height:auto;border:0;">'.
+   T14 Builders carry the theme: guestLinkReissueEmail with the FORK theme (use the same order fixture shape wording.emails.test.ts uses, typed without casts; if Order cannot be built without a cast, use orderRefundedEmail or loginLinkEmail instead and say so) → html contains 'bgcolor="#14532d"' and does not contain 'bgcolor="#111827"'.
+   T15 Sign-in fix, buildCodeMail:
+      - customer, store { storeName: 'Acme', wording: { customer_sign_in: { subject: 'Your {{store_name}} code', intro: 'Welcome back to {{store_name}}.' } }, theme: the T12 yellow theme }, to 'c@example.com', code '123456', link 'https://shop.example/account/code' → subject 'Your Acme code', html contains 'Welcome back to Acme.', '123456' and 'bgcolor="#facc15"', and text contains 'Your code is 123456.'
+      - The same with wording null → subject 'Sign in to Acme', and html contains 'Enter code'.
+      - admin with store { storeName: 'Acme', wording: null, theme: resolveEmailTheme({ ...BASE, manifest: FORK }) }, link 'https://shop.example/app/code' → subject 'Your sign-in code', html contains 'bgcolor="#14532d"' and 'Acme', and text toBe "Your sign-in code is 123456.\n\nCodes last 10 minutes and work once.\n\nThis page only opens the code form. It does not sign you in:\nhttps://shop.example/app/code\n\nIf you didn't request this, you can ignore this email."
+      - operator, even with that same store passed → html contains 'Storepier' and 'bgcolor="#111827"', and does NOT contain 'Acme' or 'Powered by Storepier'.
+   T16 buildPasswordChangedMail({ to: 'a@example.com', store: null }) → subject 'Your password was changed', text toBe "Your password was just changed.\n\nIf this was not you, open the sign-in page and choose Forgot password.\n\nThis email does not contain your password.", and html contains 'color-scheme'.
+   T17 D1 (openPoolDb + new PlatformDb(d1); beforeEach DELETE FROM tenant_plans): insert ('t1', 'growth', 'active', updated_at '2026-11-25T00:00:00.000Z', updated_by 'test'). readEmailPlan(platform, 't1') toEqual { plan: 'growth', status: 'active' }, and readEmailPlan(platform, 't2') toBe null.
+
+E2E: scripts/e2e-fast.mjs stays as is. No migration, so expect "reused seeded DB". Dev capture means no mail is sent in e2e, so auth and popups must stay 19/19. If a dev server is already running on the e2e port, stop it first.
+
+REPORT:
+- the commit hash and the files changed (including the deleted token.ts and token.test.ts)
+- the PALETTE / builder call-site audit (each builder and each caller, file and line, and that every store mail now passes a theme)
+- the test:changed line milestone printed (counts, plus the files it ran; emailTheme.test.ts, wording.emails.test.ts and wordingStore.test.ts must be among them)
+- each expected value that failed on the first try, if any, and whose side was wrong (the prompt's or the code's), with the rule it came from
+- a table of resolved themes (columns: case, brand, onBrand, card, ink, heading, link, buttonRadius) for T3, T4, T5, T6 and T7, ending with a Total row that counts how many fallbacks fired (onBrand dark, card forced, ink, heading, link, muted)
+- "Left for E2", if the time box cut anything
+- each e2e:fast run (pass with counts per spec, or the exact first error)
+- the timing table exactly as milestone printed it, with its Total row
