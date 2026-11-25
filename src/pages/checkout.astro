@@ -18,6 +18,7 @@ import { quoteShipping, allowedCountries, hasCatchAllZone } from '../features/sh
 import { countryOptions, countryName, isCountryCode } from '../features/shipping/countries';
 import { shippingFor } from '../features/shipping/effective';
 import { shipmentWeightFor } from '../features/shipping/lines';
+import { resolveDiscountCode } from '../features/discounts/codes';
 import { getLightningBackend } from '../features/payments/lightning';
 import { mintLightningOrder } from '../features/payments/lightning-provider';
 import {
@@ -38,6 +39,7 @@ const cfg = getConfig();
 const isPost = Astro.request.method === 'POST';
 const form = isPost ? await Astro.request.formData() : null;
 const fld = (name: string) => (form?.get(name) ?? '').toString().trim();
+const discountField = fld('discount_code') || (Astro.url.searchParams.get('discount_code') ?? '').trim();
 
 /**
  * The in-app shipping checkout, shared by every rail that cannot collect a
@@ -160,6 +162,7 @@ const editAddressHref = (() => {
   if (carry) params.set('product_id', carry);
   if (carryVariantId) params.set('variant_id', carryVariantId);
   for (const id of carryExtraIds) params.append('extra', id);
+  if (discountField) params.set('discount_code', discountField);
   return `/checkout?${params}`;
 })();
 const RAIL_LABEL: Record<InAppRail, string> = {
@@ -200,6 +203,8 @@ const addr = {
 
 let stage: 'address' | 'shipping' = 'address';
 let options: { label: string; amountCents: number; pickup?: boolean }[] = [];
+let discountCents = 0;
+let appliedCode = '';
 const errors: string[] = [];
 
 // Only a POST is a submission. A GET renders the (for demo, pre-filled) form and writes nothing.
@@ -212,9 +217,24 @@ if (submitted) {
   if (!addr.postal) errors.push('Postal code is required.');
   if (addr.country.length !== 2) errors.push('Use a 2-letter country code (e.g. US).');
 
+  if (errors.length === 0 && Astro.locals.settings) {
+    const resolved = await resolveDiscountCode(
+      tenantDb(),
+      Astro.locals.settings.discountCodes,
+      discountField,
+      subtotalCents,
+      addr.email,
+    );
+    if (!resolved.ok) errors.push(resolved.error);
+    else {
+      discountCents = resolved.discountCents;
+      appliedCode = resolved.code ?? '';
+    }
+  }
+
   if (errors.length === 0) {
     const quote = quoteShipping(effectiveShipping, {
-      subtotalCents,
+      subtotalCents: subtotalCents - discountCents,
       country: addr.country,
       itemWeightGrams: shipment.itemWeightGrams,
       missingWeight: shipment.missingWeight,
@@ -312,6 +332,7 @@ if (submitted) {
                   // Provider metadata NEVER carries the access token.
                   metadata: { public_id: publicId, reservation_id: publicId },
                   accessToken,
+                  discountCents,
                   selectedShipping: {
                     label: chosen.label,
                     amountCents: chosen.amountCents,
@@ -329,6 +350,7 @@ if (submitted) {
                 accessToken,
                 currency,
                 subtotalCents,
+                discountCents,
                 shippingCents: chosen.amountCents,
                 shippingLabel: chosen.label,
                 shippingWeightGrams: quote.shipmentWeightGrams,
@@ -386,7 +408,9 @@ const hasErrors = errors.length > 0;
     }
     <h1 class="mb-1 font-serif text-3xl tracking-tight sm:text-4xl">Checkout</h1>
     <p class="mb-6 text-sm text-muted">
-      Subtotal {formatPrice(subtotalCents, currency)} · {lines.length} item{lines.length === 1 ? '' : 's'}
+      Subtotal {formatPrice(subtotalCents, currency)}
+      {discountCents > 0 && ` · ${appliedCode} −${formatPrice(discountCents, currency)}`}
+      {' '}· {lines.length} item{lines.length === 1 ? '' : 's'}
     </p>
 
     {
@@ -416,6 +440,7 @@ const hasErrors = errors.length > 0;
           <input type="hidden" name="state" value={addr.state} />
           <input type="hidden" name="postal" value={addr.postal} />
           <input type="hidden" name="country" value={addr.country} />
+          <input type="hidden" name="discount_code" value={discountField} />
 
           <div class="rounded-lg border border-line bg-surface p-4 text-sm">
             <div class="mb-1 font-medium">Ship to</div>
@@ -438,7 +463,7 @@ const hasErrors = errors.length > 0;
                 </span>
                 <span class="text-muted">
                   {o.amountCents === 0 ? 'Free' : formatPrice(o.amountCents, currency)} · total{' '}
-                  {formatPrice(subtotalCents + o.amountCents, currency)}
+                  {formatPrice(subtotalCents - discountCents + o.amountCents, currency)}
                 </span>
               </label>
             ))}
@@ -514,6 +539,17 @@ const hasErrors = errors.length > 0;
               </select>
             </label>
           </div>
+          <label class="block text-sm">
+            <span class="mb-1 block font-medium">Discount code</span>
+            <input
+              type="text"
+              name="discount_code"
+              value={discountField}
+              autocapitalize="characters"
+              autocomplete="off"
+              class="w-full rounded-md border border-line px-3 py-2"
+            />
+          </label>
           {
             knownCountries.length > 0 && (
               <p class="text-xs text-faint">Ships to: {knownCountries.join(', ')}</p>

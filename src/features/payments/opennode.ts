@@ -6,6 +6,7 @@ import type {
   WebhookResult,
 } from './provider';
 import { OPENNODE_CHECKOUT_TTL_SECONDS } from './provider';
+import { stampDiscountCents } from '../discounts/codes';
 import {
   createPendingPayment,
   getPendingByHash,
@@ -51,8 +52,9 @@ export function createOpenNodeProvider(
       // Shipping is charged only when the in-app step already priced it against a
       // submitted address; the hosted OpenNode page cannot collect one.
       const shippingCents = params.selectedShipping?.amountCents ?? 0;
-      const totalCents =
-        params.lineItems.reduce((s, l) => s + l.amountCents * l.quantity, 0) + shippingCents;
+      const itemTotalCents = params.lineItems.reduce((s, l) => s + l.amountCents * l.quantity, 0);
+      const discountCents = Math.min(itemTotalCents, Math.max(0, params.discountCents ?? 0));
+      const totalCents = itemTotalCents + shippingCents - discountCents;
       const publicId = params.metadata?.public_id ?? crypto.randomUUID();
 
       const res = await fetch(`${base}/v1/charges`, {
@@ -91,7 +93,7 @@ export function createOpenNodeProvider(
         amountTotalCents: totalCents,
         currency,
         email: params.selectedShipping?.email ?? null,
-        itemsJson: params.orderItemsJson ?? null,
+        itemsJson: stampDiscountCents(params.orderItemsJson ?? null, discountCents),
         shippingCents,
         shippingLabel: params.selectedShipping?.label ?? null,
         shippingWeightGrams: params.selectedShipping?.weightGrams ?? null,

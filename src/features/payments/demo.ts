@@ -5,6 +5,7 @@ import type {
   CheckoutResult,
   WebhookResult,
 } from './provider';
+import { stampDiscountCents } from '../discounts/codes';
 import { createPendingPayment } from './lightning/pending';
 
 export const DEMO_CHECKOUT_TTL_SECONDS = 24 * 60 * 60;
@@ -27,6 +28,7 @@ export function createDemoProvider(db: TenantDb): PaymentProvider {
       // selection there is nothing to charge — never fall back to options[0], which
       // silently billed whichever rate happened to sort first.
       const shippingCents = params.selectedShipping?.amountCents ?? 0;
+      const discountCents = Math.min(subtotal, Math.max(0, params.discountCents ?? 0));
       const publicId = params.metadata?.public_id ?? crypto.randomUUID();
       await createPendingPayment(db, {
         publicId,
@@ -34,10 +36,10 @@ export function createDemoProvider(db: TenantDb): PaymentProvider {
         backend: 'demo',
         bolt11: null,
         amountSat: null,
-        amountTotalCents: subtotal + shippingCents,
+        amountTotalCents: subtotal + shippingCents - discountCents,
         currency: params.lineItems[0]?.currency ?? 'usd',
         email: params.selectedShipping?.email ?? null,
-        itemsJson: params.orderItemsJson ?? null,
+        itemsJson: stampDiscountCents(params.orderItemsJson ?? null, discountCents),
         shippingCents,
         shippingLabel: params.selectedShipping?.label ?? null,
         shippingWeightGrams: params.selectedShipping?.weightGrams ?? null,

@@ -45,6 +45,11 @@ export interface CreateCheckoutParams {
   accessToken?: string;
   /** Server-side cart snapshot for adapters that persist pending payment state. */
   orderItemsJson?: string;
+  /**
+   * Storepier discount already taken off the merchandise subtotal, in minor units.
+   * In-app rails (PayPal, Lightning, OpenNode, demo) charge subtotal − this + shipping.
+   */
+  discountCents?: number;
   /** Show the "add promotion code" field on hosted checkout (codes live in Stripe). */
   allowPromotionCodes?: boolean;
   /** Compute sales tax / VAT via Stripe Tax (requires Stripe Tax activated). */

@@ -7,7 +7,7 @@ import { listPublishedPageOptions } from '../../features/pages/db';
 import { listProducts, getProductsByIds } from '../../features/products/db';
 import { parsePublicId } from '../../features/ids/publicId';
 import { mediaUrl } from '../../features/media/url';
-import { getConfig } from '../../config';
+import { getConfig, formatPrice } from '../../config';
 import { getStoreSettings } from '../../features/settings/db';
 import { handleSettingsPost } from '../../features/settings/post';
 import { getSecret, vaultReady } from '../../features/secrets/store';
@@ -102,7 +102,7 @@ const baseFeatureRows: { key: string; label: string; desc: string; on: boolean }
   {
     key: 'discounts_enabled',
     label: 'Discount codes',
-    desc: 'Show the promo-code field at checkout. Codes are created in the Stripe Dashboard.',
+    desc: 'On card checkout, show the Stripe promotion-code field. PayPal and the other in-app checkouts use the codes saved below.',
     on: settings.discountsEnabled ?? cfg.discounts.enabled,
   },
   {
@@ -174,7 +174,7 @@ const [productsCount, categoriesCount, ordersCount, unfulfilledOrdersCount, cust
   countCustomers(tenantDb()),
   listInstalls(tenantDb()),
 ]);
-const discountCodesCount = 0;
+const discountCodesCount = settings.discountCodes.length;
 const countLabel = (count: number, singular: string, plural: string) => `${count} ${count === 1 ? singular : plural}`;
 const hiddenProducts = `${countLabel(productsCount, 'product', 'products')} · ${countLabel(categoriesCount, 'category', 'categories')}`;
 const hiddenOrders = countLabel(ordersCount, 'order', 'orders');
@@ -534,6 +534,63 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
               ))
             }
           </div>
+      </Card>
+
+      <Card title="Discount codes">
+        <div class="stack">
+          <p class="hint">
+            Codes apply on PayPal, Lightning, Bitcoin, and demo checkout. A percent rounds half up. Free shipping
+            uses the subtotal after the discount. First-order codes are refused when that email already has a paid
+            order.
+          </p>
+          {
+            settings.discountCodes.map((code) => (
+              <div class="row" style="justify-content:space-between;align-items:center;gap:12px">
+                <div>
+                  <p style="font-weight:600;margin:0">{code.code}</p>
+                  <p class="hint">
+                    {code.kind === 'percent' ? `${code.value}% off` : `${formatPrice(code.value, cfg.currency)} off`}
+                    {code.firstOrderOnly ? ' · first order only' : ''}
+                    {code.active ? '' : ' · inactive'}
+                  </p>
+                </div>
+                <form method="POST">
+                  <input type="hidden" name="_action" value="delete_discount_code" />
+                  <input type="hidden" name="code" value={code.code} />
+                  <Button type="submit" variant="ghost" size="sm">Remove</Button>
+                </form>
+              </div>
+            ))
+          }
+          <form method="POST" class="stack">
+            <input type="hidden" name="_action" value="save_discount_code" />
+            <div class="row2">
+              <TextInput id="discount_code" name="code" label="Code" maxlength={20} placeholder="WELCOME10" />
+              <Select
+                id="discount_kind"
+                name="kind"
+                label="Type"
+                value="percent"
+                options={[
+                  { value: 'percent', label: 'Percent' },
+                  { value: 'fixed', label: 'Fixed amount' },
+                ]}
+              />
+            </div>
+            <TextInput
+              id="discount_value"
+              name="value"
+              label="Value"
+              placeholder="10"
+              hint="A percent from 1 to 100, or a fixed amount such as 5.00."
+            />
+            <Checkbox id="discount_first" name="first_order_only" value="1" label="First order only" checked />
+            <Checkbox id="discount_active" name="active" value="1" label="Active" checked />
+            <div>
+              <Button type="submit">Save code</Button>
+            </div>
+          </form>
+        </div>
       </Card>
     </section>
 

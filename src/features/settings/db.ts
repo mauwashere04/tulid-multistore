@@ -8,6 +8,7 @@ import {
   type ParsedRuntimeShippingConfig,
 } from '../shipping/settings';
 import { defaultWeightUnit, isWeightUnit, type WeightUnit } from '../shipping/weight';
+import { parseDiscountCodes, type DiscountCode } from '../discounts/codes';
 
 /**
  * Runtime settings — the small set of values the setup wizard persists to D1 so
@@ -27,6 +28,7 @@ export type SettingKey =
   | 'search_provider' // 'fts' | 'vector' — overrides config/SEARCH_PROVIDER; absent = default
   // Runtime overrides of build-time config toggles ('1'/'0'; absent = inherit config).
   | 'discounts_enabled' // overrides config.discounts.enabled
+  | 'discount_codes' // JSON array of Storepier discount codes (max 20); no migration
   | 'tax_enabled' // overrides config.tax.enabled
   | 'accounts_enabled' // overrides config.features.accounts
   | 'image_optimize' // overrides config.images.optimizeOnUpload
@@ -129,6 +131,8 @@ export interface StoreSettings {
   emailNotifyTo: string | null;
   // Nullable = inherit the build-time config default (resolve at the consumer).
   discountsEnabled: boolean | null;
+  /** Storepier discount codes (PayPal and the other in-app rails). Empty when unset. */
+  discountCodes: DiscountCode[];
   taxEnabled: boolean | null;
   accountsEnabled: boolean | null;
   imageOptimize: boolean | null;
@@ -241,6 +245,7 @@ export function parseStoreSettings(
     emailFromName: map.get('email_from_name') ?? null,
     emailNotifyTo: map.get('email_notify_to') ?? null,
     discountsEnabled: map.get('discounts_enabled') == null ? null : map.get('discounts_enabled') === '1',
+    discountCodes: parseDiscountCodes(map.get('discount_codes')),
     taxEnabled: map.get('tax_enabled') == null ? null : map.get('tax_enabled') === '1',
     accountsEnabled: map.get('accounts_enabled') == null ? null : map.get('accounts_enabled') === '1',
     imageOptimize: map.get('image_optimize') == null ? null : map.get('image_optimize') === '1',

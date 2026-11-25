@@ -30,6 +30,7 @@ import {
   DEMO_CHECKOUT_TTL_SECONDS,
 } from '../../features/payments';
 import { getStoreSettings } from '../../features/settings/db';
+import { resolveDiscountCode } from '../../features/discounts/codes';
 import { createConfigRatesCalculator } from '../../features/shipping/calculator';
 import { shippingFor } from '../../features/shipping/effective';
 import { shipmentWeightFor } from '../../features/shipping/lines';
@@ -619,15 +620,30 @@ async function handleJsonCheckout(request: Request): Promise<Response> {
 
   const storeCurrency = cfg.currency;
   const subtotalCents = lines.reduce((s, l) => s + l.unitPriceCents * l.qty, 0);
+  const inAppRail = ['lightning', 'opennode', 'paypal', 'demo'].includes(method);
+  let discountCents = 0;
+  if (inAppRail) {
+    const postedCode = checkoutDiscountCode(body);
+    if (typeof postedCode !== 'string') return cjson({ error: postedCode.error }, 400);
+    const resolved = await resolveDiscountCode(
+      tenantDb(),
+      jsonSettings.discountCodes,
+      postedCode,
+      subtotalCents,
+      checkoutDiscountEmail(body),
+    );
+    if (!resolved.ok) return cjson({ error: resolved.error }, 400);
+    discountCents = resolved.discountCents;
+  }
   const shipCalc = createConfigRatesCalculator(effectiveShipping);
   const stripeFallbackCountry =
     stripeAllowedCountries(shipCalc.allowedCountries(), shipCalc.hasCatchAll())[0] ?? null;
   // Weight comes from the D1 rows resolved above; a request body never supplies it.
   const shipment = shipmentWeightFor(lines);
   const shippingOn = effectiveShipping.enabled && shipment.shippingRequired;
-  const quoteFor = (country: string) =>
+  const quoteFor = (country: string, basisCents = subtotalCents) =>
     shipCalc.quoteFor({
-      subtotalCents,
+      subtotalCents: basisCents,
       country,
       itemWeightGrams: shipment.itemWeightGrams,
       missingWeight: shipment.missingWeight,
@@ -754,7 +770,7 @@ async function handleJsonCheckout(request: Request): Promise<Response> {
         400,
       );
     }
-    inAppQuote = quoteFor(shipTo.country);
+    inAppQuote = quoteFor(shipTo.country, subtotalCents - discountCents);
     const shipOptions = inAppQuote.options;
     if (shipOptions.length === 0) return shippingProblem(shipTo.country, inAppQuote);
     const wantLabel =
@@ -794,6 +810,7 @@ async function handleJsonCheckout(request: Request): Promise<Response> {
         accessToken: lnAccessToken,
         currency: storeCurrency,
         subtotalCents,
+        discountCents,
         shippingCents: chosen.amountCents,
         shippingLabel: chosen.label,
         shippingWeightGrams: inAppQuote.shipmentWeightGrams,
@@ -830,9 +847,10 @@ async function handleJsonCheckout(request: Request): Promise<Response> {
         order_public_id: lnPublicId,
         currency: storeCurrency.toUpperCase(),
         subtotal_cents: subtotalCents,
+        discount_cents: discountCents,
         shipping_cents: chosen.amountCents,
         shipping_label: chosen.label,
-        total_cents: subtotalCents + chosen.amountCents,
+        total_cents: subtotalCents - discountCents + chosen.amountCents,
         ship_to: shipTo,
         items: lines.map((l) => ({
           slug: l.product.slug,
@@ -917,6 +935,7 @@ async function handleJsonCheckout(request: Request): Promise<Response> {
       orderItemsJson: JSON.stringify(
         lines.map((l) => ({ id: l.product.id, q: l.qty, n: l.name, p: l.unitPriceCents, v: l.variantId })),
       ),
+      discountCents,
       metadata: {
         public_id: publicId,
         reservation_id: publicId,
@@ -950,12 +969,11 @@ async function handleJsonCheckout(request: Request): Promise<Response> {
     order_public_id: publicId,
     currency: storeCurrency.toUpperCase(),
     subtotal_cents: subtotalCents,
-    // The rate this order was priced with, when the in-app step chose one —
-    // the Lightning branch has always echoed it; demo/OpenNode should too.
     ...(chosen && {
+      discount_cents: discountCents,
       shipping_cents: chosen.amountCents,
       shipping_label: chosen.label,
-      total_cents: subtotalCents + chosen.amountCents,
+      total_cents: subtotalCents - discountCents + chosen.amountCents,
     }),
     items: lines.map((l) => ({
       slug: l.product.slug,
@@ -970,4 +988,19 @@ async function handleJsonCheckout(request: Request): Promise<Response> {
       ? 'Pay the BOLT11 `lightning.invoice` from any Lightning wallet — no human needed; the order is recorded once settlement is confirmed. Or open checkout_url for the QR page.'
       : 'Open checkout_url to complete payment. Shipping, tax, and discounts (if enabled) are applied on the hosted checkout page.',
   });
+}
+
+function checkoutDiscountEmail(body: unknown): string | null {
+  if (typeof body !== 'object' || body === null || !('ship_to' in body)) return null;
+  const ship = body.ship_to;
+  if (typeof ship !== 'object' || ship === null || !('email' in ship)) return null;
+  return typeof ship.email === 'string' ? ship.email.trim() : null;
+}
+
+function checkoutDiscountCode(body: unknown): string | { error: string } {
+  if (typeof body !== 'object' || body === null || !('discount_code' in body) || body.discount_code === undefined) {
+    return '';
+  }
+  if (typeof body.discount_code !== 'string') return { error: '"discount_code" must be a string.' };
+  return body.discount_code;
 }

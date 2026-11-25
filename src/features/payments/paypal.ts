@@ -2,6 +2,7 @@ import type { TenantDb } from '../tenant/tenantDb';
 import { currentTenant } from '../tenant/context';
 import { hooksUrl } from '../tenant/storeUrl';
 import { currencyDecimals, toMajorUnits, toMinorUnits } from '../../money';
+import { stampDiscountCents } from '../discounts/codes';
 import { createPendingPayment, getPendingByHash, pendingToPaidOrder } from './lightning/pending';
 import type {
   CreateCheckoutParams,
@@ -272,7 +273,7 @@ export function createPayPalProvider(db: TenantDb, config: PayPalConfig): Paymen
       const fmt = (cents: number) => formatPayPalAmount(cents, currency);
       const itemTotalCents = params.lineItems.reduce((sum, line) => sum + line.amountCents * line.quantity, 0);
       const shippingCents = params.selectedShipping?.amountCents ?? 0;
-      const discountCents = 0;
+      const discountCents = Math.min(itemTotalCents, Math.max(0, params.discountCents ?? 0));
       const taxCents = 0;
       const totalCents = itemTotalCents + shippingCents - discountCents + taxCents;
       const publicId = params.metadata?.public_id ?? crypto.randomUUID();
@@ -362,7 +363,7 @@ export function createPayPalProvider(db: TenantDb, config: PayPalConfig): Paymen
         amountTotalCents: totalCents,
         currency: currency.toLowerCase(),
         email: params.selectedShipping?.email ?? null,
-        itemsJson: params.orderItemsJson ?? null,
+        itemsJson: stampDiscountCents(params.orderItemsJson ?? null, discountCents),
         shippingCents,
         shippingLabel: params.selectedShipping?.label ?? null,
         shippingWeightGrams: params.selectedShipping?.weightGrams ?? null,

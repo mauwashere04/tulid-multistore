@@ -7,6 +7,7 @@ import type {
 } from './provider';
 import type { ShippingAddress } from '../orders/db';
 import type { LightningBackend } from './lightning/backend';
+import { stampDiscountCents } from '../discounts/codes';
 import { getBtcRate, fiatCentsToSats } from './lightning/rate';
 import {
   createPendingPayment,
@@ -25,6 +26,8 @@ export interface MintLightningOrderInput {
   currency: string;
   subtotalCents: number;
   shippingCents?: number;
+  /** Already applied to the merchandise subtotal. The invoice is minted on the net. */
+  discountCents?: number;
   shippingLabel?: string | null;
   shippingWeightGrams?: number | null;
   deliveryMethod?: 'pickup' | 'shipping' | null;
@@ -50,7 +53,8 @@ export async function mintLightningOrder(
   const cfg = getConfig();
   const ln = cfg.payments.lightning;
   const shippingCents = input.shippingCents ?? 0;
-  const totalCents = input.subtotalCents + shippingCents;
+  const discountCents = Math.min(input.subtotalCents, Math.max(0, input.discountCents ?? 0));
+  const totalCents = input.subtotalCents + shippingCents - discountCents;
 
   const fiatPerBtc = await getBtcRate(input.currency, ln.rateUrl);
   const amountSat = fiatCentsToSats(totalCents, fiatPerBtc, input.currency);
@@ -76,7 +80,7 @@ export async function mintLightningOrder(
     amountTotalCents: totalCents,
     currency: input.currency,
     email: input.email ?? null,
-    itemsJson: input.itemsJson ?? null,
+    itemsJson: stampDiscountCents(input.itemsJson ?? null, discountCents),
     shippingCents,
     shippingLabel: input.shippingLabel ?? null,
     shippingWeightGrams: input.shippingWeightGrams ?? null,
@@ -121,6 +125,7 @@ export function createLightningProvider(
         accessToken: params.accessToken ?? null,
         currency,
         subtotalCents,
+        discountCents: params.discountCents ?? 0,
         itemsJson: params.orderItemsJson ?? null,
         reservationId: params.metadata?.reservation_id ?? null,
       });

@@ -10,6 +10,7 @@ import { parsePublicId } from '../ids/publicId';
 import { getConfig } from '../../config';
 import { isMethodAvailable, isPaymentMethod } from '../payments';
 import { getStoreSettings, setSetting, setPaymentMethodDisabled, setFeatureEnabled, paypalEnvSetting } from './db';
+import { discountCodeFromFields, removeDiscountCode, upsertDiscountCode } from '../discounts/codes';
 import { getSecret, setSecret, vaultReady, type SecretName } from '../secrets/store';
 import { lightningConfigurationError, semanticSearchAvailable, type RuntimeCapabilities } from './availability';
 import { getEmailProvider } from '../email';
@@ -297,6 +298,29 @@ export async function handleSettingsPost(
       await setSetting(tenantDb(), 'paypal_env', envChoice);
       await applySecrets(['paypal_client_id', 'paypal_client_secret', 'paypal_webhook_id']);
     }
+  } else if (action === 'save_discount_code') {
+    const current = await getStoreSettings(tenantDb());
+    const parsed = discountCodeFromFields(
+      {
+        code: String(form.get('code') ?? ''),
+        kind: String(form.get('kind') ?? ''),
+        value: String(form.get('value') ?? ''),
+        firstOrderOnly: form.get('first_order_only') === '1',
+        active: form.get('active') === '1',
+      },
+      getConfig().currency,
+    );
+    if ('error' in parsed) {
+      validationError = parsed.error;
+    } else {
+      const saved = upsertDiscountCode(current.discountCodes, parsed);
+      if ('error' in saved) validationError = saved.error;
+      else await setSetting(tenantDb(), 'discount_codes', JSON.stringify(saved));
+    }
+  } else if (action === 'delete_discount_code') {
+    const current = await getStoreSettings(tenantDb());
+    const next = removeDiscountCode(current.discountCodes, String(form.get('code') ?? ''));
+    await setSetting(tenantDb(), 'discount_codes', next.length ? JSON.stringify(next) : null);
   }
   // Admin saves are deliberately coarse and infrequent. Purge both public
   // dependency roots after the write rather than risk a newly added setting

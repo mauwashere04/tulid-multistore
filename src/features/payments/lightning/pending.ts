@@ -120,6 +120,7 @@ export async function markPendingSettled(db: TenantDb, paymentHash: string): Pro
  */
 export function pendingToPaidOrder(p: PendingPayment): PaidOrderInput {
   let items: OrderItemInput[] = [];
+  let discountCents = 0;
   if (p.items) {
     try {
       const raw = JSON.parse(p.items) as {
@@ -128,7 +129,10 @@ export function pendingToPaidOrder(p: PendingPayment): PaidOrderInput {
         n: string;
         p: number;
         v?: number | null;
+        dc?: number;
       }[];
+      const stamped = raw[0]?.dc;
+      if (typeof stamped === 'number' && Number.isInteger(stamped) && stamped > 0) discountCents = stamped;
       items = raw.map((r) => ({
         productId: r.id,
         variantId: r.v ?? null,
@@ -160,6 +164,7 @@ export function pendingToPaidOrder(p: PendingPayment): PaidOrderInput {
     deliveryMethod: p.delivery_method === 'pickup' ? 'pickup' : p.delivery_method === 'shipping' ? 'shipping' : null,
     shippingAddress,
     currency: p.currency,
+    discountCents,
     items,
     // Settle this pending row inside the order batch — no separate round trip.
     settlePaymentHash: p.payment_hash,
