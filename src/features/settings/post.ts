@@ -20,6 +20,7 @@ import { onDemandImageDeliveryAvailable } from '../products/image';
 import { CACHE_TAG } from '../cache/tags';
 import { purgeCacheTags } from '../cache/purge';
 import { adminPath } from '../../config/addressing';
+import { validateHeadCode } from '../tracking/headCode';
 
 const SETTINGS_BACK = ['/settings', '/settings/payments', '/settings/currency', '/settings/domain'] as const;
 
@@ -84,6 +85,7 @@ export async function handleSettingsPost(
   const form = await astro.request.formData();
   const action = form.get('_action');
   let validationError = '';
+  let successNotice = 'Settings updated';
   // Every settings save is audited by section (never the values: they include payment and supplier keys).
   await audit(astro.locals.admin, 'settings_changed', String(action ?? 'general'), undefined, astro.request);
   // Each section submits its keys as `secret:<name>` inputs (blank = keep) plus an
@@ -321,6 +323,14 @@ export async function handleSettingsPost(
     const current = await getStoreSettings(tenantDb());
     const next = removeDiscountCode(current.discountCodes, String(form.get('code') ?? ''));
     await setSetting(tenantDb(), 'discount_codes', next.length ? JSON.stringify(next) : null);
+  } else if (action === 'save_head_code') {
+    const checked = validateHeadCode(String(form.get('head_code') ?? ''));
+    if (!checked.ok) {
+      validationError = checked.error;
+    } else {
+      await setSetting(tenantDb(), 'head_code', checked.value);
+      successNotice = 'Head code saved.';
+    }
   }
   // Admin saves are deliberately coarse and infrequent. Purge both public
   // dependency roots after the write rather than risk a newly added setting
@@ -331,7 +341,7 @@ export async function handleSettingsPost(
     return validationError ? new Response(validationError, { status: 400 }) : new Response(null, { status: 204 });
   }
   if (!validationError) {
-    astro.cookies.set('flash', 'Settings updated', {
+    astro.cookies.set('flash', successNotice, {
       path: adminPath(back),
       maxAge: 15,
       httpOnly: true,

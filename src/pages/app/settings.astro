@@ -592,6 +592,21 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
           </form>
         </div>
       </Card>
+
+      <Card title="Head code">
+        <form method="POST" class="stack">
+          <input type="hidden" name="_action" value="save_head_code" />
+          <label for="head_code" style="font-weight:600">Head code</label>
+          <textarea id="head_code" name="head_code" class="in" rows="8" spellcheck="false" aria-describedby="head_code_hint">{settings.headCode}</textarea>
+          <p id="head_code_hint" class="hint">
+            Paste your Google tag and Meta Pixel snippets. Printed in &lt;head&gt; on every storefront page. The order
+            page also sends one purchase event.
+          </p>
+          <div>
+            <Button type="submit">Save head code</Button>
+          </div>
+        </form>
+      </Card>
     </section>
 
     <section id="images">

@@ -20,6 +20,7 @@ import { buildFooterInfo, currentYear, DEFAULT_FOOTER } from '../features/footer
 import { buildHead } from '../features/seo/head';
 import { DEFAULT_SEO, type ItemSeo } from '../features/seo/seo';
 import SeoHead from '../features/seo/SeoHead.astro';
+import { shouldPrintHeadCode } from '../features/tracking/headCode';
 import StorePopup from '../features/storefront/controls/StorePopup.astro';
 import type { StorefrontPopup } from '../features/storefront/models';
 
@@ -171,6 +172,11 @@ const shell = buildShellModel({
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <SeoHead head={head} />
+    {/* Owner tracking snippets (Settings → Head code). Never in admin previews. */}
+    {shouldPrintHeadCode({
+      headCode: Astro.locals.settings?.headCode ?? '',
+      preview: !!(Astro.locals.themePreview || Astro.locals.postPreview || Astro.locals.pagePreview),
+    }) && <Fragment set:html={Astro.locals.settings?.headCode ?? ''} />}
 
     <ThemeHead cssHref={theme.cssHref} varsCss={themeVarsCss} />
 

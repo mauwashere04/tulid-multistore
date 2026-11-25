@@ -81,6 +81,7 @@ export type SettingKey =
   | 'lnbits_url' // LNbits node URL (the invoice/read key is in the vault)
   | 'phoenixd_url' // phoenixd node URL (the password is in the vault)
   | 'opennode_api_url' // OpenNode API base override (testnet); absent = live default
+  | 'head_code' // owner-pasted tracking snippets (GA4, Meta Pixel) printed in the storefront <head>; absent = none
   | `enc:${string}`; // AES-GCM-encrypted secret (see features/secrets/store.ts), e.g. 'enc:stripe_secret_key'. Never loaded as plaintext into locals.
 
 /** The storefront features that can be flipped at runtime (default on). */
@@ -162,6 +163,8 @@ export interface StoreSettings {
   phoenixdUrl: string | null;
   /** OpenNode API base override (testnet), or null for the live default. */
   opennodeApiUrl: string | null;
+  /** Tracking snippets printed in the storefront <head> (see features/tracking/headCode.ts). '' when unset. */
+  headCode: string;
 }
 
 /** PayPal environment stored in settings. Only sandbox and live are accepted. */
@@ -270,6 +273,7 @@ export function parseStoreSettings(
     lnbitsUrl: map.get('lnbits_url') ?? null,
     phoenixdUrl: map.get('phoenixd_url') ?? null,
     opennodeApiUrl: map.get('opennode_api_url') ?? null,
+    headCode: map.get('head_code') ?? '',
   };
 }
 

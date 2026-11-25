@@ -9,6 +9,8 @@ import { isAccessToken } from '../../features/ids/token.ts';
 import { resolveAccessToken } from '../../features/orders/guestAccess.ts';
 import { clearCart } from '../../features/cart/cart';
 import { catalogPath } from '../../features/settings/home';
+import { shouldPrintHeadCode } from '../../features/tracking/headCode';
+import { purchaseEventScript } from '../../features/tracking/purchase';
 
 // Guest access: new orders are addressed ONLY by their otk_ access token
 // (resolved through the registry); legacy orders keep their pre-cutover
@@ -53,6 +55,12 @@ const PAYMENT_LABELS: Record<string, string> = {
 const paymentLabel = order?.payment_method ? PAYMENT_LABELS[order.payment_method] ?? null : null;
 // The catalog is at / until the home page is pointed elsewhere.
 const shopHref = catalogPath(Astro.locals.settings?.homePage);
+// One purchase event per order, only when the owner set head code (the tags it calls).
+const purchaseScript =
+  order && orderRef &&
+  shouldPrintHeadCode({ headCode: Astro.locals.settings?.headCode ?? '', preview: false })
+    ? purchaseEventScript({ ...order, ref: orderRef }, items)
+    : null;
 ---
 
 <Layout title={order ? 'Order confirmed' : 'Confirming your order'}>
@@ -147,4 +155,5 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
       </Fragment>
     )
   }
+  {purchaseScript && <script is:inline set:html={purchaseScript} />}
 </Layout>
