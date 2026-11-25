@@ -11,7 +11,7 @@ import { listCategories } from '../../../features/categories/db';
 import { listInstalls } from '../../../features/theme/db';
 import { displayValue, sectionFieldName, settingName } from '../../../features/theme/editor';
 import { MAX_SECTIONS } from '../../../features/theme/installs';
-import { THEMES } from '../../../themes/registry';
+import { pickerThemes } from '../../../themes/picker';
 import { getTheme } from '../../../themes/resolve';
 import { adminApiPath, adminPath } from '../../../config/addressing';
 
@@ -26,7 +26,7 @@ const entry = editing ? getTheme(editing.themeId) : null;
 const manifest = entry?.manifest ?? null;
 const categories = (await listCategories(db)).map((category) => ({ slug: category.slug, name: category.name }));
 const imageBase = getConfig().images.baseUrl;
-const themeChoices = Object.values(THEMES).map((theme) => ({ id: theme.id, name: theme.manifest.name }));
+const themeChoices = pickerThemes(entry?.id).map((theme) => ({ id: theme.id, name: theme.manifest.name }));
 const notice = Astro.url.searchParams.get('notice');
 const error = Astro.url.searchParams.get('error');
 const tab = Astro.url.searchParams.get('tab') === 'settings' ? 'settings' : 'sections';

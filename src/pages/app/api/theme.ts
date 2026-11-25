@@ -17,7 +17,8 @@ import {
   publishDraft,
   saveDraft,
 } from '../../../features/theme/db';
-import { defaultSectionsFor, defaultsFor, parseOp, readEditorForm } from '../../../features/theme/editor';
+import { draftContent } from '../../../features/theme/draft';
+import { parseOp, readEditorForm } from '../../../features/theme/editor';
 import { THEME_IMAGE_PREFIX } from '../../../features/theme/installs';
 import { THEMES } from '../../../themes/registry';
 import { getTheme } from '../../../themes/resolve';
@@ -69,29 +70,13 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
 
   if (action === 'create_draft') {
     const live = (await listInstalls(db)).find((install) => install.role === 'live');
-    const entry = getTheme(live?.themeId ?? locals.tenant?.themeId);
+    const picked = String(form.get('theme_id') ?? '');
+    const content = draftContent(live ?? null, picked, locals.tenant?.themeId);
+    if (!content) return back(redirect, live?.id ?? null, { error: 'That theme is not available.' }, form);
     const id = newInstallId();
-    const created = await createDraft(
-      db,
-      id,
-      live
-        ? {
-            themeId: entry.id,
-            themeVersion: entry.manifest.version,
-            name: `${live.name} (draft)`.slice(0, 60),
-            settings: { ...live.settings },
-            sections: live.sections.map((section) => ({ ...section, settings: { ...section.settings } })),
-          }
-        : {
-            themeId: entry.id,
-            themeVersion: entry.manifest.version,
-            name: `${entry.manifest.name} (draft)`.slice(0, 60),
-            settings: defaultsFor(entry.manifest.settings_schema),
-            sections: defaultSectionsFor(entry.manifest),
-          },
-    );
+    const created = await createDraft(db, id, content);
     if (!created) return back(redirect, live?.id ?? null, { error: 'Delete a draft first: a store keeps at most 5.' }, form);
-    await audit(actor, 'theme_draft_created', id, { from: live?.id ?? null, themeId: entry.id }, request);
+    await audit(actor, 'theme_draft_created', id, { from: live?.id ?? null, themeId: content.themeId }, request);
     return back(redirect, id, { notice: 'Draft created. Edit it, preview it, then publish.' }, form);
   }
 

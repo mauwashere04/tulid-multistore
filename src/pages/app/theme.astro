@@ -7,7 +7,7 @@ import Button from '../../components/sp/Button.astro';
 import { formatDate, getConfig } from '../../config';
 import { tenantDb } from '../../features/tenant/context';
 import { listInstalls } from '../../features/theme/db';
-import { THEMES } from '../../themes/registry';
+import { pickerThemes } from '../../themes/picker';
 import { adminApiPath, adminPath } from '../../config/addressing';
 
 const installs = await listInstalls(tenantDb());
@@ -59,7 +59,7 @@ const editorHref = draft ? adminPath(`/theme/editor?install=${encodeURIComponent
       <p class="sub">Choose a starting layout for your store</p>
       <div class="sp-themes">
         {
-          Object.values(THEMES).map((theme) => {
+          pickerThemes(live?.themeId).map((theme) => {
             const fonts = theme.manifest.fonts.map((font) => font.family).filter(Boolean);
             const current = live?.themeId === theme.id;
             return (
@@ -73,6 +73,7 @@ const editorHref = draft ? adminPath(`/theme/editor?install=${encodeURIComponent
                   <form method="POST" action={adminApiPath('/theme')}>
                     <input type="hidden" name="_action" value="create_draft" />
                     <input type="hidden" name="return_to" value="/theme/editor" />
+                    <input type="hidden" name="theme_id" value={theme.id} />
                     <Button type="submit" variant="secondary" size="sm">Use as draft</Button>
                   </form>
                 </div>

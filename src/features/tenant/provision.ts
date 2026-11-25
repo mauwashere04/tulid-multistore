@@ -16,6 +16,9 @@ import { assertTenantId } from './scope';
 import { ADDRESSING, getBaseOrigin, validateSlug } from '../../config/addressing';
 import { normalizeHostnameInput, validateHostname } from '../../config/slugs';
 import type { PlatformDb, TenantDb } from './tenantDb';
+import { newInstallId } from '../theme/db';
+import { defaultSectionsFor, defaultsFor } from '../theme/editor';
+import { getTheme } from '../../themes/resolve';
 
 /**
  * Creating a store is writing rows. There is no database to create, no binding to add and nothing to redeploy: the
@@ -157,7 +160,27 @@ export function provisionStatements(platform: PlatformDb, tenant: TenantDb, inpu
     ...Object.entries(settings).map(([key, value]) =>
       tenant.prepare('INSERT INTO settings (tenant_id, key, value) VALUES (:tenant, ?1, ?2)').bind(key, value),
     ),
+    liveInstallStatement(tenant, input.themeId),
   ];
+}
+
+/** The store's live theme install, with the theme's default settings and sections. Unknown ids fall back to essentials. */
+function liveInstallStatement(tenant: TenantDb, themeId: string | undefined): D1PreparedStatement {
+  const entry = getTheme(themeId ?? 'essentials');
+  return tenant
+    .prepare(
+      `INSERT INTO theme_installs (tenant_id, id, theme_id, theme_version, name, role, settings_json, sections_json, updated_at)
+       VALUES (:tenant, ?1, ?2, ?3, ?4, 'live', ?5, ?6, ?7)`,
+    )
+    .bind(
+      newInstallId(),
+      entry.id,
+      entry.manifest.version,
+      entry.manifest.name,
+      JSON.stringify(defaultsFor(entry.manifest.settings_schema)),
+      JSON.stringify(defaultSectionsFor(entry.manifest)),
+      new Date().toISOString(),
+    );
 }
 
 /**
