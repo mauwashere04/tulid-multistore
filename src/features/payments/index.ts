@@ -161,10 +161,12 @@ export async function getPaymentProvider(method?: PaymentMethod): Promise<Paymen
     case 'paypal': {
       const clientId = await getSecret(tenantDb(), 'paypal_client_id');
       const secret = await getSecret(tenantDb(), 'paypal_client_secret');
+      const webhookId = await getSecret(tenantDb(), 'paypal_webhook_id');
       if (!clientId || !secret) throw new Error('PayPal is not configured.');
       return createPayPalProvider(tenantDb(), {
         clientId,
         secret,
+        webhookId: webhookId ?? undefined,
         env: settings.paypalEnv,
         storeName: settings.storeName ?? undefined,
       });

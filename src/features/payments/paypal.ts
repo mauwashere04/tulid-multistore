@@ -22,6 +22,8 @@ export function payPalBaseUrl(env: PayPalEnv): string {
 export interface PayPalConfig {
   clientId: string;
   secret: string;
+  /** PayPal webhook id from the vault. Required to verify webhooks, not to start checkout. */
+  webhookId?: string;
   env?: PayPalEnv;
   storeName?: string;
   returnUrl?: string;
@@ -163,6 +165,106 @@ function toCaptureResult(orderId: string, data: unknown): PayPalCaptureResult {
   };
 }
 
+function headerValue(headers: Headers, name: string): string | null {
+  const value = headers.get(name);
+  return value && value.length > 0 ? value : null;
+}
+
+/** Signature check body. `webhook_event` is the raw request bytes, not a re-serialized object. */
+function verifySignatureBody(headers: Headers, webhookId: string, rawPayload: string): string {
+  const algo = headerValue(headers, 'paypal-auth-algo');
+  const certUrl = headerValue(headers, 'paypal-cert-url');
+  const transmissionId = headerValue(headers, 'paypal-transmission-id');
+  const transmissionSig = headerValue(headers, 'paypal-transmission-sig');
+  const transmissionTime = headerValue(headers, 'paypal-transmission-time');
+  if (!algo || !certUrl || !transmissionId || !transmissionSig || !transmissionTime) {
+    throw new Error('PayPal webhook is missing signature headers.');
+  }
+  return (
+    `{"auth_algo":${JSON.stringify(algo)},` +
+    `"cert_url":${JSON.stringify(certUrl)},` +
+    `"transmission_id":${JSON.stringify(transmissionId)},` +
+    `"transmission_sig":${JSON.stringify(transmissionSig)},` +
+    `"transmission_time":${JSON.stringify(transmissionTime)},` +
+    `"webhook_id":${JSON.stringify(webhookId)},` +
+    `"webhook_event":${rawPayload}}`
+  );
+}
+
+function relatedOrderId(resource: Record<string, unknown>): string | null {
+  if (!isRecord(resource.supplementary_data) || !isRecord(resource.supplementary_data.related_ids)) return null;
+  const orderId = resource.supplementary_data.related_ids.order_id;
+  return typeof orderId === 'string' && orderId.length > 0 ? orderId : null;
+}
+
+function amountCentsOf(amount: unknown): { cents: number; currency: string } | null {
+  if (!isRecord(amount) || typeof amount.value !== 'string' || typeof amount.currency_code !== 'string') return null;
+  const cents = toMinorUnits(Number(amount.value), amount.currency_code);
+  if (!Number.isFinite(cents)) return null;
+  return { cents, currency: amount.currency_code.toLowerCase() };
+}
+
+function paymentsOf(order: unknown): Record<string, unknown> | null {
+  if (!isRecord(order) || !Array.isArray(order.purchase_units) || !isRecord(order.purchase_units[0])) return null;
+  const payments = order.purchase_units[0].payments;
+  return isRecord(payments) ? payments : null;
+}
+
+function completedRefundCents(order: unknown): { cents: number; currency: string | null; captureId: string | null } {
+  const payments = paymentsOf(order);
+  const refunds = payments && Array.isArray(payments.refunds) ? payments.refunds : [];
+  let cents = 0;
+  let currency: string | null = null;
+  for (const refund of refunds) {
+    if (!isRecord(refund) || refund.status !== 'COMPLETED') continue;
+    const money = amountCentsOf(refund.amount);
+    if (!money) continue;
+    cents += money.cents;
+    currency ??= money.currency;
+  }
+  const captures = payments && Array.isArray(payments.captures) ? payments.captures : [];
+  let captureId: string | null = null;
+  for (const capture of captures) {
+    if (isRecord(capture) && typeof capture.id === 'string' && capture.id.length > 0) {
+      captureId = capture.id;
+      break;
+    }
+  }
+  return { cents, currency, captureId };
+}
+
+async function paypalAuthed(
+  config: PayPalConfig,
+  path: string,
+  init: { method: string; body?: string; requestId?: string },
+): Promise<Response> {
+  const token = await getAccessToken(config);
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (init.body !== undefined) headers['Content-Type'] = 'application/json';
+  if (init.requestId) headers['PayPal-Request-Id'] = init.requestId;
+  return paypalFetch(config)(`${payPalBaseUrl(paypalEnv(config))}${path}`, {
+    method: init.method,
+    headers,
+    body: init.body,
+  });
+}
+
+async function paidOrderFromPending(
+  db: TenantDb,
+  orderId: string,
+  captureId: string,
+  amountCents: number | null,
+  currency: string | null,
+): Promise<PaidOrderInput | null> {
+  const pending = await getPendingByHash(db, orderId);
+  if (!pending || pending.backend !== 'paypal') return null;
+  const matches =
+    amountCents === pending.amount_total_cents &&
+    currency === pending.currency.toLowerCase();
+  if (!matches) return null;
+  return { ...pendingToPaidOrder(pending), paymentMethod: 'paypal', providerPaymentId: captureId };
+}
+
 export function createPayPalProvider(db: TenantDb, config: PayPalConfig): PaymentProvider {
   return {
     async createCheckout(params: CreateCheckoutParams): Promise<{ url: string }> {
@@ -273,8 +375,88 @@ export function createPayPalProvider(db: TenantDb, config: PayPalConfig): Paymen
       return { url: href };
     },
 
-    async verifyWebhook(_payload: string, _headers: Headers): Promise<WebhookResult> {
-      throw new Error('PayPal webhook verification is implemented in P2.');
+    async verifyWebhook(payload: string, headers: Headers): Promise<WebhookResult> {
+      if (!config.webhookId) throw new Error('PayPal webhook id is not configured.');
+      const res = await paypalAuthed(config, '/v1/notifications/verify-webhook-signature', {
+        method: 'POST',
+        body: verifySignatureBody(headers, config.webhookId, payload),
+      });
+      const verified = await readJson(res);
+      if (!res.ok || !isRecord(verified) || verified.verification_status !== 'SUCCESS') {
+        throw new Error('PayPal webhook verification failed.');
+      }
+      let event: unknown;
+      try {
+        event = JSON.parse(payload);
+      } catch {
+        throw new Error('PayPal webhook event was not valid JSON.');
+      }
+      if (!isRecord(event) || typeof event.event_type !== 'string' || !isRecord(event.resource)) {
+        return { type: 'paypal.unknown' };
+      }
+      const eventType = event.event_type;
+      const resource = event.resource;
+      const eventId = typeof event.id === 'string' ? event.id : '';
+
+      if (eventType === 'CHECKOUT.ORDER.APPROVED') {
+        const orderId = typeof resource.id === 'string' ? resource.id : '';
+        if (!orderId) throw new Error('PayPal approval is missing the order id.');
+        await capturePayPalOrder(config, orderId);
+        return { type: eventType };
+      }
+
+      if (eventType === 'PAYMENT.CAPTURE.DENIED') {
+        const orderId = relatedOrderId(resource);
+        const pending = orderId ? await getPendingByHash(db, orderId) : null;
+        const reservationId = pending?.reservation_id ?? pending?.public_id;
+        return { type: eventType, releaseReservationId: reservationId ?? undefined };
+      }
+
+      if (eventType === 'PAYMENT.CAPTURE.COMPLETED') {
+        const orderId = relatedOrderId(resource);
+        const captureId = typeof resource.id === 'string' ? resource.id : '';
+        const money = amountCentsOf(resource.amount);
+        if (!orderId || !captureId) return { type: eventType };
+        const order = await paidOrderFromPending(db, orderId, captureId, money?.cents ?? null, money?.currency ?? null);
+        return order ? { type: eventType, settlePendingPaymentId: orderId, order } : { type: eventType };
+      }
+
+      if (eventType === 'PAYMENT.CAPTURE.REFUNDED' || eventType === 'PAYMENT.CAPTURE.REVERSED') {
+        const orderId = relatedOrderId(resource);
+        if (!orderId || !eventId) return { type: eventType };
+        const lookup = await paypalAuthed(config, `/v2/checkout/orders/${encodeURIComponent(orderId)}`, {
+          method: 'GET',
+        });
+        if (!lookup.ok) throw new Error(`PayPal order lookup failed: ${lookup.status}`);
+        const summed = completedRefundCents(await readJson(lookup));
+        if (!summed.captureId) return { type: eventType };
+        return {
+          type: eventType,
+          refundSync: {
+            eventId,
+            providerPaymentId: summed.captureId,
+            cumulativeRefundedCents: summed.cents,
+            currency: summed.currency,
+          },
+        };
+      }
+
+      return { type: eventType };
+    },
+
+    async refund(orderId: string): Promise<void> {
+      const lookup = await paypalAuthed(config, `/v2/checkout/orders/${encodeURIComponent(orderId)}`, {
+        method: 'GET',
+      });
+      if (!lookup.ok) throw new Error(`PayPal order lookup failed: ${lookup.status}`);
+      const captureId = completedRefundCents(await readJson(lookup)).captureId;
+      if (!captureId) throw new Error('PayPal order has no capture to refund.');
+      const res = await paypalAuthed(config, `/v2/payments/captures/${encodeURIComponent(captureId)}/refund`, {
+        method: 'POST',
+        body: '{}',
+        requestId: `refund-${orderId}`,
+      });
+      if (!res.ok) throw new Error(`PayPal refund failed: ${res.status}`);
     },
   };
 }

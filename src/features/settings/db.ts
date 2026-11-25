@@ -160,6 +160,11 @@ export interface StoreSettings {
   opennodeApiUrl: string | null;
 }
 
+/** PayPal environment stored in settings. Only sandbox and live are accepted. */
+export function paypalEnvSetting(value: string): 'sandbox' | 'live' | null {
+  return value === 'sandbox' || value === 'live' ? value : null;
+}
+
 /** One setting value, or null if unset. */
 export async function getSetting(db: TenantDb, key: SettingKey): Promise<string | null> {
   const row = await db
@@ -255,7 +260,7 @@ export function parseStoreSettings(
       : map.get('payment_provider') === 'paypal' ? 'paypal'
       : map.get('payment_provider') === 'demo' ? 'demo'
       : 'stripe',
-    paypalEnv: map.get('paypal_env') === 'live' ? 'live' : 'sandbox',
+    paypalEnv: paypalEnvSetting(map.get('paypal_env') ?? '') ?? 'sandbox',
     lightningBackend: map.get('lightning_backend') === 'lnbits' ? 'lnbits' : 'phoenixd',
     lnbitsUrl: map.get('lnbits_url') ?? null,
     phoenixdUrl: map.get('phoenixd_url') ?? null,

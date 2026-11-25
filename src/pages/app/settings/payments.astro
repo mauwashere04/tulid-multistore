@@ -28,6 +28,7 @@ const paymentMethods: { m: PaymentMethod; label: string }[] = [
   { m: 'stripe', label: 'Card (Stripe)' },
   { m: 'lightning', label: 'Lightning' },
   { m: 'opennode', label: 'Bitcoin (OpenNode)' },
+  { m: 'paypal', label: 'PayPal' },
   { m: 'demo', label: 'Demo checkout' },
 ];
 const pmRows = paymentMethods.map((r) => {
@@ -41,6 +42,7 @@ const payments = {
   lnbitsUrl: settings.lnbitsUrl ?? '',
   phoenixdUrl: settings.phoenixdUrl ?? '',
   opennodeApiUrl: settings.opennodeApiUrl ?? '',
+  paypalEnv: settings.paypalEnv,
 };
 const canSaveDefault = pmRows.some((row) => row.enabled);
 ---
@@ -227,6 +229,37 @@ const canSaveDefault = pmRows.some((row) => row.enabled);
             <input class="in" id="opennode_api_url" type="url" name="opennode_api_url" value={payments.opennodeApiUrl} placeholder="(blank = live)" />
           </label>
           <SecretField name="opennode_api_key" label="API key" hint="from the OpenNode dashboard" storedInD1={inD1('opennode_api_key')} vault={vault} />
+          <div class="acts">
+            <Button type="submit">Save</Button>
+          </div>
+        </form>
+      </article>
+
+      <article class="sp-method">
+        <span class="lg" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11V7a5 5 0 0 1 10 0v4"></path><rect x="5" y="11" width="14" height="9" rx="2"></rect></svg>
+        </span>
+        <div>
+          <div class="row" style="gap:8px">
+            <h3>PayPal</h3>
+            {pmMap.paypal.installed ? <Badge tone="ok">Live</Badge> : <Badge tone="wa">Not live</Badge>}
+          </div>
+          <p class="d">{pmMap.paypal.installed ? 'Live' : 'Add the client ID and secret to go live'}</p>
+        </div>
+        {pmMap.paypal.installed && <MethodToggle method="paypal" enabled={pmMap.paypal.enabled} label="PayPal" />}
+        <form method="POST" class="x">
+          <input type="hidden" name="_action" value="save_paypal" />
+          <label class="f" for="paypal_env">
+            <span class="lb">Environment</span>
+            <select class="sel" id="paypal_env" name="paypal_env">
+              <option value="sandbox" selected={payments.paypalEnv === 'sandbox'}>Sandbox</option>
+              <option value="live" selected={payments.paypalEnv === 'live'}>Live</option>
+            </select>
+            <span class="hint">Sandbox until the PayPal account is a Business account with live REST credentials.</span>
+          </label>
+          <SecretField name="paypal_client_id" label="Client ID" hint="from the PayPal REST app" storedInD1={inD1('paypal_client_id')} vault={vault} />
+          <SecretField name="paypal_client_secret" label="Secret" hint="from the PayPal REST app" storedInD1={inD1('paypal_client_secret')} vault={vault} />
+          <SecretField name="paypal_webhook_id" label="Webhook ID" hint="after the webhook is created" storedInD1={inD1('paypal_webhook_id')} vault={vault} />
           <div class="acts">
             <Button type="submit">Save</Button>
           </div>

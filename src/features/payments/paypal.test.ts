@@ -1,9 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import type { D1Database } from '@cloudflare/workers-types';
 import { openPoolDb } from '../../../test/helpers/pool-db';
 import { TenantDb } from '../tenant/tenantDb';
+import { can, capabilityFor } from '../auth/roles';
 import { recordPaidOrder } from '../orders/db';
 import { getGuestAccess } from '../orders/guestAccess';
+import { markInventoryReservationTerminal } from '../orders/reservations';
+import { paypalEnvSetting } from '../settings/db';
 import type { CheckoutLineItem, CreateCheckoutParams } from './provider';
 import {
   clearPayPalTokenCache,
@@ -90,6 +94,7 @@ describe('PayPal Orders v2', () => {
 
   beforeEach(async () => {
     clearPayPalTokenCache();
+    await db.prepare('DELETE FROM checkout_reservations WHERE tenant_id = :tenant').run();
     await db.prepare('DELETE FROM order_notifications WHERE tenant_id = :tenant').run();
     await db.prepare('DELETE FROM order_items WHERE tenant_id = :tenant').run();
     await db.prepare('DELETE FROM order_inventory_exceptions WHERE tenant_id = :tenant').run();
@@ -314,7 +319,204 @@ describe('PayPal Orders v2', () => {
     expect(result).toMatchObject({ status: 409, publicId: 'ord_test000003' });
     expect(await orderCount(db)).toBe(0);
   });
+
+  it('T7 PayPal env is an allow-list and staff cannot save the keys', () => {
+    expect(paypalEnvSetting('sandbox')).toBe('sandbox');
+    expect(paypalEnvSetting('live')).toBe('live');
+    expect(paypalEnvSetting('production')).toBeNull();
+    expect(paypalEnvSetting('')).toBeNull();
+    expect(capabilityFor('/app/settings/payments')).toBe('settings');
+    expect(can('staff', capabilityFor('/app/settings/payments'))).toBe(false);
+    expect(can('owner', capabilityFor('/app/settings/payments'))).toBe(true);
+    const page = readFileSync(new URL('../../pages/app/settings/payments.astro', import.meta.url), 'utf8');
+    expect(page).toContain('value="save_paypal"');
+    expect(page).toContain('name="paypal_client_id"');
+    expect(page).toContain('name="paypal_client_secret"');
+    expect(page).toContain('name="paypal_webhook_id"');
+    expect(page).toContain('name="paypal_env"');
+  });
+
+  it('T8 verify posts the raw payload and an approval captures once', { timeout: 120_000 }, async () => {
+    const raw =
+      '{ "id" : "WH-IRREG-1" , "event_type" : "CHECKOUT.ORDER.APPROVED" , "resource" : { "id" : "PP-APPROVED-1" } }';
+    const mockFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/v1/oauth2/token')) return jsonResponse({ access_token: 'tok-1', expires_in: 32400 });
+      if (url.endsWith('/verify-webhook-signature')) return jsonResponse({ verification_status: 'SUCCESS' });
+      if (url.endsWith('/capture')) return jsonResponse(capturedBody('PP-APPROVED-1', 'CAP-A', '112.70'));
+      return new Response('unexpected', { status: 500 });
+    });
+    const provider = createPayPalProvider(db, config(mockFetch, { webhookId: 'WH-ID-9' }));
+    const result = await provider.verifyWebhook(raw, signatureHeaders());
+    expect(result).toEqual({ type: 'CHECKOUT.ORDER.APPROVED' });
+    const verifyCall = mockFetch.mock.calls.find((call) => String(call[0]).endsWith('/verify-webhook-signature'));
+    const body = verifyCall?.[1]?.body;
+    expect(typeof body).toBe('string');
+    expect(body).toContain(raw);
+    expect(body).toContain('"webhook_id":"WH-ID-9"');
+    expect(mockFetch.mock.calls.filter((call) => String(call[0]).endsWith('/capture'))).toHaveLength(1);
+  });
+
+  it('T9 a failed signature verifies as a 400 and writes no rows', { timeout: 120_000 }, async () => {
+    const mockFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/v1/oauth2/token')) return jsonResponse({ access_token: 'tok-1', expires_in: 32400 });
+      return jsonResponse({ verification_status: 'FAILURE' });
+    });
+    const provider = createPayPalProvider(db, config(mockFetch, { webhookId: 'WH-ID-9' }));
+    await expect(
+      provider.verifyWebhook('{"id":"WH-FAIL","event_type":"PAYMENT.CAPTURE.COMPLETED","resource":{"id":"CAP-X"}}', signatureHeaders()),
+    ).rejects.toThrow('PayPal webhook verification failed.');
+    expect(await orderCount(db)).toBe(0);
+    const route = readFileSync(new URL('../../pages/api/webhook/[provider].ts', import.meta.url), 'utf8');
+    expect(route).toContain('status: 400');
+    expect(route).toContain("'paypal'");
+  });
+
+  it('T10 CAPTURE.COMPLETED twice records one order and one of each email', { timeout: 120_000 }, async () => {
+    await seedPending(db, 'ord_test000001', 'PP-ORDER-1', 11270);
+    const raw = JSON.stringify({
+      id: 'WH-CAP-1',
+      event_type: 'PAYMENT.CAPTURE.COMPLETED',
+      resource: {
+        id: 'CAP-1',
+        status: 'COMPLETED',
+        amount: { currency_code: 'USD', value: '112.70' },
+        supplementary_data: { related_ids: { order_id: 'PP-ORDER-1' } },
+      },
+    });
+    const mockFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/v1/oauth2/token')) return jsonResponse({ access_token: 'tok-1', expires_in: 32400 });
+      return jsonResponse({ verification_status: 'SUCCESS' });
+    });
+    const provider = createPayPalProvider(db, config(mockFetch, { webhookId: 'WH-ID-9' }));
+    for (let i = 0; i < 2; i++) {
+      const result = await provider.verifyWebhook(raw, signatureHeaders());
+      if (result.order) await recordPaidOrder(db, result.order);
+    }
+    expect(await orderCount(db)).toBe(1);
+    const notes = await db
+      .prepare('SELECT kind FROM order_notifications WHERE tenant_id = :tenant')
+      .all<{ kind: string }>();
+    const kinds = (notes.results ?? []).map((row) => row.kind);
+    expect(kinds.filter((kind) => kind === 'customer-receipt')).toHaveLength(1);
+    expect(kinds.filter((kind) => kind === 'owner-notification')).toHaveLength(1);
+  });
+
+  it('T11 REFUNDED sums completed refunds to 11270 cents', { timeout: 120_000 }, async () => {
+    const raw = JSON.stringify({
+      id: 'WH-REF-1',
+      event_type: 'PAYMENT.CAPTURE.REFUNDED',
+      resource: {
+        id: 'REF-1',
+        status: 'COMPLETED',
+        supplementary_data: { related_ids: { order_id: 'PP-ORDER-9' } },
+      },
+    });
+    const mockFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/v1/oauth2/token')) return jsonResponse({ access_token: 'tok-1', expires_in: 32400 });
+      if (url.endsWith('/verify-webhook-signature')) return jsonResponse({ verification_status: 'SUCCESS' });
+      return jsonResponse({
+        id: 'PP-ORDER-9',
+        purchase_units: [
+          {
+            payments: {
+              captures: [{ id: 'CAP-1', status: 'COMPLETED', amount: { currency_code: 'USD', value: '112.70' } }],
+              refunds: [
+                { id: 'R1', status: 'COMPLETED', amount: { currency_code: 'USD', value: '50.00' } },
+                { id: 'R2', status: 'COMPLETED', amount: { currency_code: 'USD', value: '62.70' } },
+              ],
+            },
+          },
+        ],
+      });
+    });
+    const provider = createPayPalProvider(db, config(mockFetch, { webhookId: 'WH-ID-9' }));
+    const result = await provider.verifyWebhook(raw, signatureHeaders());
+    expect(result.refundSync).toEqual({
+      eventId: 'WH-REF-1',
+      providerPaymentId: 'CAP-1',
+      cumulativeRefundedCents: 11270,
+      currency: 'usd',
+    });
+  });
+
+  it('T12 CAPTURE.DENIED releases the reservation', { timeout: 120_000 }, async () => {
+    const productId = await insertProduct(db, 'Belt', 'deny-belt', 1000);
+    await db
+      .prepare(
+        `INSERT INTO checkout_reservations
+           (tenant_id, public_id, items, payment_method, status, expires_at)
+         VALUES (:tenant, ?, ?, 'paypal', 'active', '2099-01-01 00:00:00')`,
+      )
+      .bind(
+        'ord_deny000001',
+        JSON.stringify([{ productId, quantity: 1, priceCents: 1000, name: 'Belt' }]),
+      )
+      .run();
+    await seedPending(db, 'ord_deny000001', 'PP-DENY-1', 1000, 'ord_deny000001');
+    const raw = JSON.stringify({
+      id: 'WH-DENY-1',
+      event_type: 'PAYMENT.CAPTURE.DENIED',
+      resource: {
+        id: 'CAP-DENY',
+        status: 'DENIED',
+        supplementary_data: { related_ids: { order_id: 'PP-DENY-1' } },
+      },
+    });
+    const mockFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/v1/oauth2/token')) return jsonResponse({ access_token: 'tok-1', expires_in: 32400 });
+      return jsonResponse({ verification_status: 'SUCCESS' });
+    });
+    const provider = createPayPalProvider(db, config(mockFetch, { webhookId: 'WH-ID-9' }));
+    const result = await provider.verifyWebhook(raw, signatureHeaders());
+    expect(result.releaseReservationId).toBe('ord_deny000001');
+    if (result.releaseReservationId) {
+      await markInventoryReservationTerminal(db, result.releaseReservationId, 'failed');
+    }
+    const row = await db
+      .prepare('SELECT status FROM checkout_reservations WHERE tenant_id = :tenant AND public_id = ?')
+      .bind('ord_deny000001')
+      .first<{ status: string }>();
+    expect(row?.status).toBe('failed');
+  });
+
+  it('T13 admin refund posts the capture refund with a stable request id', { timeout: 120_000 }, async () => {
+    const mockFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/v1/oauth2/token')) return jsonResponse({ access_token: 'tok-1', expires_in: 32400 });
+      if (url.endsWith('/refund')) return jsonResponse({ id: 'REF-ADMIN', status: 'COMPLETED' });
+      return jsonResponse({
+        id: 'PP-ORDER-9',
+        purchase_units: [
+          {
+            payments: {
+              captures: [{ id: 'CAP1', status: 'COMPLETED', amount: { currency_code: 'USD', value: '112.70' } }],
+            },
+          },
+        ],
+      });
+    });
+    const provider = createPayPalProvider(db, config(mockFetch, { webhookId: 'WH-ID-9' }));
+    await provider.refund?.('PP-ORDER-9');
+    const refundCall = mockFetch.mock.calls.find((call) => String(call[0]).endsWith('/refund'));
+    expect(String(refundCall?.[0])).toBe('https://api-m.sandbox.paypal.com/v2/payments/captures/CAP1/refund');
+    expect(headerValue(refundCall?.[1], 'PayPal-Request-Id')).toBe('refund-PP-ORDER-9');
+  });
 });
+
+function signatureHeaders(): Headers {
+  return new Headers({
+    'paypal-auth-algo': 'SHA256withRSA',
+    'paypal-cert-url': 'https://api.sandbox.paypal.com/v1/notifications/certs/CERT',
+    'paypal-transmission-id': 'tx-1',
+    'paypal-transmission-sig': 'sig-1',
+    'paypal-transmission-time': '2026-11-25T00:00:00Z',
+  });
+}
 
 function config(fetchImpl: typeof fetch, overrides: Partial<PayPalConfig> = {}): PayPalConfig {
   return {
@@ -349,14 +551,20 @@ async function seedGuest(db: TenantDb, publicId: string, token: string): Promise
     .run();
 }
 
-async function seedPending(db: TenantDb, publicId: string, hash: string, cents: number): Promise<void> {
+async function seedPending(
+  db: TenantDb,
+  publicId: string,
+  hash: string,
+  cents: number,
+  reservationId: string | null = null,
+): Promise<void> {
   await db
     .prepare(
       `INSERT INTO pending_payments
          (tenant_id, public_id, payment_hash, backend, amount_total_cents, currency, reservation_id)
-       VALUES (:tenant, ?, ?, 'paypal', ?, 'usd', NULL)`,
+       VALUES (:tenant, ?, ?, 'paypal', ?, 'usd', ?)`,
     )
-    .bind(publicId, hash, cents)
+    .bind(publicId, hash, cents, reservationId)
     .run();
 }
 

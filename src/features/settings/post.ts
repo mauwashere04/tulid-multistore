@@ -9,7 +9,7 @@ import { getProductByPublicId } from '../products/db';
 import { parsePublicId } from '../ids/publicId';
 import { getConfig } from '../../config';
 import { isMethodAvailable, isPaymentMethod } from '../payments';
-import { getStoreSettings, setSetting, setPaymentMethodDisabled, setFeatureEnabled } from './db';
+import { getStoreSettings, setSetting, setPaymentMethodDisabled, setFeatureEnabled, paypalEnvSetting } from './db';
 import { getSecret, setSecret, vaultReady, type SecretName } from '../secrets/store';
 import { lightningConfigurationError, semanticSearchAvailable, type RuntimeCapabilities } from './availability';
 import { getEmailProvider } from '../email';
@@ -289,6 +289,14 @@ export async function handleSettingsPost(
   } else if (action === 'save_opennode') {
     await setSetting(tenantDb(), 'opennode_api_url', String(form.get('opennode_api_url') ?? '').trim() || null);
     await applySecrets(['opennode_api_key']);
+  } else if (action === 'save_paypal') {
+    const envChoice = paypalEnvSetting(String(form.get('paypal_env') ?? '').trim());
+    if (!envChoice) {
+      validationError = 'Choose Sandbox or Live for PayPal.';
+    } else {
+      await setSetting(tenantDb(), 'paypal_env', envChoice);
+      await applySecrets(['paypal_client_id', 'paypal_client_secret', 'paypal_webhook_id']);
+    }
   }
   // Admin saves are deliberately coarse and infrequent. Purge both public
   // dependency roots after the write rather than risk a newly added setting
