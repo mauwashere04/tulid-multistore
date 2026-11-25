@@ -202,6 +202,11 @@ export async function resolveAddress(input: AddressInput, db: PlatformDb): Promi
   if (byHost?.kind === 'store') {
     const tenant = byHost.tenant;
     const route = classify(input.pathname, 'store');
+    // One canonical hostname per store: an extra hostname 301s to the primary. API and webhook calls are served in
+    // place, because providers do not follow redirects. (The middleware appends the query string.)
+    if (host !== tenant.hostnames[0] && ADDRESSING.redirectToPrimary && route.kind !== 'api' && route.kind !== 'hook') {
+      return { kind: 'redirect', to: storeOrigin(tenant) + input.pathname };
+    }
     switch (route.kind) {
       case 'redirect':
         return route;
@@ -223,6 +228,12 @@ export async function resolveAddress(input: AddressInput, db: PlatformDb): Promi
       default:
         return NOT_FOUND;
     }
+  }
+
+  // ── 1b. www.<store hostname> with no row of its own: 301 to the store, every path ─────────────────────────────
+  if (byHost === null && host.startsWith('www.')) {
+    const bare = await resolveHost(host.slice(4), db);
+    if (bare?.kind === 'store') return { kind: 'redirect', to: storeOrigin(bare.tenant) + input.pathname };
   }
 
   // ── 2. the platform host ────────────────────────────────────────────────────────────────────────────────────

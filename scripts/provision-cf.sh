@@ -12,14 +12,18 @@
 #
 #   Usage:  scripts/provision-cf.sh <name> [--base-origin https://<name>.<account>.workers.dev]
 #                                          [--operator you@example.com[,other@example.com]]
-#                                          [--brevo-sender sender@example.com] [--render-only]
+#                                          [--brevo-sender sender@example.com] [--custom-domain shop.example.com]...
+#                                          [--render-only]
 #   <name>:          the Worker name = the workers.dev hostname label. Lowercase letters/digits/hyphens, 2-41 chars.
 #   --base-origin:   the platform host's origin. Omit it and it is read from the deploy output, then the Worker is
 #                    redeployed once with it set.
 #   --operator:      emails allowed to sign in at /op (PLATFORM_ADMINS).
 #   --brevo-sender:  the sender address verified on your Brevo account (the API key is a secret, set separately).
+#   --custom-domain: a hostname to attach as a Worker custom domain (repeatable). Adds a `routes` entry per host;
+#                    workers.dev stays on. The host must have no existing DNS record. Checked by render-routes.mjs.
 #   --render-only:   print the rendered wrangler config to stdout and exit. Creates and deploys NOTHING (no wrangler
-#                    call, no login needed): use it to review what a real run would deploy.
+#                    call, no login needed): use it to review what a real run would deploy. Uses the real DB/KV ids
+#                    from .instances/<name>.env when that file exists.
 #
 # Deploys via the SAME path as `npm run deploy` (the Astro adapter integrates with ./wrangler.jsonc), so we temporarily
 # swap in the instance config and restore the original on exit — even if the script fails partway.
@@ -29,7 +33,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: scripts/provision-cf.sh <name> [--base-origin https://<name>.<account>.workers.dev] [--operator email[,email]] [--brevo-sender email] [--render-only]" >&2
+  echo "usage: scripts/provision-cf.sh <name> [--base-origin https://<name>.<account>.workers.dev] [--operator email[,email]] [--brevo-sender email] [--custom-domain host]... [--render-only]" >&2
   exit 1
 }
 
@@ -41,11 +45,13 @@ BASE_ORIGIN=""
 OPERATORS=""
 BREVO_SENDER=""
 RENDER_ONLY=0
+DOMAINS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --base-origin) BASE_ORIGIN="${2:-}"; shift 2 ;;
     --operator) OPERATORS="${2:-}"; shift 2 ;;
     --brevo-sender) BREVO_SENDER="${2:-}"; shift 2 ;;
+    --custom-domain) DOMAINS+=("${2:-}"); shift 2 ;;
     --render-only) RENDER_ONLY=1; shift ;;
     *) echo "unknown option: $1" >&2; usage ;;
   esac
@@ -79,10 +85,25 @@ render() {
       -e "s|__PLATFORM_ADMINS__|$OPERATORS|g" \
       -e "s|__BREVO_SENDER__|$BREVO_SENDER|g" \
       wrangler.template.jsonc > "$1"
+  # Custom domains, if any (guarded: `set -u` must never expand an empty array).
+  if [[ ${#DOMAINS[@]} -gt 0 ]]; then
+    node scripts/render-routes.mjs "$1" "${DOMAINS[@]}"
+  fi
 }
 
 if [[ "$RENDER_ONLY" == "1" ]]; then
-  render /dev/stdout
+  # An existing instance: carry its real ids (read the two lines; the file is never sourced).
+  if [[ -f "$META" ]]; then
+    REC_DB_ID="$(grep '^DB_ID=' "$META" | head -1 | cut -d= -f2- || true)"
+    REC_KV_ID="$(grep '^KV_ID=' "$META" | head -1 | cut -d= -f2- || true)"
+    [[ -n "$REC_DB_ID" ]] && DB_ID="$REC_DB_ID"
+    [[ -n "$REC_KV_ID" ]] && KV_ID="$REC_KV_ID"
+  fi
+  # render-routes.mjs rewrites a real file in place, so render to a temp file and print it.
+  OUT="$(mktemp)"
+  trap 'rm -f "$OUT"' EXIT
+  render "$OUT"
+  cat "$OUT"
   exit 0
 fi
 

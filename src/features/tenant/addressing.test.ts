@@ -13,6 +13,7 @@ import { PlatformDb, TenantDb } from './tenantDb';
  *   alpha   has its own hostname (alpha.example.com)       -> host mode
  *   acme    has no hostname row at all                     -> path mode, /s/acme on the platform host
  *   beta    has no hostname row either                     -> the "other store" in the cross-tenant probes
+ *   gear    has gear.example.com (primary) + shop.gear.example.com (extra) -> the one-canonical-hostname redirects
  */
 const PLATFORM_ORIGIN = 'https://storepier.example.workers.dev';
 const PLATFORM_HOST = 'storepier.example.workers.dev';
@@ -32,6 +33,7 @@ beforeAll(async () => {
   await provision({ id: 'alpha', name: 'Alpha', hostname: 'alpha.example.com' });
   await provision({ id: 'acme', name: 'Acme Mugs', canonicalOrigin: PLATFORM_ORIGIN });
   await provision({ id: 'beta', name: 'Beta', canonicalOrigin: PLATFORM_ORIGIN });
+  await provision({ id: 'gear', name: 'Gear', hostname: 'gear.example.com', extraHostnames: ['shop.gear.example.com'] });
 });
 
 afterAll(async () => {
@@ -124,6 +126,25 @@ describe('host mode: a store on its own hostname', () => {
   it('never serves the operator console', async () => {
     expect(await resolve('alpha.example.com', '/op')).toEqual({ kind: 'notfound' });
     expect(await resolve('alpha.example.com', '/platform')).toEqual({ kind: 'redirect', to: '/op' });
+  });
+});
+
+describe('one canonical hostname per store', () => {
+  it('sends www.<store hostname> to the store, path kept (the middleware adds the query)', async () => {
+    expect(await resolve('www.gear.example.com', '/products/mug?x=1')).toEqual({ kind: 'redirect', to: 'https://gear.example.com/products/mug' });
+    expect(await resolve('www.alpha.example.com', '/')).toEqual({ kind: 'redirect', to: 'https://alpha.example.com/' });
+  });
+
+  it("sends a store's extra hostname to its primary, but serves webhooks in place", async () => {
+    expect(await resolve('shop.gear.example.com', '/collections/all')).toEqual({ kind: 'redirect', to: 'https://gear.example.com/collections/all' });
+    const hook = await resolve('shop.gear.example.com', '/hooks/gear/paypal');
+    expect(hook.kind).toBe('tenant');
+    expect(hook.kind === 'tenant' && hook.tenant.id).toBe('gear');
+  });
+
+  it('serves the primary hostname, and leaves an unknown www host alone', async () => {
+    expect(await resolve('gear.example.com', '/products/mug')).toMatchObject({ kind: 'tenant', mode: 'host', area: 'store', inner: '/products/mug' });
+    expect(await resolve('www.nobody.example.com', '/')).toEqual({ kind: 'landing' });
   });
 });
 
