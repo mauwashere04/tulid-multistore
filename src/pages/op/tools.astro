@@ -18,6 +18,7 @@ import {
 import { D1_FREE_LIMIT } from '../../features/platform/cap';
 import { STEPS } from '../../features/platform/provision';
 import { runShopifyImport, type ShopifyRunResult } from '../../features/import/shopifyRunner';
+import { runShopifyBlogImport, type ShopifyBlogRunResult } from '../../features/import/shopifyBlogRunner';
 import type { ImportRowError } from '../../features/import/shopifyCsv';
 import { tenantStoragePrefix } from '../../features/storage';
 import { createR2Storage } from '../../features/storage/r2';
@@ -34,6 +35,10 @@ let importSlug = '';
 let importOrigin = '';
 let importResult: Extract<ShopifyRunResult, { ok: true }> | null = null;
 let importRowErrors: ImportRowError[] = [];
+let blogSlug = '';
+let blogOrigin = '';
+let blogHandle = 'guides';
+let blogResult: Extract<ShopifyBlogRunResult, { ok: true }> | null = null;
 
 const stores = await listStores();
 
@@ -76,6 +81,27 @@ if (Astro.request.method === 'POST') {
       } else {
         importResult = res;
         notice = res.dryRun ? `Dry run for ${store.slug} finished. Nothing was written.` : `Import into ${store.slug} finished.`;
+      }
+    }
+  } else if (action === 'dry_run_blog_import' || action === 'apply_blog_import') {
+    blogSlug = str('slug');
+    blogOrigin = str('origin');
+    blogHandle = str('blog') || 'guides';
+    const store = stores.find((s) => s.slug === blogSlug && s.served);
+    if (!store) error = 'Unknown store.';
+    else {
+      const res = await runShopifyBlogImport({
+        db: tenantDb({ id: store.slug, shard: DEFAULT_SHARD }),
+        storage: createR2Storage(env.BUCKET, tenantStoragePrefix(store.slug)),
+        fetch: (url, init) => fetch(url, init),
+        origin: blogOrigin,
+        blog: blogHandle,
+        dryRun: action === 'dry_run_blog_import',
+      });
+      if (!res.ok) error = res.error;
+      else {
+        blogResult = res;
+        notice = res.dryRun ? `Blog dry run for ${store.slug} finished. Nothing was written.` : `Blog import into ${store.slug} finished.`;
       }
     }
   } else {
@@ -181,6 +207,52 @@ const inviteStores = stores.filter((s) => s.served || s.source === 'mock');
           <Alert tone="error">
             <ul id="import-row-errors">{importRowErrors.map((e) => <li>Row {e.rowNumber}: {e.message}</li>)}</ul>
           </Alert>
+        )
+      }
+    </Card>
+  </div>
+
+  <div class="section-gap" id="shopify-blog-import">
+    <Card title="Shopify blog import">
+      <form method="POST" action={operatorPath('/tools')} class="stack">
+        <TextInput
+          id="blog-import-slug"
+          name="slug"
+          label="Store"
+          required
+          value={blogSlug}
+          hint={`One of: ${stores.filter((s) => s.served).map((s) => s.slug).join(', ') || 'no stores yet'}`}
+        />
+        <TextInput id="blog-import-origin" name="origin" label="Shopify store" required value={blogOrigin} placeholder="https://your-shop.myshopify.com" />
+        <TextInput id="blog-import-blog" name="blog" label="Blog handle" required value={blogHandle} hint="Read from /blogs/<handle>.atom" />
+        <div class="ph acts">
+          <Button type="submit" variant="secondary" name="action" value="dry_run_blog_import">Dry run</Button>
+          <Button type="submit" name="action" value="apply_blog_import">Import posts</Button>
+        </div>
+      </form>
+      {
+        blogResult && (
+          <div id="blog-import-result" class="stack">
+            <p id="blog-import-counts">
+              Posts {blogResult.counts.posts} · Images allowed {blogResult.counts.imagesAllowed} · Images refused {blogResult.counts.imagesRefused} ·
+              Copied {blogResult.counts.imagesCopied} · Already copied {blogResult.counts.imagesSkipped} · Without cover {blogResult.postsWithoutCover.length} ·
+              Existing slugs {blogResult.existingSlugs.length}
+            </p>
+            {!blogResult.dryRun && (
+              <p class="fine">Created {blogResult.counts.postsCreated} · Updated {blogResult.counts.postsUpdated}</p>
+            )}
+            {blogResult.imageIssues.length > 0 && (
+              <Alert tone="warning">
+                <ul>{blogResult.imageIssues.map((i) => <li>{i.message} <code>{i.url}</code></li>)}</ul>
+              </Alert>
+            )}
+            {blogResult.postsWithoutCover.length > 0 && (
+              <Alert tone="warning">
+                Posts without a cover image: <span id="blog-no-cover">{blogResult.postsWithoutCover.join(', ')}</span>
+              </Alert>
+            )}
+            {blogResult.warnings.length > 0 && <Alert tone="warning"><ul>{blogResult.warnings.map((w) => <li>{w}</li>)}</ul></Alert>}
+          </div>
         )
       }
     </Card>

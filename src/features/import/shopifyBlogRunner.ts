@@ -1,0 +1,291 @@
+import { createDraftPost, getPostBySlug } from '../blog/db';
+import { savePost } from '../blog/save';
+import { NEW_POST_SECTIONS, sectionsMarkdown, serializeSections } from '../blog/sections';
+import { MAX_EXCERPT, toDbTime } from '../blog/validation';
+import { createMediaRecord, getMediaByKey } from '../media/db';
+import type { StorageProvider } from '../storage/provider';
+import type { TenantDb } from '../tenant/tenantDb';
+import { htmlToMarkdown } from './shopifyCsv';
+import {
+  downloadImage,
+  IMAGE_HOST_ERROR,
+  imageHostAllowed,
+  ORIGIN_ERROR,
+  shopifyOriginAllowed,
+  type FetchLike,
+  type ImageIssue,
+} from './shopifyRunner';
+
+export const BLOG_HANDLE_ERROR = 'Blog handle must use only lowercase letters, numbers and hyphens.';
+export const FEED_ERROR = 'Could not read the blog feed.';
+
+const HANDLE = /^[a-z0-9-]+$/;
+const IMG_TAG = /<img\b[^>]*>/gi;
+const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif']);
+
+export interface ShopifyBlogRunOptions {
+  db: TenantDb;
+  storage: Pick<StorageProvider, 'put'>;
+  fetch: FetchLike;
+  origin: string;
+  /** Blog handle, default "guides". */
+  blog?: string;
+  dryRun: boolean;
+}
+
+interface BlogImage {
+  src: string;
+  alt: string;
+}
+
+export interface BlogEntry {
+  title: string;
+  /** Last path segment of the entry's alternate link, kept exactly as the post slug. */
+  handle: string;
+  /** toDbTime of <published>, or null when the feed has no usable date. */
+  publishedAt: string | null;
+  excerpt: string;
+  /** <content> decoded once: real HTML. */
+  html: string;
+  images: BlogImage[];
+}
+
+export interface ShopifyBlogRunCounts {
+  posts: number;
+  imagesAllowed: number;
+  imagesRefused: number;
+  imagesCopied: number;
+  imagesSkipped: number;
+  postsCreated: number;
+  postsUpdated: number;
+}
+
+export type ShopifyBlogRunResult =
+  | {
+      ok: true;
+      dryRun: boolean;
+      counts: ShopifyBlogRunCounts;
+      imageIssues: ImageIssue[];
+      postsWithoutCover: string[];
+      existingSlugs: string[];
+      warnings: string[];
+    }
+  | { ok: false; error: string };
+
+/** XML text decoded once (&amp; last, so "&amp;lt;" stays "&lt;"). */
+function decodeOnce(text: string): string {
+  return text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+/** Inner text of the first <tag> in `block`: CDATA unwrapped as is, anything else decoded once. '' when absent. */
+function elementText(block: string, tag: string): string {
+  const match = new RegExp(`<${tag}\\b[^>]*?(?:/>|>([\\s\\S]*?)</${tag}>)`, 'i').exec(block);
+  const raw = match?.[1] ?? '';
+  const cdata = /^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/.exec(raw);
+  return cdata ? cdata[1] : decodeOnce(raw);
+}
+
+function attr(tag: string, name: string): string | null {
+  const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(tag);
+  return match ? (match[1] ?? match[2] ?? '') : null;
+}
+
+function plainText(html: string): string {
+  return decodeOnce(html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function entryHandle(entry: string, origin: string): string {
+  for (const link of entry.match(/<link\b[^>]*>/gi) ?? []) {
+    const rel = attr(link, 'rel') ?? 'alternate';
+    const href = attr(link, 'href');
+    if (rel !== 'alternate' || !href) continue;
+    try {
+      return new URL(decodeOnce(href), origin).pathname.split('/').filter(Boolean).pop() ?? '';
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+function entryImages(html: string): BlogImage[] {
+  return (html.match(IMG_TAG) ?? []).map((tag) => {
+    const src = decodeOnce(attr(tag, 'src') ?? '').trim();
+    return { src: src.startsWith('//') ? `https:${src}` : src, alt: decodeOnce(attr(tag, 'alt') ?? '').trim() };
+  });
+}
+
+function dbTime(text: string): string | null {
+  const date = new Date(text.trim());
+  return text.trim() && !Number.isNaN(date.getTime()) ? toDbTime(date) : null;
+}
+
+/** Atom <entry> elements as blog entries, with plain string code (Workers has no DOMParser). Entries without a usable handle are warned and skipped. */
+export function parseBlogFeed(xml: string, origin: string, warnings: string[] = []): BlogEntry[] {
+  const entries: BlogEntry[] = [];
+  for (const match of xml.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry>/gi)) {
+    const block = match[1];
+    const title = plainText(elementText(block, 'title'));
+    const handle = entryHandle(block, origin);
+    if (!HANDLE.test(handle)) {
+      warnings.push(`Skipped "${title || 'untitled'}": its link has no usable handle.`);
+      continue;
+    }
+    const html = elementText(block, 'content');
+    entries.push({
+      title: title || handle,
+      handle,
+      publishedAt: dbTime(elementText(block, 'published')),
+      excerpt: plainText(elementText(block, 'summary')).slice(0, MAX_EXCERPT).trimEnd(),
+      html,
+      images: entryImages(html),
+    });
+  }
+  return entries;
+}
+
+/** blog/import/<handle>/<n>.<ext>, n counting from 1 in content order. */
+export function blogImageKey(handle: string, n: number, src: string): string {
+  const match = /\.([a-z0-9]+)$/i.exec(new URL(src).pathname);
+  const ext = match ? match[1].toLowerCase() : '';
+  return `blog/import/${handle}/${n}.${IMAGE_EXTS.has(ext) ? ext : 'jpg'}`;
+}
+
+function fileName(src: string): string {
+  return new URL(src).pathname.split('/').filter(Boolean).pop() ?? 'image';
+}
+
+function escapeAlt(alt: string): string {
+  return alt.replace(/[\\[\]]/g, (c) => `\\${c}`);
+}
+
+/** Each <img> becomes a /images/<key> reference (extractMediaKeys reads that form), or nothing when it was not copied. */
+function bodyMarkdown(entry: BlogEntry, keys: Array<string | null>): string {
+  let index = 0;
+  const html = entry.html.replace(IMG_TAG, () => {
+    const image = entry.images[index];
+    const key = keys[index];
+    index += 1;
+    return key && image ? `<p>![${escapeAlt(image.alt)}](/images/${key})</p>` : '';
+  });
+  return htmlToMarkdown(html) ?? '';
+}
+
+/**
+ * Shopify blog import from the shop's public Atom feed: copy allowed images into the media library, then create or update
+ * one published post per entry (slug = the Shopify handle). dryRun reads only: no image fetch, no put, no writes.
+ */
+export async function runShopifyBlogImport(options: ShopifyBlogRunOptions): Promise<ShopifyBlogRunResult> {
+  const origin = shopifyOriginAllowed(options.origin);
+  if (!origin) return { ok: false, error: ORIGIN_ERROR };
+  const blog = (options.blog ?? 'guides').trim() || 'guides';
+  if (!HANDLE.test(blog)) return { ok: false, error: BLOG_HANDLE_ERROR };
+
+  let xml: string;
+  try {
+    const res = await options.fetch(`${origin}/blogs/${blog}.atom`);
+    if (!res.ok) return { ok: false, error: FEED_ERROR };
+    xml = await res.text();
+  } catch {
+    return { ok: false, error: FEED_ERROR };
+  }
+
+  const warnings: string[] = [];
+  const entries = parseBlogFeed(xml, origin, warnings);
+  if (entries.length === 0) warnings.push('The feed has no entries.');
+  const imageIssues: ImageIssue[] = [];
+  const postsWithoutCover: string[] = [];
+  const existingSlugs: string[] = [];
+  const counts: ShopifyBlogRunCounts = {
+    posts: entries.length,
+    imagesAllowed: 0,
+    imagesRefused: 0,
+    imagesCopied: 0,
+    imagesSkipped: 0,
+    postsCreated: 0,
+    postsUpdated: 0,
+  };
+  const { db, storage } = options;
+
+  for (const entry of entries) {
+    const existing = await getPostBySlug(db, entry.handle);
+    if (existing) existingSlugs.push(entry.handle);
+
+    const keys: Array<string | null> = [];
+    for (const [index, image] of entry.images.entries()) {
+      if (!imageHostAllowed(image.src)) {
+        imageIssues.push({ url: image.src, message: IMAGE_HOST_ERROR });
+        counts.imagesRefused += 1;
+        keys.push(null);
+        continue;
+      }
+      counts.imagesAllowed += 1;
+      const key = blogImageKey(entry.handle, index + 1, image.src);
+      if (options.dryRun) {
+        keys.push(key);
+        continue;
+      }
+      if (await getMediaByKey(db, key)) {
+        counts.imagesSkipped += 1;
+        keys.push(key);
+        continue;
+      }
+      const download = await downloadImage(options.fetch, image.src);
+      if (!download.ok) {
+        imageIssues.push({ url: image.src, message: download.message });
+        counts.imagesRefused += 1;
+        keys.push(null);
+        continue;
+      }
+      await storage.put(key, download.data, download.contentType);
+      await createMediaRecord(db, {
+        image_key: key,
+        original_name: fileName(image.src),
+        mime_type: download.contentType,
+        size_bytes: download.data.byteLength,
+      });
+      counts.imagesCopied += 1;
+      keys.push(key);
+    }
+
+    const cover = keys.find((key) => key !== null) ?? '';
+    if (!cover) postsWithoutCover.push(entry.handle);
+    if (options.dryRun) continue;
+
+    let post = existing;
+    if (!post) {
+      await createDraftPost(db, entry.title, entry.handle);
+      post = await getPostBySlug(db, entry.handle);
+      if (!post) {
+        warnings.push(`Could not create ${entry.handle}.`);
+        continue;
+      }
+      counts.postsCreated += 1;
+    } else {
+      counts.postsUpdated += 1;
+    }
+
+    const body = bodyMarkdown(entry, keys);
+    const sections = NEW_POST_SECTIONS.map((section) => ({ ...section, settings: { ...section.settings, body } }));
+    const saved = await savePost(db, post, {
+      title: entry.title,
+      slug: entry.handle,
+      excerpt: entry.excerpt,
+      coverImageKey: cover,
+      text: sectionsMarkdown(sections),
+      sections_json: serializeSections(sections),
+      status: 'published',
+      publishedAt: entry.publishedAt,
+    });
+    if (saved.publishRefused) warnings.push(`${entry.handle} was saved but not published: media is missing.`);
+  }
+
+  return { ok: true, dryRun: options.dryRun, counts, imageIssues, postsWithoutCover, existingSlugs, warnings };
+}

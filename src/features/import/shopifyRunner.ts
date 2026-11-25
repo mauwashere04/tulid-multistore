@@ -113,7 +113,7 @@ export function importImageKey(handleSlug: string, position: number, src: string
 
 type Download = { ok: true; data: ArrayBuffer; contentType: string } | { ok: false; message: string };
 
-async function downloadImage(fetchFn: FetchLike, src: string): Promise<Download> {
+export async function downloadImage(fetchFn: FetchLike, src: string): Promise<Download> {
   let res: Response;
   try {
     res = await fetchFn(src, { redirect: 'manual' });
