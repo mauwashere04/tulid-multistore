@@ -6,10 +6,11 @@ import {
   type ImageDelivery,
 } from '../products/image';
 import { carrierName, trackingUrl } from '../orders/tracking';
+import type { EmailTheme } from './emailTheme';
+import { DEFAULT_EMAIL_THEME } from './emailTheme';
 import type { EmailMessage } from './provider';
 import { customerNameOf, resolveWording, wordingHtml, type EmailWording } from './wording';
 import {
-  PALETTE,
   emailShell,
   emailButton,
   emailLabel,
@@ -25,14 +26,16 @@ const thumbCell = (
   imageKey: string | null,
   baseUrl: string,
   imageDelivery: ImageDelivery,
+  theme?: EmailTheme,
 ): string => {
+  const tone = theme ?? DEFAULT_EMAIL_THEME;
   const src = productEmailImageUrl(
     imageKey,
     baseUrl,
     getConfig().images.baseUrl,
     imageDelivery,
   );
-  return `<td style="width:60px;padding:10px 0;border-bottom:1px solid ${PALETTE.line};"><img src="${escapeHtml(src)}" width="48" height="48" alt="" style="display:block;border-radius:4px;object-fit:cover;background:${PALETTE.paper};" /></td>`;
+  return `<td style="width:60px;padding:10px 0;border-bottom:1px solid ${tone.line};"><img src="${escapeHtml(src)}" width="48" height="48" alt="" style="display:block;border-radius:4px;object-fit:cover;background:${tone.paper};" /></td>`;
 };
 
 /** Shipping / discount / tax / total, in the order they appear on a receipt. */
@@ -76,6 +79,7 @@ export function orderConfirmationEmail(
   guestOrderUrl?: string | null,
   /** The store's own wording (Admin → Emails). Absent or empty parts use the built-in text below. */
   wording?: EmailWording | null,
+  theme?: EmailTheme,
 ): EmailMessage {
   const cfg = getConfig();
   const num = orderReference(order.public_id, order.id, cfg.orderNumber);
@@ -118,19 +122,20 @@ export function orderConfirmationEmail(
     body:
       emailItemsTable(
         items.map((it) => ({
-          thumb: thumbCell(it.image_key, baseUrl, imageDelivery),
+          thumb: thumbCell(it.image_key, baseUrl, imageDelivery, theme),
           name: it.name,
           quantity: it.quantity,
           amount: money(it.price_cents * it.quantity),
         })),
         totalRows(order, money),
+        theme,
       ) +
       (hasDigital && orderUrl
         ? `<p style="margin:20px 0 0;font-size:14px;">Your download is ready.</p>`
         : '') +
-      (orderUrl ? emailButton(orderUrl, w.buttonLabel ?? 'View your order') : ''),
+      (orderUrl ? emailButton(orderUrl, w.buttonLabel ?? 'View your order', theme) : ''),
     footer: w.footerNote !== undefined ? wordingHtml(w.footerNote) : `Questions about this order? Just reply to this email.`,
-  });
+  }, theme);
 
   return {
     to: order.email!,
@@ -153,6 +158,7 @@ export function orderNotificationEmail(
   storeName: string,
   adminOrderLink: string,
   imageDelivery: ImageDelivery = 'original',
+  theme?: EmailTheme,
 ): EmailMessage {
   const publicId = order.public_id ?? '—';
   // ASCII hyphen on purpose: a non-ASCII char anywhere in a header forces RFC
@@ -190,21 +196,22 @@ export function orderNotificationEmail(
     heading: `New order #${order.id}`,
     subheading: `${money(order.amount_total_cents)} from ${escapeHtml(order.email ?? 'an unknown address')}`,
     body:
-      emailLabel('Order identifiers') +
+      emailLabel('Order identifiers', theme) +
       `<p style="margin:0;font-size:14px;line-height:1.6;">Order #${order.id}<br><span style="font-family:monospace;">${escapeHtml(publicId)}</span></p>` +
-      emailLabel('Ship to') +
+      emailLabel('Ship to', theme) +
       `<p style="margin:0;font-size:14px;line-height:1.6;">${escapeHtml(shipText).replace(/\n/g, '<br>')}</p>` +
       emailItemsTable(
         items.map((it) => ({
-          thumb: thumbCell(it.image_key, baseUrl, imageDelivery),
+          thumb: thumbCell(it.image_key, baseUrl, imageDelivery, theme),
           name: it.name,
           quantity: it.quantity,
           amount: money(it.price_cents * it.quantity),
         })),
         totalRows(order, money),
+        theme,
       ) +
-      emailButton(adminUrl, 'View in admin'),
-  });
+      emailButton(adminUrl, 'View in admin', theme),
+  }, theme);
 
   return {
     to,
@@ -222,7 +229,9 @@ export function orderShippedEmail(
   guestOrderUrl?: string | null,
   /** The store's own wording (Admin → Emails). Absent or empty parts use the built-in text below. */
   wording?: EmailWording | null,
+  theme?: EmailTheme,
 ): EmailMessage {
+  const tone = theme ?? DEFAULT_EMAIL_THEME;
   const cfg = getConfig();
   const num = orderReference(order.public_id, order.id, cfg.orderNumber);
   const url = trackingUrl(order.tracking_carrier, order.tracking_number);
@@ -252,12 +261,12 @@ export function orderShippedEmail(
   ].join('\n');
 
   const trackingHtml = order.tracking_number
-    ? emailLabel('Tracking') +
+    ? emailLabel('Tracking', theme) +
       `<p style="margin:0;font-size:14px;line-height:1.6;">
         ${escapeHtml(carrierName(order.tracking_carrier))}<br>
         ${
           url
-            ? `<a href="${url}" style="color:${PALETTE.brand};font-weight:600;">${escapeHtml(order.tracking_number)}</a>`
+            ? `<a href="${url}" style="color:${tone.brand};font-weight:600;">${escapeHtml(order.tracking_number)}</a>`
             : escapeHtml(order.tracking_number)
         }
       </p>`
@@ -270,17 +279,17 @@ export function orderShippedEmail(
     body:
       trackingHtml +
       (url
-        ? emailButton(url, w.buttonLabel ?? 'Track your package')
+        ? emailButton(url, w.buttonLabel ?? 'Track your package', theme)
         : orderUrl
-          ? emailButton(orderUrl, w.buttonLabel ?? 'View your order')
+          ? emailButton(orderUrl, w.buttonLabel ?? 'View your order', theme)
           : ''),
     footer:
       w.footerNote !== undefined
         ? wordingHtml(w.footerNote)
         : orderUrl && url
-          ? `Order details: <a href="${orderUrl}" style="color:${PALETTE.muted};">${orderUrl}</a>`
+          ? `Order details: <a href="${orderUrl}" style="color:${tone.muted};">${orderUrl}</a>`
           : undefined,
-  });
+  }, theme);
 
   return {
     to: order.email!,
@@ -307,7 +316,9 @@ export function orderRefundedEmail(
   guestOrderUrl?: string | null,
   /** The store's own wording (Admin → Emails). Absent or empty parts use the built-in text below. */
   wording?: EmailWording | null,
+  theme?: EmailTheme,
 ): EmailMessage {
+  const tone = theme ?? DEFAULT_EMAIL_THEME;
   const cfg = getConfig();
   const num = orderReference(order.public_id, order.id, cfg.orderNumber);
   const orderUrl = guestOrderUrl ?? null;
@@ -363,18 +374,18 @@ export function orderRefundedEmail(
     heading: w.heading ?? (full ? 'Your order has been refunded' : 'A refund is on its way'),
     subheading: w.intro !== undefined ? wordingHtml(w.intro) : `Order #${num}`,
     body:
-      emailLabel('Refund') +
+      emailLabel('Refund', theme) +
       `<table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px;">${rows
         .map(
           (r) =>
-            `<tr><td style="padding:4px 0;font-size:14px;color:${PALETTE.muted};">${escapeHtml(r.label)}</td>` +
+            `<tr><td style="padding:4px 0;font-size:14px;color:${tone.muted};">${escapeHtml(r.label)}</td>` +
             `<td align="right" style="padding:4px 0;font-size:14px;${r.strong ? 'font-weight:600;' : ''}">${escapeHtml(r.amount)}</td></tr>`,
         )
         .join('')}</table>` +
-      `<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:${PALETTE.muted};">${escapeHtml(timing)}</p>` +
-      (orderUrl ? emailButton(orderUrl, w.buttonLabel ?? 'View your order') : ''),
+      `<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:${tone.muted};">${escapeHtml(timing)}</p>` +
+      (orderUrl ? emailButton(orderUrl, w.buttonLabel ?? 'View your order', theme) : ''),
     footer: w.footerNote !== undefined ? wordingHtml(w.footerNote) : undefined,
-  });
+  }, theme);
 
   return {
     to: order.email!,

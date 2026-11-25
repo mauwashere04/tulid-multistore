@@ -4,7 +4,9 @@
  */
 import type { AstroCookies } from 'astro';
 import { env } from 'cloudflare:workers';
-import { findStoresForAdminEmail, platformDb, tenantDb } from '../tenant/context';
+import { findStoresForAdminEmail, platformDb, tenantDb, tryCurrentTenant } from '../tenant/context';
+import { loadStoreMail } from '../email/emailThemeStore';
+import { buildCodeMail, buildPasswordChangedMail } from './codeMail';
 import { getSecret } from '../secrets/store';
 import { activeTenantById } from '../tenant/registry';
 import { storeOrigin } from '../tenant/storeUrl';
@@ -278,12 +280,10 @@ async function sendCodeMail(audience: Audience, email: string, code: string, lin
     console.error(JSON.stringify({ event: 'code_undeliverable', reason: 'no email provider', scope }));
     return;
   }
+  const store = audience !== 'operator' && tryCurrentTenant() ? await loadStoreMail() : null;
   await provider.send({
-    to: email,
+    ...buildCodeMail(audience, { to: email, code, link, store }),
     category: audience === 'customer' ? 'customer' : 'auth',
-    subject: 'Your sign-in code',
-    text: `Your sign-in code is ${code}.\n\nCodes last 10 minutes and work once.\n\nThis page only opens the code form. It does not sign you in:\n${link}\n\nIf you didn't request this, you can ignore this email.`,
-    html: `<p>Your sign-in code is <strong>${code}</strong>.</p><p>Codes last 10 minutes and work once.</p><p><a href="${link}">Enter your code</a></p>`,
   });
 }
 
@@ -298,12 +298,10 @@ async function sendChangedMail(audience: Audience, email: string, astro: AuthAst
       console.error(JSON.stringify({ event: 'password_notice_failed', reason: 'no email provider', scope }));
       return;
     }
+    const store = audience !== 'operator' && tryCurrentTenant() ? await loadStoreMail() : null;
     await provider.send({
-      to: email,
+      ...buildPasswordChangedMail({ to: email, store }),
       category: audience === 'customer' ? 'customer' : 'auth',
-      subject: 'Your password was changed',
-      text: `Your password was just changed.\n\nIf this was not you, open the sign-in page and choose Forgot password.\n\nThis email does not contain your password.`,
-      html: `<p>Your password was just changed.</p><p>If this was not you, open the sign-in page and choose Forgot password.</p><p>This email does not contain your password.</p>`,
     });
   })().catch((error) => {
     console.error(JSON.stringify({ event: 'password_notice_failed', message: error instanceof Error ? error.message : 'send failed' }));

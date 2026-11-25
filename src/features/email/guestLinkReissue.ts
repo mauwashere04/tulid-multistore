@@ -1,8 +1,10 @@
 import { getConfig } from '../../config';
 import type { Order } from '../orders/db';
 import { orderReference } from '../orders/number';
+import type { EmailTheme } from './emailTheme';
+import { DEFAULT_EMAIL_THEME } from './emailTheme';
 import type { EmailMessage } from './provider';
-import { PALETTE, emailShell, emailButton, escapeHtml } from './layout';
+import { emailShell, emailButton, escapeHtml } from './layout';
 import { customerNameOf, resolveWording, wordingHtml, type EmailWording } from './wording';
 
 /**
@@ -19,7 +21,9 @@ export function guestLinkReissueEmail(
   guestOrderUrl: string,
   /** The store's own wording (Admin → Emails). Absent or empty parts use the built-in text below. */
   wording?: EmailWording | null,
+  theme?: EmailTheme,
 ): EmailMessage {
+  const tone = theme ?? DEFAULT_EMAIL_THEME;
   const num = orderReference(order.public_id, order.id, getConfig().orderNumber);
   const w = resolveWording(wording, 'order_link_reissued', {
     store_name: storeName,
@@ -45,11 +49,11 @@ export function guestLinkReissueEmail(
     heading: w.heading ?? 'Your new order link',
     subheading: w.intro !== undefined ? wordingHtml(w.intro) : `A fresh link for order #${escapeHtml(num)}.`,
     body:
-      `<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:${PALETTE.muted};">` +
+      `<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:${tone.muted};">` +
       `Any links from earlier emails no longer work — use this one from now on.</p>` +
-      emailButton(guestOrderUrl, w.buttonLabel ?? 'View your order'),
+      emailButton(guestOrderUrl, w.buttonLabel ?? 'View your order', theme),
     footer: w.footerNote !== undefined ? wordingHtml(w.footerNote) : `If you didn't ask for a new link, you can ignore this email.`,
-  });
+  }, theme);
 
   return {
     to: order.email!,

@@ -14,6 +14,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** The billing row the email footer uses. A missing row means the store is treated as Free. */
+export async function readEmailPlan(db: PlatformDb, tenantId: string): Promise<{ plan: string; status: string } | null> {
+  const row: unknown = await db.prepare('SELECT plan, status FROM tenant_plans WHERE tenant_id = ?1').bind(tenantId).first();
+  if (!isRecord(row) || typeof row.plan !== 'string' || typeof row.status !== 'string') return null;
+  return { plan: row.plan, status: row.status };
+}
+
 function parseDetail(text: string): { ok: true; value: unknown } | { ok: false } {
   try {
     const value: unknown = JSON.parse(text);

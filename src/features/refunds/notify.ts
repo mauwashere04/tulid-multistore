@@ -2,11 +2,9 @@ import { tenantDb } from '../tenant/context';
 import { getOrder } from '../orders/db';
 import { getEmailProvider } from '../email';
 import { orderRefundedEmail } from '../email/orderConfirmation';
-import { loadEmailWording } from '../email/wordingStore';
+import { loadStoreMail } from '../email/emailThemeStore';
 import { guestOrderUrl } from '../orders/guestAccess.ts';
 import { shouldSendCustomerOrderEmail } from '../email/orderPolicy';
-import { getConfig } from '../../config';
-import { getSetting } from '../settings/db';
 
 /**
  * Tell the customer about a refund we just recognised.
@@ -37,12 +35,12 @@ export async function sendRefundNotice(
   const emailer = await getEmailProvider();
   if (!emailer) return;
   try {
-    const storeName = (await getSetting(tenantDb(), 'store_name')) || getConfig().storeName;
+    const mail = await loadStoreMail();
     await emailer.send({
-      ...orderRefundedEmail(order, deltaCents, order.refunded_cents, storeName,
+      ...orderRefundedEmail(order, deltaCents, order.refunded_cents, mail.storeName,
         await guestOrderUrl(tenantDb(), order.public_id, origin),
-        // This store's own wording for the refund email (Admin → Emails); never throws, falls back to the built-in text.
-        await loadEmailWording(tenantDb())),
+        mail.wording,
+        mail.theme),
       category: 'order',
     });
   } catch (err) {

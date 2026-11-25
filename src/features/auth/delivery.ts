@@ -1,9 +1,8 @@
 import { env } from 'cloudflare:workers';
-import { getConfig } from '../../config';
 import { getEmailProvider } from '../email';
 import { adminLinkEmail } from '../email/authLink';
-import { getSetting } from '../settings/db';
-import { currentTenant, tenantDb } from '../tenant/context';
+import { loadStoreMail } from '../email/emailThemeStore';
+import { currentTenant } from '../tenant/context';
 import { adminUrl } from '../tenant/storeUrl';
 
 /**
@@ -61,8 +60,8 @@ export async function deliverAdminLink(opts: {
     return 'undeliverable';
   }
   try {
-    const storeName = (await getSetting(tenantDb(), 'store_name')) || getConfig().storeName;
-    await emailer.send({ ...adminLinkEmail(opts.email, url, storeName, opts.kind, opts.kind === 'invite' ? '7 days' : '15 minutes'), category: 'auth' });
+    const mail = await loadStoreMail();
+    await emailer.send({ ...adminLinkEmail(opts.email, url, mail.storeName, opts.kind, opts.kind === 'invite' ? '7 days' : '15 minutes', mail.theme), category: 'auth' });
     return 'sent';
   } catch (err) {
     console.error('Admin link email failed:', err instanceof Error ? err.message : err);

@@ -21,7 +21,7 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 const UNSAFE = /[;{}<>\\]/;
 
 /** The CSS value for one setting, or null when it is not a valid value for the field. */
-export function cssValue(field: SettingField, value: ThemeSettingValue | undefined, manifest: ThemeManifest): string | null {
+export function cssValue(field: SettingField, value: ThemeSettingValue | undefined, manifest: Pick<ThemeManifest, 'fonts'>): string | null {
   switch (field.type) {
     case 'color':
       return typeof value === 'string' && HEX.test(value) ? value.toLowerCase() : null;

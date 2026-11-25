@@ -20,6 +20,8 @@ import { orderConfirmationEmail, orderNotificationEmail, orderShippedEmail } fro
 import { guestLinkReissueEmail } from './guestLinkReissue';
 import { loadEmailWording } from './wordingStore';
 import type { EmailWording } from './wording';
+import { loadEmailTheme } from './emailThemeStore';
+import type { EmailTheme } from './emailTheme';
 import { guestOrderUrl, getGuestAccess, sweepAbandonedGuestAccess } from '../orders/guestAccess.ts';
 import { shouldSendCustomerOrderEmail } from './orderPolicy';
 import { tryCurrentTenant } from '../tenant/context';
@@ -81,6 +83,7 @@ export async function deliverOrderNotifications(
   // This store's own wording for its customer emails (Admin → Emails), read once per pass and only if a customer email is
   // built. loadEmailWording never throws: a store whose wording cannot be read sends the built-in text.
   let wording: EmailWording | undefined;
+  let theme: EmailTheme | undefined;
 
   // The order's own undelivered rows, not the fixed kind list: reissue rows
   // carry versioned kinds (guest-link-reissue:<generation>) that a fixed list
@@ -118,6 +121,7 @@ export async function deliverOrderNotifications(
       }
       const notifyTo = s.emailNotifyTo || getConfig().email.notifyTo;
       const storeName = s.storeName || getConfig().storeName;
+      const useTheme = async () => (theme ??= await loadEmailTheme(db, { storeName, origin, logoImageKey: s.logoImageKey }));
 
       // Guest-link reissue: a stale event — one whose generation no longer
       // matches order_guest_access.generation because a newer reissue already
@@ -137,7 +141,7 @@ export async function deliverOrderNotifications(
         // Customer email is an allowlisted token position (the ONLY delivery
         // path for a reissued credential — admin output never shows it).
         wording ??= await loadEmailWording(db);
-        const msg = guestLinkReissueEmail(order, storeName, `${origin}/order/${access.access_token}`, wording);
+        const msg = guestLinkReissueEmail(order, storeName, `${origin}/order/${access.access_token}`, wording, await useTheme());
         await emailer.send({ ...msg, category: 'order', idempotencyKey: `${kind}/${order.public_id ?? orderId}` });
         await markSent(db, orderId, kind, attempts);
         continue;
@@ -156,7 +160,7 @@ export async function deliverOrderNotifications(
           continue;
         }
         wording ??= await loadEmailWording(db);
-        const msg = orderShippedEmail(order, storeName, await guestOrderUrl(db, order.public_id, origin), wording);
+        const msg = orderShippedEmail(order, storeName, await guestOrderUrl(db, order.public_id, origin), wording, await useTheme());
         await emailer.send({ ...msg, category: 'order', idempotencyKey: `${kind}/${order.public_id ?? orderId}` });
         await markSent(db, orderId, kind, attempts);
         continue;
@@ -184,8 +188,9 @@ export async function deliverOrderNotifications(
               // position. The owner notification links to admin instead.
               await guestOrderUrl(db, order.public_id, origin),
               wording,
+              await useTheme(),
             )
-          : orderNotificationEmail(order, items, notifyTo!, origin, storeName, adminOrderLink(order.public_id ?? order.id), s.imageDelivery);
+          : orderNotificationEmail(order, items, notifyTo!, origin, storeName, adminOrderLink(order.public_id ?? order.id), s.imageDelivery, await useTheme());
       // Keyed on public_id, not the row id: D1 ids restart per store, so two
       // stores sharing one Resend account would both mint customer-receipt/1 —
       // and Resend 409s a reused key with a different payload, walking the

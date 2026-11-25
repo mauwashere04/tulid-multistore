@@ -345,8 +345,9 @@ describe('deliverOrderNotifications', () => {
       await deliverOrderNotifications(fakeDb(freshRows()), 7, 'https://x', SETTINGS);
 
       expect(argsOf(orderConfirmationEmail)[6]).toBe(wording);
-      // (order, items, notifyTo, origin, storeName, adminLink, imageDelivery): the owner's email is not customer wording.
-      expect(argsOf(orderNotificationEmail)).toHaveLength(7);
+      // Theme is the 8th argument. The owner's email still does not receive customer wording.
+      expect(argsOf(orderNotificationEmail)).toHaveLength(8);
+      expect(argsOf(orderNotificationEmail)).not.toContain(wording);
       expect(loadEmailWording).toHaveBeenCalledTimes(1);
     });
 
