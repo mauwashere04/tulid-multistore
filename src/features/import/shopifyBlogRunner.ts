@@ -5,6 +5,15 @@ import { MAX_EXCERPT, toDbTime } from '../blog/validation';
 import { createMediaRecord, getMediaByKey } from '../media/db';
 import type { StorageProvider } from '../storage/provider';
 import type { TenantDb } from '../tenant/tenantDb';
+import {
+  BLOG_FEED_FETCHES,
+  BLOG_IMAGE_QUERIES,
+  BLOG_POST_QUERIES,
+  RequestBudget,
+  startCursor,
+  type Cost,
+  type ImportRange,
+} from './budget';
 import { htmlToMarkdown } from './shopifyCsv';
 import {
   downloadImage,
@@ -31,6 +40,8 @@ export interface ShopifyBlogRunOptions {
   /** Blog handle, default "guides". */
   blog?: string;
   dryRun: boolean;
+  /** Apply only: the first feed entry to import (default 0; anything outside [0, entries] is 0). */
+  start?: number;
 }
 
 interface BlogImage {
@@ -69,6 +80,10 @@ export type ShopifyBlogRunResult =
       postsWithoutCover: string[];
       existingSlugs: string[];
       warnings: string[];
+      /** Feed entries this request covered. */
+      range: ImportRange;
+      /** The first entry not done, or null when the feed is finished. */
+      next: number | null;
     }
   | { ok: false; error: string };
 
@@ -214,7 +229,21 @@ export async function runShopifyBlogImport(options: ShopifyBlogRunOptions): Prom
   };
   const { db, storage } = options;
 
-  for (const entry of entries) {
+  // Apply runs a bounded chunk of entries per request; a dry run reads the whole feed in one pass.
+  const total = entries.length;
+  const from = options.dryRun ? 0 : startCursor(options.start, total);
+  const budget = new RequestBudget({ queries: 0, fetches: BLOG_FEED_FETCHES });
+  let to = from;
+
+  for (const entry of entries.slice(from)) {
+    if (!options.dryRun) {
+      const allowed = entry.images.filter((image) => imageHostAllowed(image.src)).length;
+      const cost: Cost = { queries: BLOG_POST_QUERIES + BLOG_IMAGE_QUERIES * allowed, fetches: allowed };
+      if (!budget.fits(cost)) break;
+      budget.take(cost);
+    }
+    to += 1;
+
     const existing = await getPostBySlug(db, entry.handle);
     if (existing) existingSlugs.push(entry.handle);
 
@@ -287,5 +316,15 @@ export async function runShopifyBlogImport(options: ShopifyBlogRunOptions): Prom
     if (saved.publishRefused) warnings.push(`${entry.handle} was saved but not published: media is missing.`);
   }
 
-  return { ok: true, dryRun: options.dryRun, counts, imageIssues, postsWithoutCover, existingSlugs, warnings };
+  return {
+    ok: true,
+    dryRun: options.dryRun,
+    counts,
+    imageIssues,
+    postsWithoutCover,
+    existingSlugs,
+    warnings,
+    range: { from, to, total },
+    next: to < total ? to : null,
+  };
 }

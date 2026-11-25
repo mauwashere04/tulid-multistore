@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { D1Database } from '@cloudflare/workers-types';
+import { countingD1 } from '../../../test/helpers/counting-d1';
 import { openPoolDb } from '../../../test/helpers/pool-db';
 import { toDbTime } from '../blog/validation';
 import type { StorageProvider } from '../storage/provider';
 import { TenantDb } from '../tenant/tenantDb';
-import { runShopifyBlogImport } from './shopifyBlogRunner';
+import { runShopifyBlogImport, type ShopifyBlogRunResult } from './shopifyBlogRunner';
 import { IMAGE_HOST_ERROR, IMAGE_SIZE_ERROR, ORIGIN_ERROR, type FetchLike } from './shopifyRunner';
 
 const ORIGIN = 'https://gofit.myshopify.com';
@@ -45,6 +46,36 @@ function feed(images: string[][]): string {
   <updated>2025-05-03T23:15:00+08:00</updated>
 ${entries.join('\n')}
 </feed>`;
+}
+
+/** An n-entry feed in the same shape as feed(); entry i has two allowed CDN images with distinct URLs. */
+function bigFeed(n: number): { xml: string; images: string[] } {
+  const images: string[] = [];
+  const entries = Array.from({ length: n }, (_, i) => {
+    const handle = `guide-${i + 1}`;
+    const srcs = [`https://cdn.shopify.com/s/files/1/0001/files/${handle}-a.jpg`, `https://cdn.shopify.com/s/files/1/0001/files/${handle}-b.png`];
+    images.push(...srcs);
+    const imgs = srcs.map((src, k) => `<img src="${src}" alt="Photo ${k + 1}">`).join('');
+    const html = `<p>Intro for <strong>${handle}</strong>.</p>${imgs}`;
+    const day = String(i + 1).padStart(2, '0');
+    return `  <entry>
+    <id>${ORIGIN}/blogs/guides/${2000 + i}</id>
+    <published>2025-01-${day}T10:00:00Z</published>
+    <updated>2025-01-${day}T10:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="${ORIGIN}/blogs/guides/${handle}"/>
+    <title>Guide ${i + 1}</title>
+    <author><name>Go Fitness Gear</name></author>
+    <content type="html">${esc(html)}</content>
+    <summary type="html">${esc(`<p>Summary of guide ${i + 1}.</p>`)}</summary>
+  </entry>`;
+  });
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xml:lang="en-US" xmlns="http://www.w3.org/2005/Atom">
+  <id>${ORIGIN}/blogs/guides</id>
+  <title>Go Fitness Gear - Guides</title>
+${entries.join('\n')}
+</feed>`;
+  return { xml, images };
 }
 
 const image = (bytes: number, type: string) => () => new Response(new Uint8Array(bytes), { headers: { 'content-type': type } });
@@ -167,6 +198,52 @@ describe('runShopifyBlogImport', () => {
     expect(await count('posts')).toBe(3);
     expect(put).toHaveBeenCalledTimes(2);
     expect(await count('media')).toBe(2);
+  });
+
+  it('imports 21 posts in chunks that each fit the per-request budget, then re-runs without growth', { timeout: 120_000 }, async () => {
+    const big = bigFeed(21);
+    const routes: Record<string, () => Response> = { [FEED_URL]: () => new Response(big.xml) };
+    for (const src of big.images) routes[src] = image(10, src.endsWith('.png') ? 'image/png' : 'image/jpeg');
+    const { fetch, calls } = mockFetch(routes);
+    const { storage } = fakeStorage();
+    const counter = countingD1(d1);
+    const db = new TenantDb(counter.d1, 'gfg');
+
+    const loop = async () => {
+      const results: Array<Extract<ShopifyBlogRunResult, { ok: true }>> = [];
+      let start: number | null = 0;
+      while (start !== null && results.length < 50) {
+        counter.reset();
+        const fetchesBefore = calls.length;
+        const result = await runShopifyBlogImport({ db, storage, fetch, origin: ORIGIN, blog: 'guides', dryRun: false, start });
+        if (!result.ok) throw new Error(result.error);
+        expect(counter.queries()).toBeLessThanOrEqual(40);
+        expect(calls.length - fetchesBefore).toBeLessThanOrEqual(40);
+        results.push(result);
+        start = result.next;
+      }
+      return results;
+    };
+
+    const first = await loop();
+    expect(first.length).toBeGreaterThanOrEqual(2);
+    expect(first[0].range.from).toBe(0);
+    for (const [i, result] of first.entries()) {
+      expect(result.range.total).toBe(21);
+      expect(result.range.to).toBeGreaterThan(result.range.from);
+      if (i > 0) expect(result.range.from).toBe(first[i - 1].range.to);
+    }
+    expect(first[first.length - 1].range.to).toBe(21);
+    expect(first[first.length - 1].next).toBeNull();
+    const published = await d1.prepare("SELECT COUNT(*) AS n FROM posts WHERE tenant_id = 'gfg' AND status = 'published'").first<{ n: number }>();
+    expect(published?.n).toBe(21);
+    expect(await count('media')).toBe(42);
+
+    const again = await loop();
+    expect(again.reduce((sum, r) => sum + r.counts.postsCreated, 0)).toBe(0);
+    expect(again.reduce((sum, r) => sum + r.counts.imagesCopied, 0)).toBe(0);
+    expect(await count('posts')).toBe(21);
+    expect(await count('media')).toBe(42);
   });
 
   it('dry run fetches only the feed and writes nothing', { timeout: 120_000 }, async () => {

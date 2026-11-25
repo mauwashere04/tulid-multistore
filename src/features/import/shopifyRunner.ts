@@ -3,7 +3,27 @@ import { withPublicId } from '../ids/publicId';
 import { slugify } from '../products/slug';
 import type { StorageProvider } from '../storage/provider';
 import type { TenantDb } from '../tenant/tenantDb';
-import { applyShopifyImport, parseShopifyCsv, type ImportApplyResult, type ImportRowError } from './shopifyCsv';
+import {
+  COLLECTION_QUERIES,
+  COLLECTIONS_INDEX_FETCHES,
+  LINK_PHASE_QUERIES,
+  PRODUCT_IMAGE_QUERIES,
+  PRODUCT_LINK_QUERIES,
+  PRODUCT_PHASE_QUERIES,
+  PRODUCT_UPSERT_QUERIES,
+  PRODUCT_VARIANT_QUERIES,
+  RequestBudget,
+  startCursor,
+  type Cost,
+  type ImportRange,
+} from './budget';
+import {
+  applyShopifyImport,
+  parseShopifyCsv,
+  type ImportApplyResult,
+  type ImportedProduct,
+  type ImportRowError,
+} from './shopifyCsv';
 
 export const MAX_IMAGE_BYTES = 5242880;
 export const ORIGIN_ERROR = 'Store host is not a Shopify host.';
@@ -22,6 +42,11 @@ export interface ShopifyRunOptions {
   csv: string;
   dryRun: boolean;
   currency?: string;
+  /**
+   * Apply only: the cursor to continue from (default 0; anything outside [0, 2 × products] is 0).
+   * 0..P-1 = products phase (images, products, gallery), P..2P-1 = links phase (collections to categories).
+   */
+  start?: number;
 }
 
 export interface ImageIssue {
@@ -48,6 +73,10 @@ export type ShopifyRunResult =
       apply: ImportApplyResult | null;
       imageIssues: ImageIssue[];
       warnings: string[];
+      /** Cursor units this request covered (total = 2 × products). */
+      range: ImportRange;
+      /** The cursor to continue from, or null when the import is finished. */
+      next: number | null;
     }
   | { ok: false; error: string; rowErrors: ImportRowError[] };
 
@@ -199,9 +228,23 @@ async function insertGalleryImage(db: TenantDb, productId: number, row: GalleryR
   );
 }
 
+/** Stored variants per product slug: the most VARIANT_DEACTIVATE statements a re-import can add for that product. */
+async function storedVariantCounts(db: TenantDb): Promise<Map<string, number>> {
+  const { results } = await db
+    .prepare(
+      `SELECT p.slug AS slug, COUNT(v.id) AS n FROM products p
+       JOIN product_variants v ON v.product_id = p.id AND v.tenant_id = :tenant
+       WHERE p.tenant_id = :tenant GROUP BY p.slug`,
+    )
+    .all<{ slug: string; n: number }>();
+  return new Map((results ?? []).map((row) => [row.slug, row.n]));
+}
+
 /**
  * Shopify import: parse the CSV, copy allowed images to storage, upsert products, then turn the shop's
  * collections into categories and link matching products. dryRun reads only: no put, no database writes.
+ * Apply works in chunks that fit one Workers Free request: cursor 0..P-1 imports products (images, product rows,
+ * gallery), cursor P..2P-1 links them to the collections' categories. Call again with `start: next` until next is null.
  */
 export async function runShopifyImport(options: ShopifyRunOptions): Promise<ShopifyRunResult> {
   const origin = shopifyOriginAllowed(options.origin);
@@ -213,19 +256,22 @@ export async function runShopifyImport(options: ShopifyRunOptions): Promise<Shop
 
   const warnings: string[] = [];
   const imageIssues: ImageIssue[] = [];
-  const collections = await loadCollections(options.fetch, origin, warnings);
   const counts: ShopifyRunCounts = {
     products: summary.productCount,
     variants: summary.variantCount,
     images: summary.imageCount,
     imagesCopied: 0,
     imagesSkipped: 0,
-    collections: collections.length,
+    collections: 0,
     categoriesCreated: 0,
     collectionLinks: 0,
   };
+  const productCount = products.length;
+  const total = productCount * 2;
 
   if (options.dryRun) {
+    const collections = await loadCollections(options.fetch, origin, warnings);
+    counts.collections = collections.length;
     for (const product of products) {
       for (const image of product.images) {
         if (!imageHostAllowed(image.src)) imageIssues.push({ url: image.src, message: IMAGE_HOST_ERROR });
@@ -233,14 +279,98 @@ export async function runShopifyImport(options: ShopifyRunOptions): Promise<Shop
     }
     const csvSlugs = new Set(products.map((product) => product.slug));
     counts.collectionLinks = collections.reduce((sum, c) => sum + c.productSlugs.filter((slug) => csvSlugs.has(slug)).length, 0);
-    return { ok: true, dryRun: true, counts, apply: null, imageIssues, warnings };
+    return { ok: true, dryRun: true, counts, apply: null, imageIssues, warnings, range: { from: 0, to: total, total }, next: null };
   }
 
+  const from = startCursor(options.start, total);
+  if (from === total) return { ok: true, dryRun: false, counts, apply: null, imageIssues, warnings, range: { from, to: from, total }, next: null };
+
   const { db, storage } = options;
+
+  if (from >= productCount) {
+    // Links phase: collections become categories, then a slice of products is linked to them.
+    const collections = await loadCollections(options.fetch, origin, warnings);
+    counts.collections = collections.length;
+    const budget = new RequestBudget({
+      queries: LINK_PHASE_QUERIES + COLLECTION_QUERIES * collections.length,
+      fetches: COLLECTIONS_INDEX_FETCHES + collections.length,
+    });
+    const ids = await productIdsBySlug(db);
+    const linksBySlug = new Map<string, Set<number>>();
+    for (const collection of collections) {
+      const slug = slugify(collection.handle);
+      if (!slug) continue;
+      const existing = await getCategoryBySlug(db, slug);
+      let categoryId: number;
+      if (existing) categoryId = existing.id;
+      else {
+        categoryId = await createCategory(db, { name: collection.title, slug, parent_id: null });
+        counts.categoriesCreated += 1;
+      }
+      for (const productSlug of collection.productSlugs) {
+        const set = linksBySlug.get(productSlug) ?? new Set<number>();
+        set.add(categoryId);
+        linksBySlug.set(productSlug, set);
+      }
+    }
+
+    let done = from - productCount;
+    for (const product of products.slice(done)) {
+      const productId = ids.get(product.slug);
+      const categoryIds = linksBySlug.get(product.slug);
+      if (productId == null || !categoryIds) {
+        done += 1;
+        continue;
+      }
+      // The exact cost depends on the product's current categories, which only categoriesForProduct reads.
+      if (!budget.fits({ queries: PRODUCT_LINK_QUERIES + categoryIds.size, fetches: 0 })) break;
+      const current = await categoriesForProduct(db, productId);
+      const merged = new Set([...current.map((category) => category.id), ...categoryIds]);
+      const cost: Cost = { queries: PRODUCT_LINK_QUERIES + merged.size, fetches: 0 };
+      if (!budget.fits(cost)) {
+        budget.spend({ queries: 1, fetches: 0 }); // the categoriesForProduct read already made
+        break;
+      }
+      budget.take(cost);
+      await setProductCategories(db, productId, [...merged]);
+      counts.collectionLinks += categoryIds.size;
+      done += 1;
+    }
+    const linkedTo = productCount + done;
+    return {
+      ok: true,
+      dryRun: false,
+      counts,
+      apply: null,
+      imageIssues,
+      warnings,
+      range: { from, to: linkedTo, total },
+      next: linkedTo < total ? linkedTo : null,
+    };
+  }
+
+  // Products phase: copy images, upsert products and write gallery rows for a slice. Collections wait for the links phase.
   const existingKeys = await importedImageKeys(db);
+  const storedVariants = await storedVariantCounts(db);
+  const budget = new RequestBudget({ queries: PRODUCT_PHASE_QUERIES, fetches: 0 });
+  const slice: ImportedProduct[] = [];
+  for (const product of products.slice(from)) {
+    const toCopy = product.images.filter(
+      (image) => imageHostAllowed(image.src) && !existingKeys.has(importImageKey(product.slug, image.position, image.src)),
+    ).length;
+    const variants = Math.max(1, product.variants.length) + (storedVariants.get(product.slug) ?? 0);
+    const cost: Cost = {
+      queries: PRODUCT_UPSERT_QUERIES + PRODUCT_VARIANT_QUERIES * variants + PRODUCT_IMAGE_QUERIES * toCopy,
+      fetches: toCopy,
+    };
+    if (!budget.fits(cost)) break;
+    budget.take(cost);
+    slice.push(product);
+  }
+
   const imageKeysByUrl = new Map<string, string>();
   const gallery: GalleryRow[] = [];
-  for (const product of products) {
+  for (const product of slice) {
     for (const image of product.images) {
       if (!imageHostAllowed(image.src)) {
         imageIssues.push({ url: image.src, message: IMAGE_HOST_ERROR });
@@ -265,38 +395,14 @@ export async function runShopifyImport(options: ShopifyRunOptions): Promise<Shop
     }
   }
 
-  const apply = await applyShopifyImport(db, products, { imageKeysByUrl });
+  const apply = await applyShopifyImport(db, slice, { imageKeysByUrl });
   const ids = await productIdsBySlug(db);
   for (const row of gallery) {
     const productId = ids.get(row.slug);
     if (productId != null) await insertGalleryImage(db, productId, row);
   }
 
-  const linksByProduct = new Map<number, Set<number>>();
-  for (const collection of collections) {
-    const slug = slugify(collection.handle);
-    if (!slug) continue;
-    const existing = await getCategoryBySlug(db, slug);
-    let categoryId: number;
-    if (existing) categoryId = existing.id;
-    else {
-      categoryId = await createCategory(db, { name: collection.title, slug, parent_id: null });
-      counts.categoriesCreated += 1;
-    }
-    for (const productSlug of collection.productSlugs) {
-      const productId = ids.get(productSlug);
-      if (productId == null) continue;
-      const set = linksByProduct.get(productId) ?? new Set<number>();
-      set.add(categoryId);
-      linksByProduct.set(productId, set);
-    }
-  }
-  for (const [productId, categoryIds] of linksByProduct) {
-    const current = await categoriesForProduct(db, productId);
-    const merged = new Set([...current.map((category) => category.id), ...categoryIds]);
-    await setProductCategories(db, productId, [...merged]);
-    counts.collectionLinks += categoryIds.size;
-  }
-
-  return { ok: true, dryRun: false, counts, apply, imageIssues, warnings };
+  // The products phase always stops at its own end (next = P), so the links phase starts in a fresh request.
+  const to = from + slice.length;
+  return { ok: true, dryRun: false, counts, apply, imageIssues, warnings, range: { from, to, total }, next: to };
 }

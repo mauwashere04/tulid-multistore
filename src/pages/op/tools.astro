@@ -34,6 +34,7 @@ let error = '';
 let inviteUrl = '';
 let importSlug = '';
 let importOrigin = '';
+let importCsv = '';
 let importResult: Extract<ShopifyRunResult, { ok: true }> | null = null;
 let importRowErrors: ImportRowError[] = [];
 let blogSlug = '';
@@ -43,6 +44,18 @@ let blogResult: Extract<ShopifyBlogRunResult, { ok: true }> | null = null;
 let redirectSlug = '';
 let redirectLines = '';
 let redirectResult: { rows: number; current: number } | null = null;
+
+/** The Continue cursor posted by an import form: a non-negative integer, else 0. */
+function startFrom(value: string): number {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 ? n : 0;
+}
+
+/** Mid-import notice for a chunked apply; null once the import is finished. */
+function continueNotice(result: { range: { from: number; to: number; total: number }; next: number | null }): string | null {
+  if (result.next === null) return null;
+  return `Imported ${result.range.from + 1}-${result.range.to} of ${result.range.total}. Press Continue to import the rest.`;
+}
 let redirectErrors: RedirectLineError[] = [];
 
 const stores = await listStores();
@@ -69,23 +82,28 @@ if (Astro.request.method === 'POST') {
   } else if (action === 'dry_run_import' || action === 'apply_import') {
     importSlug = str('slug');
     importOrigin = str('origin');
+    importCsv = String(form.get('csv') ?? '');
     const store = stores.find((s) => s.slug === importSlug && s.served);
     if (!store) error = 'Unknown store.';
     else {
+      const dryRun = action === 'dry_run_import';
       const res = await runShopifyImport({
         db: tenantDb({ id: store.slug, shard: DEFAULT_SHARD }),
         storage: createR2Storage(env.BUCKET, tenantStoragePrefix(store.slug)),
         fetch: (url, init) => fetch(url, init),
         origin: importOrigin,
-        csv: String(form.get('csv') ?? ''),
-        dryRun: action === 'dry_run_import',
+        csv: importCsv,
+        dryRun,
+        start: startFrom(str('start')), // ignored by a dry run
       });
       if (!res.ok) {
         error = res.error;
         importRowErrors = res.rowErrors;
       } else {
         importResult = res;
-        notice = res.dryRun ? `Dry run for ${store.slug} finished. Nothing was written.` : `Import into ${store.slug} finished.`;
+        notice =
+          continueNotice(res) ??
+          (res.dryRun ? `Dry run for ${store.slug} finished. Nothing was written.` : `Import into ${store.slug} finished.`);
       }
     }
   } else if (action === 'dry_run_blog_import' || action === 'apply_blog_import') {
@@ -95,18 +113,22 @@ if (Astro.request.method === 'POST') {
     const store = stores.find((s) => s.slug === blogSlug && s.served);
     if (!store) error = 'Unknown store.';
     else {
+      const dryRun = action === 'dry_run_blog_import';
       const res = await runShopifyBlogImport({
         db: tenantDb({ id: store.slug, shard: DEFAULT_SHARD }),
         storage: createR2Storage(env.BUCKET, tenantStoragePrefix(store.slug)),
         fetch: (url, init) => fetch(url, init),
         origin: blogOrigin,
         blog: blogHandle,
-        dryRun: action === 'dry_run_blog_import',
+        dryRun,
+        start: startFrom(str('start')), // ignored by a dry run
       });
       if (!res.ok) error = res.error;
       else {
         blogResult = res;
-        notice = res.dryRun ? `Blog dry run for ${store.slug} finished. Nothing was written.` : `Blog import into ${store.slug} finished.`;
+        notice =
+          continueNotice(res) ??
+          (res.dryRun ? `Blog dry run for ${store.slug} finished. Nothing was written.` : `Blog import into ${store.slug} finished.`);
       }
     }
   } else if (action === 'dry_run_redirects' || action === 'apply_redirects') {
@@ -197,11 +219,19 @@ const inviteStores = stores.filter((s) => s.served || s.source === 'mock');
         <TextInput id="import-origin" name="origin" label="Shopify store" required value={importOrigin} placeholder="https://your-shop.myshopify.com" />
         <label class="f" for="import-csv">
           <span class="lb">Products CSV (Shopify export)</span>
-          <textarea class="in" id="import-csv" name="csv" rows="6" required></textarea>
+          <textarea class="in" id="import-csv" name="csv" rows="6" required>{importCsv}</textarea>
         </label>
         <div class="ph acts">
           <Button type="submit" variant="secondary" name="action" value="dry_run_import">Dry run</Button>
           <Button type="submit" name="action" value="apply_import">Import</Button>
+          {
+            importResult && importResult.next !== null && (
+              <>
+                <input type="hidden" name="start" value={importResult.next} />
+                <Button type="submit" name="action" value="apply_import">Continue</Button>
+              </>
+            )
+          }
         </div>
       </form>
       {
@@ -253,6 +283,14 @@ const inviteStores = stores.filter((s) => s.served || s.source === 'mock');
         <div class="ph acts">
           <Button type="submit" variant="secondary" name="action" value="dry_run_blog_import">Dry run</Button>
           <Button type="submit" name="action" value="apply_blog_import">Import posts</Button>
+          {
+            blogResult && blogResult.next !== null && (
+              <>
+                <input type="hidden" name="start" value={blogResult.next} />
+                <Button type="submit" name="action" value="apply_blog_import">Continue</Button>
+              </>
+            )
+          }
         </div>
       </form>
       {

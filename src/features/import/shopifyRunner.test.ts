@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { D1Database } from '@cloudflare/workers-types';
+import { countingD1 } from '../../../test/helpers/counting-d1';
 import { openPoolDb } from '../../../test/helpers/pool-db';
 import type { StorageProvider } from '../storage/provider';
 import { TenantDb } from '../tenant/tenantDb';
@@ -11,6 +12,7 @@ import {
   runShopifyImport,
   shopifyOriginAllowed,
   type FetchLike,
+  type ShopifyRunResult,
 } from './shopifyRunner';
 
 const ORIGIN = 'https://gfg-test.myshopify.com';
@@ -23,6 +25,44 @@ function twoProductCsv(imageA: string, imageB: string): string {
     `alpha,Alpha Tee,10.00,${imageA},${imageA ? '1' : ''}`,
     `beta,Beta Cap,12.50,${imageB},${imageB ? '1' : ''}`,
   ].join('\n');
+}
+
+/** h01..h12: h01-h08 with 3 variants, h09-h12 with 4 (40 variant rows), one allowed image per handle. */
+const BIG_HANDLES = Array.from({ length: 12 }, (_, i) => `h${String(i + 1).padStart(2, '0')}`);
+const bigImage = (handle: string) => `https://cdn.shopify.com/s/files/1/${handle}.jpg`;
+
+function twelveProductCsv(): string {
+  const rows = ['Handle,Title,Option1 Name,Option1 Value,Variant Price,Image Src,Image Position'];
+  BIG_HANDLES.forEach((handle, i) => {
+    const sizes = i < 8 ? ['S', 'M', 'L'] : ['S', 'M', 'L', 'XL'];
+    sizes.forEach((size, k) => {
+      rows.push(k === 0 ? `${handle},Product ${handle},Size,${size},10.00,${bigImage(handle)},1` : `${handle},,,${size},10.00,,`);
+    });
+  });
+  return rows.join('\n');
+}
+
+const BIG_COLLECTIONS: Record<string, string[]> = {
+  k1: BIG_HANDLES.slice(0, 6),
+  k2: BIG_HANDLES.slice(6),
+  k3: BIG_HANDLES.filter((_, i) => i % 2 === 0),
+  k4: BIG_HANDLES.filter((_, i) => i % 2 === 1),
+  k5: ['h01', 'h12'],
+};
+
+type OkRun = Extract<ShopifyRunResult, { ok: true }>;
+
+/** Run a chunked apply from cursor 0, passing next back in until it is null. */
+async function applyAll(run: (start: number) => Promise<ShopifyRunResult>): Promise<OkRun[]> {
+  const results: OkRun[] = [];
+  let start: number | null = 0;
+  while (start !== null && results.length < 50) {
+    const result = await run(start);
+    if (!result.ok) throw new Error(result.error);
+    results.push(result);
+    start = result.next;
+  }
+  return results;
 }
 
 function json(body: unknown): Response {
@@ -41,12 +81,12 @@ const COLLECTION_PRODUCTS: Record<string, string[]> = {
   c5: ['alpha'],
 };
 
-function collectionRoutes(): Record<string, () => Response> {
+function collectionRoutes(collectionProducts: Record<string, string[]> = COLLECTION_PRODUCTS): Record<string, () => Response> {
   const routes: Record<string, () => Response> = {
     [`${ORIGIN}/collections.json`]: () =>
-      json({ collections: Object.keys(COLLECTION_PRODUCTS).map((handle) => ({ title: `Collection ${handle}`, handle })) }),
+      json({ collections: Object.keys(collectionProducts).map((handle) => ({ title: `Collection ${handle}`, handle })) }),
   };
-  for (const [handle, products] of Object.entries(COLLECTION_PRODUCTS)) {
+  for (const [handle, products] of Object.entries(collectionProducts)) {
     routes[`${ORIGIN}/collections/${handle}/products.json`] = () => json({ products: products.map((h) => ({ handle: h })) });
   }
   return routes;
@@ -181,7 +221,8 @@ describe('runShopifyImport', () => {
     const db = new TenantDb(d1, 'gfg');
     const { fetch } = mockFetch({ ...collectionRoutes(), [IMG_A]: () => image(10), [IMG_B]: () => image(10) });
     const { storage, put } = fakeStorage();
-    const run = () => runShopifyImport({ db, storage, fetch, origin: ORIGIN, csv: twoProductCsv(IMG_A, IMG_B), dryRun: false });
+    const run = async (): Promise<ShopifyRunResult> =>
+      (await applyAll((start) => runShopifyImport({ db, storage, fetch, origin: ORIGIN, csv: twoProductCsv(IMG_A, IMG_B), dryRun: false, start })))[0];
 
     const first = await run();
     if (!first.ok) throw new Error(first.error);
@@ -201,5 +242,59 @@ describe('runShopifyImport', () => {
     expect(await count('product_categories')).toBe(7);
     expect(put).toHaveBeenCalledTimes(2);
     expect(await count('product_images')).toBe(2);
+  });
+
+  it('imports 12 products and their collections in chunks that each fit the per-request budget', { timeout: 120_000 }, async () => {
+    const routes = collectionRoutes(BIG_COLLECTIONS);
+    for (const handle of BIG_HANDLES) routes[bigImage(handle)] = () => image(10);
+    const { fetch, calls } = mockFetch(routes);
+    const { storage } = fakeStorage();
+    const counter = countingD1(d1);
+    const db = new TenantDb(counter.d1, 'gfg');
+    const csv = twelveProductCsv();
+
+    const loop = () =>
+      applyAll(async (start) => {
+        counter.reset();
+        const fetchesBefore = calls.length;
+        const result = await runShopifyImport({ db, storage, fetch, origin: ORIGIN, csv, dryRun: false, start });
+        expect(counter.queries()).toBeLessThanOrEqual(40);
+        expect(calls.length - fetchesBefore).toBeLessThanOrEqual(40);
+        return result;
+      });
+    const links = async () => {
+      const { results } = await d1
+        .prepare(
+          `SELECT c.slug AS category, p.slug AS product FROM product_categories pc
+           JOIN categories c ON c.id = pc.category_id JOIN products p ON p.id = pc.product_id
+           WHERE pc.tenant_id = 'gfg' ORDER BY c.slug, p.slug`,
+        )
+        .all<{ category: string; product: string }>();
+      return results.map((row) => `${row.category}:${row.product}`);
+    };
+    const expectedLinks = Object.entries(BIG_COLLECTIONS)
+      .flatMap(([category, handles]) => handles.map((handle) => `${category}:${handle}`))
+      .sort();
+
+    const first = await loop();
+    expect(first.length).toBeGreaterThanOrEqual(2);
+    expect(first[0].range.from).toBe(0);
+    for (const [i, result] of first.entries()) {
+      expect(result.range.total).toBe(24);
+      if (i > 0) expect(result.range.from).toBe(first[i - 1].range.to);
+    }
+    expect(first[first.length - 1].range.to).toBe(24);
+    expect(await count('products')).toBe(12);
+    expect(await count('product_variants')).toBe(40);
+    expect(await count('product_images')).toBe(12);
+    expect(await count('categories')).toBe(5);
+    expect(await links()).toEqual(expectedLinks);
+
+    const again = await loop();
+    expect(again.reduce((sum, r) => sum + (r.apply?.productsCreated ?? 0), 0)).toBe(0);
+    expect(again.reduce((sum, r) => sum + r.counts.imagesCopied, 0)).toBe(0);
+    expect(await count('products')).toBe(12);
+    expect(await count('product_images')).toBe(12);
+    expect(await links()).toEqual(expectedLinks);
   });
 });
