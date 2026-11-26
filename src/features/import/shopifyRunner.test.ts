@@ -297,4 +297,71 @@ describe('runShopifyImport', () => {
     expect(await count('product_images')).toBe(12);
     expect(await links()).toEqual(expectedLinks);
   });
+
+  it('creates 25 categories and links within the per-request budget', { timeout: 120_000 }, async () => {
+    const collections: Record<string, string[]> = {};
+    for (let n = 1; n <= 25; n += 1) {
+      collections[`k${String(n).padStart(2, '0')}`] = [BIG_HANDLES[(n - 1) % 12], BIG_HANDLES[n % 12]];
+    }
+    const routes = collectionRoutes(collections);
+    for (const handle of BIG_HANDLES) routes[bigImage(handle)] = () => image(10);
+    const { fetch, calls } = mockFetch(routes);
+    const { storage } = fakeStorage();
+    const counter = countingD1(d1);
+    const db = new TenantDb(counter.d1, 'gfg');
+    const csv = twelveProductCsv();
+
+    const loop = () =>
+      applyAll(async (start) => {
+        counter.reset();
+        const fetchesBefore = calls.length;
+        const result = await runShopifyImport({ db, storage, fetch, origin: ORIGIN, csv, dryRun: false, start });
+        expect(counter.queries()).toBeLessThanOrEqual(40);
+        expect(calls.length - fetchesBefore).toBeLessThanOrEqual(40);
+        return result;
+      });
+    const links = async () => {
+      const { results } = await d1
+        .prepare(
+          `SELECT c.slug AS category, p.slug AS product FROM product_categories pc
+           JOIN categories c ON c.id = pc.category_id JOIN products p ON p.id = pc.product_id
+           WHERE pc.tenant_id = 'gfg' ORDER BY c.slug, p.slug`,
+        )
+        .all<{ category: string; product: string }>();
+      return results.map((row) => `${row.category}:${row.product}`).sort();
+    };
+    const expectedLinks = Object.entries(collections)
+      .flatMap(([category, handles]) => handles.map((handle) => `${category}:${handle}`))
+      .sort();
+    expect(expectedLinks).toHaveLength(50);
+
+    await loop();
+    expect(await count('products')).toBe(12);
+    expect(await count('categories')).toBe(25);
+    expect(await links()).toEqual(expectedLinks);
+
+    const again = await loop();
+    expect(again.reduce((sum, r) => sum + r.counts.categoriesCreated, 0)).toBe(0);
+    expect(await links()).toEqual(expectedLinks);
+  });
+
+  it('warns in a dry run when the shop has more collections than one request can read', { timeout: 120_000 }, async () => {
+    const dryRun = async (n: number): Promise<ShopifyRunResult> => {
+      const collections: Record<string, string[]> = {};
+      for (let i = 1; i <= n; i += 1) collections[`k${String(i).padStart(2, '0')}`] = ['alpha'];
+      const { fetch } = mockFetch(collectionRoutes(collections));
+      const { storage } = fakeStorage();
+      return runShopifyImport({ db: new TenantDb(d1, 'gfg'), storage, fetch, origin: ORIGIN, csv: twoProductCsv(IMG_A, IMG_B), dryRun: true });
+    };
+
+    const forty = await dryRun(40);
+    if (!forty.ok) throw new Error(forty.error);
+    expect(forty.warnings).toContain(
+      'The shop has 40 collections; one request can read at most 39. Linking may go over the Workers Free limit.',
+    );
+
+    const thirtyNine = await dryRun(39);
+    if (!thirtyNine.ok) throw new Error(thirtyNine.error);
+    expect(thirtyNine.warnings.filter((warning) => warning.startsWith('The shop has'))).toEqual([]);
+  });
 });

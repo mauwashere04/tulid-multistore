@@ -79,7 +79,7 @@ if (Astro.request.method === 'POST') {
     const res = await revokeInvite(str('slug'), str('nonce'), operator, Astro.request);
     if (res.ok) notice = 'Invitation revoked.';
     else error = res.error ?? 'Could not revoke.';
-  } else if (action === 'dry_run_import' || action === 'apply_import') {
+  } else if (action === 'dry_run_import' || action === 'apply_import' || action === 'continue_import') {
     importSlug = str('slug');
     importOrigin = str('origin');
     importCsv = String(form.get('csv') ?? '');
@@ -94,7 +94,8 @@ if (Astro.request.method === 'POST') {
         origin: importOrigin,
         csv: importCsv,
         dryRun,
-        start: startFrom(str('start')), // ignored by a dry run
+        // Import restarts from 0; only Continue carries the posted cursor. A dry run ignores start.
+        start: action === 'continue_import' ? startFrom(str('start')) : 0,
       });
       if (!res.ok) {
         error = res.error;
@@ -102,11 +103,13 @@ if (Astro.request.method === 'POST') {
       } else {
         importResult = res;
         notice =
-          continueNotice(res) ??
-          (res.dryRun ? `Dry run for ${store.slug} finished. Nothing was written.` : `Import into ${store.slug} finished.`);
+          !res.dryRun && res.next !== null && res.range.to === res.range.from
+            ? `Created ${res.counts.categoriesCreated} categories so far. Press Continue to import the rest.`
+            : (continueNotice(res) ??
+              (res.dryRun ? `Dry run for ${store.slug} finished. Nothing was written.` : `Import into ${store.slug} finished.`));
       }
     }
-  } else if (action === 'dry_run_blog_import' || action === 'apply_blog_import') {
+  } else if (action === 'dry_run_blog_import' || action === 'apply_blog_import' || action === 'continue_blog_import') {
     blogSlug = str('slug');
     blogOrigin = str('origin');
     blogHandle = str('blog') || 'guides';
@@ -121,7 +124,8 @@ if (Astro.request.method === 'POST') {
         origin: blogOrigin,
         blog: blogHandle,
         dryRun,
-        start: startFrom(str('start')), // ignored by a dry run
+        // Import posts restarts from 0; only Continue carries the posted cursor. A dry run ignores start.
+        start: action === 'continue_blog_import' ? startFrom(str('start')) : 0,
       });
       if (!res.ok) error = res.error;
       else {
@@ -228,7 +232,7 @@ const inviteStores = stores.filter((s) => s.served || s.source === 'mock');
             importResult && importResult.next !== null && (
               <>
                 <input type="hidden" name="start" value={importResult.next} />
-                <Button type="submit" name="action" value="apply_import">Continue</Button>
+                <Button type="submit" name="action" value="continue_import">Continue</Button>
               </>
             )
           }
@@ -287,7 +291,7 @@ const inviteStores = stores.filter((s) => s.served || s.source === 'mock');
             blogResult && blogResult.next !== null && (
               <>
                 <input type="hidden" name="start" value={blogResult.next} />
-                <Button type="submit" name="action" value="apply_blog_import">Continue</Button>
+                <Button type="submit" name="action" value="continue_blog_import">Continue</Button>
               </>
             )
           }

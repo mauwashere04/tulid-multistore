@@ -1,12 +1,13 @@
-import { createCategory, categoriesForProduct, getCategoryBySlug, setProductCategories } from '../categories/db';
+import { createCategory, categoriesForProduct, listCategories, setProductCategories } from '../categories/db';
 import { withPublicId } from '../ids/publicId';
 import { slugify } from '../products/slug';
 import type { StorageProvider } from '../storage/provider';
 import type { TenantDb } from '../tenant/tenantDb';
 import {
-  COLLECTION_QUERIES,
+  CATEGORY_CREATE_QUERIES,
   COLLECTIONS_INDEX_FETCHES,
   LINK_PHASE_QUERIES,
+  MAX_COLLECTIONS,
   PRODUCT_IMAGE_QUERIES,
   PRODUCT_LINK_QUERIES,
   PRODUCT_PHASE_QUERIES,
@@ -181,6 +182,15 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+/** Warns when reading every collection takes more fetches than one request allows. */
+function warnTooManyCollections(collections: Collection[], warnings: string[]): void {
+  if (collections.length > MAX_COLLECTIONS) {
+    warnings.push(
+      `The shop has ${collections.length} collections; one request can read at most ${MAX_COLLECTIONS}. Linking may go over the Workers Free limit.`,
+    );
+  }
+}
+
 async function loadCollections(fetchFn: FetchLike, origin: string, warnings: string[]): Promise<Collection[]> {
   const body = await fetchJson(fetchFn, `${origin}/collections.json`);
   if (!isRecord(body) || !Array.isArray(body.collections)) {
@@ -272,6 +282,7 @@ export async function runShopifyImport(options: ShopifyRunOptions): Promise<Shop
   if (options.dryRun) {
     const collections = await loadCollections(options.fetch, origin, warnings);
     counts.collections = collections.length;
+    warnTooManyCollections(collections, warnings);
     for (const product of products) {
       for (const image of product.images) {
         if (!imageHostAllowed(image.src)) imageIssues.push({ url: image.src, message: IMAGE_HOST_ERROR });
@@ -291,20 +302,27 @@ export async function runShopifyImport(options: ShopifyRunOptions): Promise<Shop
     // Links phase: collections become categories, then a slice of products is linked to them.
     const collections = await loadCollections(options.fetch, origin, warnings);
     counts.collections = collections.length;
+    warnTooManyCollections(collections, warnings);
     const budget = new RequestBudget({
-      queries: LINK_PHASE_QUERIES + COLLECTION_QUERIES * collections.length,
+      queries: LINK_PHASE_QUERIES,
       fetches: COLLECTIONS_INDEX_FETCHES + collections.length,
     });
     const ids = await productIdsBySlug(db);
+    const categoryIdsBySlug = new Map((await listCategories(db)).map((category) => [category.slug, category.id]));
     const linksBySlug = new Map<string, Set<number>>();
+    const createCost: Cost = { queries: CATEGORY_CREATE_QUERIES, fetches: 0 };
     for (const collection of collections) {
       const slug = slugify(collection.handle);
       if (!slug) continue;
-      const existing = await getCategoryBySlug(db, slug);
-      let categoryId: number;
-      if (existing) categoryId = existing.id;
-      else {
+      let categoryId = categoryIdsBySlug.get(slug);
+      if (categoryId === undefined) {
+        // Each missing category is a unit; if one does not fit, the categories made so far are this request's progress.
+        if (!budget.fits(createCost)) {
+          return { ok: true, dryRun: false, counts, apply: null, imageIssues, warnings, range: { from, to: from, total }, next: from };
+        }
+        budget.take(createCost);
         categoryId = await createCategory(db, { name: collection.title, slug, parent_id: null });
+        categoryIdsBySlug.set(slug, categoryId);
         counts.categoriesCreated += 1;
       }
       for (const productSlug of collection.productSlugs) {

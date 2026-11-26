@@ -264,4 +264,23 @@ describe('runShopifyBlogImport', () => {
     expect(await count('posts')).toBe(0);
     expect(await count('media')).toBe(0);
   });
+
+  it('dry run warns about a post with more images than one request can copy', { timeout: 120_000 }, async () => {
+    const images = (n: number) => Array.from({ length: n }, (_, i) => `https://cdn.shopify.com/s/files/1/0001/files/big-${i + 1}.jpg`);
+    const dryRun = async (n: number): Promise<ShopifyBlogRunResult> => {
+      const { fetch } = mockFetch({ [FEED_URL]: () => new Response(feed([images(n), [], []])) });
+      const { storage } = fakeStorage();
+      return run(fetch, storage, true);
+    };
+
+    const seventeen = await dryRun(17);
+    if (!seventeen.ok) throw new Error(seventeen.error);
+    expect(seventeen.warnings).toContain(
+      'alpha-guide has 17 images; one request can copy at most 16. Importing it may go over the Workers Free limit.',
+    );
+
+    const sixteen = await dryRun(16);
+    if (!sixteen.ok) throw new Error(sixteen.error);
+    expect(sixteen.warnings.filter((warning) => warning.includes('images; one request'))).toEqual([]);
+  });
 });

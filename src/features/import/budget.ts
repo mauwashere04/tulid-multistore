@@ -37,12 +37,20 @@ export const PRODUCT_IMAGE_QUERIES = 1;
 
 /** Links phase, fixed per request: collections.json (one fetch per collection's products.json is added on top). */
 export const COLLECTIONS_INDEX_FETCHES = 1;
-/** Links phase, fixed per request: productIdsBySlug. */
-export const LINK_PHASE_QUERIES = 1;
-/** Links phase, fixed per collection: getCategoryBySlug + createCategory. */
-export const COLLECTION_QUERIES = 2;
+/** Links phase, fixed per request: productIdsBySlug + listCategories. */
+export const LINK_PHASE_QUERIES = 2;
+/** Links phase, per missing category: createCategory. */
+export const CATEGORY_CREATE_QUERIES = 1;
 /** Links phase, per product: categoriesForProduct + setProductCategories' DELETE (one INSERT per merged category on top). */
 export const PRODUCT_LINK_QUERIES = 2;
+
+/** Blog: the most allowed images one post can have and still fit a request on its own. */
+export const BLOG_MAX_IMAGES_PER_POST = Math.min(
+  Math.floor((REQUEST_BUDGET.queries - BLOG_POST_QUERIES) / BLOG_IMAGE_QUERIES),
+  REQUEST_BUDGET.fetches - BLOG_FEED_FETCHES,
+);
+/** Links phase: the most collections one request can read (collections.json plus one products.json each). */
+export const MAX_COLLECTIONS = REQUEST_BUDGET.fetches - COLLECTIONS_INDEX_FETCHES;
 
 /** Tracks one request's spend. The first unit of a chunk is always taken, so every request makes progress. */
 export class RequestBudget {

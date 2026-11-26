@@ -8,6 +8,7 @@ import type { TenantDb } from '../tenant/tenantDb';
 import {
   BLOG_FEED_FETCHES,
   BLOG_IMAGE_QUERIES,
+  BLOG_MAX_IMAGES_PER_POST,
   BLOG_POST_QUERIES,
   RequestBudget,
   startCursor,
@@ -236,13 +237,18 @@ export async function runShopifyBlogImport(options: ShopifyBlogRunOptions): Prom
   let to = from;
 
   for (const entry of entries.slice(from)) {
+    const allowed = entry.images.filter((image) => imageHostAllowed(image.src)).length;
     if (!options.dryRun) {
-      const allowed = entry.images.filter((image) => imageHostAllowed(image.src)).length;
       const cost: Cost = { queries: BLOG_POST_QUERIES + BLOG_IMAGE_QUERIES * allowed, fetches: allowed };
       if (!budget.fits(cost)) break;
       budget.take(cost);
     }
     to += 1;
+    if (allowed > BLOG_MAX_IMAGES_PER_POST) {
+      warnings.push(
+        `${entry.handle} has ${allowed} images; one request can copy at most ${BLOG_MAX_IMAGES_PER_POST}. Importing it may go over the Workers Free limit.`,
+      );
+    }
 
     const existing = await getPostBySlug(db, entry.handle);
     if (existing) existingSlugs.push(entry.handle);
