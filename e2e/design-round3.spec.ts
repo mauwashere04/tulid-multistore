@@ -294,13 +294,13 @@ test.describe('store dashboard', () => {
       await page.getByRole('button', { name: 'Sign in', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible();
       await expect(page.getByText(`Your store is live at ${A.host.replace(/:\d+$/, '')}`)).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Get ready for your first sale' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Set up your store' })).toBeVisible();
       await expect(page.getByText(/\d+ of \d+ done/)).toBeVisible();
       await expect(page.getByText('No orders yet.')).toBeVisible();
       await expect(page.getByText('Your first sale will show here')).toBeVisible();
       await expect(page.getByRole('link', { name: 'Add product', exact: true })).toHaveCount(0);
       await expect(page.getByText('No real payment method configured')).toHaveCount(0);
-      await expect(page.getByRole('link', { name: 'Set up payments' })).toHaveClass(/btn-p/);
+      await expect(page.getByRole('link', { name: 'Add your logo' })).toHaveClass(/btn-p/);
       const freshWide = await shot(page, 1440);
       await page.setViewportSize({ width: 390, height: 844 });
       await expect(page.locator('.top .ttl')).toHaveText('Home');

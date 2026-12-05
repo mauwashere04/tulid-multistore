@@ -18,6 +18,8 @@ export interface OpStoreRow {
   currency: string;
   created: string;
   canJump: boolean;
+  /** Owner setup guide, for example "Owner guide 64%". Omitted when it was not loaded. */
+  setup?: string;
 }
 interface ProductRow {
   id: string;
@@ -103,7 +105,10 @@ function stockCell(qty: number): { cls: string; text: string } {
                       </td>
                       <td class="s2">{row.owner || 'No owner yet'}</td>
                       <td class="lp hm">{row.plan}</td>
-                      <td class="st"><span class:list={['chip', tone(row)]}>{row.status}</span></td>
+                      <td class="st">
+                        <span class:list={['chip', tone(row)]}>{row.status}</span>
+                        {row.setup && <div class="s2">{row.setup}</div>}
+                      </td>
                       <td class="n money">
                         <span>{row.sales}</span>
                         <div class="s2">{row.orders} · {row.currency}</div>

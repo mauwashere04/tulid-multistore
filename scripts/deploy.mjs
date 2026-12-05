@@ -22,14 +22,14 @@ console.log(`Deploying theme: ${theme.id} (from ${theme.source})`);
 
 
 function run(command, args) {
-  // Windows installs npm's runner as npx.cmd. spawnSync does not add that
-  // extension, so `npx` throws ENOENT. Call the shim directly. shell:true
-  // would also find it, and would concatenate the arguments unsafely.
-  const executable = command === 'npx' && process.platform === 'win32' ? 'npx.cmd' : command;
-  const result = spawnSync(executable, args, {
+  // Node 24 rejects spawning .cmd/.bat without a shell (EINVAL on npx.cmd).
+  // Leave the command as npx and set shell only on Windows. Args are fixed
+  // literals, so the shell does not concatenate untrusted input.
+  const result = spawnSync(command, args, {
     cwd: root,
     env: process.env,
     stdio: 'inherit',
+    shell: process.platform === 'win32',
   });
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);

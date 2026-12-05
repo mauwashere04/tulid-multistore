@@ -1,0 +1,127 @@
+---
+import { adminApiPath } from '../../config/addressing';
+import { SETUP_STEPS } from '../../features/onboarding/content';
+import type { GuideState, Progress, StepStatus } from '../../features/onboarding/progress';
+import Button from './Button.astro';
+
+interface Props {
+  progress: Progress;
+  state: GuideState;
+}
+
+const { progress, state } = Astro.props;
+const action = adminApiPath('/onboarding');
+const skipped = progress.steps.filter((step) => step.status === 'skipped').length;
+const statusOf = new Map(progress.steps.map((step) => [step.id, step.status]));
+const statusFor = (id: string): StepStatus => statusOf.get(id) ?? 'todo';
+---
+
+<section id="setup-guide" class="card ready">
+  <div class="card-h">
+    <h2>Set up your store</h2>
+    <form method="POST" action={action}>
+      <input type="hidden" name="_action" value="hide" />
+      <Button type="submit" variant="ghost" size="sm">Hide guide</Button>
+    </form>
+  </div>
+  <div class="card-b">
+    <div
+      class="prog"
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={progress.total}
+      aria-valuenow={progress.done}
+      aria-label={`${progress.done} of ${progress.total} steps done`}
+    >
+      <i style={`width:${progress.percent}%`}></i>
+    </div>
+    <p class="prog-n">
+      {progress.done} of {progress.total} done
+      {skipped > 0 && <span>{skipped} skipped</span>}
+    </p>
+    <ol class="steps">
+      {
+        SETUP_STEPS.map((step) => {
+          const status = statusFor(step.id);
+          const open = step.id === progress.firstOpenId;
+          const marked = step.manual && state.manualDone.includes(step.id) && status === 'done';
+          return (
+            <li class={status === 'done' ? 'done' : undefined}>
+              <span>
+                <b>
+                  {step.title}
+                  {status === 'done' && <span class="badge">Done</span>}
+                </b>
+                <span>{step.why}</span>
+              </span>
+              <Button
+                href={step.href()}
+                variant={open ? 'primary' : 'secondary'}
+                size="sm"
+                label={step.title}
+                target={step.blank ? '_blank' : undefined}
+                rel={step.blank ? 'noopener' : undefined}
+              >
+                {step.doIt}
+              </Button>
+              <details open={open || undefined}>
+                <summary>How to</summary>
+                <ol>
+                  {step.howTo.map((line) => <li>{line}</li>)}
+                </ol>
+                {
+                  step.media?.kind === 'video' && (
+                    <video src={step.media.src} controls>
+                      {step.media.caption}
+                    </video>
+                  )
+                }
+                {
+                  step.media?.kind === 'image' && (
+                    <img src={step.media.src} alt={step.media.caption} />
+                  )
+                }
+                {
+                  step.media ? (
+                    <p class="setup-slot">{step.media.caption}</p>
+                  ) : (
+                    <p class="setup-slot">Video walkthrough coming soon</p>
+                  )
+                }
+                <div class="setup-actions">
+                  {
+                    step.manual && status === 'todo' && (
+                      <form method="POST" action={action}>
+                        <input type="hidden" name="_action" value="done" />
+                        <input type="hidden" name="step" value={step.id} />
+                        <Button type="submit" variant="ghost" size="sm">Mark done</Button>
+                      </form>
+                    )
+                  }
+                  {
+                    step.canSkip && status === 'todo' && (
+                      <form method="POST" action={action}>
+                        <input type="hidden" name="_action" value="skip" />
+                        <input type="hidden" name="step" value={step.id} />
+                        <Button type="submit" variant="ghost" size="sm">Skip step</Button>
+                      </form>
+                    )
+                  }
+                  {
+                    (marked || status === 'skipped') && (
+                      <form method="POST" action={action}>
+                        <input type="hidden" name="_action" value="undo" />
+                        <input type="hidden" name="step" value={step.id} />
+                        <Button type="submit" variant="ghost" size="sm">Undo</Button>
+                      </form>
+                    )
+                  }
+                </div>
+              </details>
+            </li>
+          );
+        })
+      }
+    </ol>
+  </div>
+</section>

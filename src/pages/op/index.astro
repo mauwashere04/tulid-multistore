@@ -25,8 +25,12 @@ import {
   startJump,
 } from '../../features/platform/actions';
 import { type Job, type StoreFieldErrors } from '../../features/platform/provision';
-import { platformDb } from '../../features/tenant/context';
-import { listTenants } from '../../features/tenant/registry';
+import { parseStoreSettings, STORE_SETTINGS_SQL } from '../../features/settings/db';
+import { loadSetupFacts } from '../../features/onboarding/facts';
+import { computeProgress } from '../../features/onboarding/progress';
+import { parseGuideState } from '../../features/onboarding/state';
+import { platformDb, tenantDb } from '../../features/tenant/context';
+import { DEFAULT_SHARD, listTenants } from '../../features/tenant/registry';
 import PlatformLayout from '../../layouts/PlatformLayout.astro';
 
 // The platform dashboard. The middleware has already required an operator session (role platform) on the platform
@@ -163,6 +167,11 @@ const formatCreated = (value: string) => {
   return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date);
 };
 
+// Workers Free allows about 50 D1 queries per request. storeWindow already uses 2 per store.
+// The percent adds 2 more (the settings read and the facts statement), so only the first
+// 10 stores get a percent. Later rows show nothing, or the request would run out of queries.
+const SETUP_PERCENT_STORE_CAP = 10;
+
 let rows: OpStoreRow[] = [];
 let facts: StoreFact[] = [];
 if (!showLoading && !showEmpty && !loadError) {
@@ -182,10 +191,18 @@ if (!showLoading && !showEmpty && !loadError) {
       salesCents: window.salesCents,
       name: tenant?.name || store.slug,
     }));
-    rows = loaded.map(({ store, window, tenant }) => {
+    rows = await Promise.all(loaded.map(async ({ store, window, tenant }, index) => {
       const name = tenant?.name || store.slug;
       const view = statusView(store.status);
       const address = store.hostnames.length > 0 ? store.hostnames.join(', ') : `none · /s/${store.urlSlug}`;
+      let setup: string | undefined;
+      if (index < SETUP_PERCENT_STORE_CAP) {
+        try {
+          setup = await ownerGuidePercent(store.slug, tenant?.hostnames.length ?? 0);
+        } catch (percentError) {
+          console.error('owner guide percent:', percentError instanceof Error ? percentError.message : percentError);
+        }
+      }
       return {
         slug: store.slug,
         name,
@@ -202,8 +219,9 @@ if (!showLoading && !showEmpty && !loadError) {
         currency: store.currency.toUpperCase(),
         created: formatCreated(tenant?.createdAt || store.createdAt),
         canJump: store.served && store.status === 'active',
+        setup,
       };
-    });
+    }));
   } catch (err) {
     console.error('operator dashboard:', err instanceof Error ? err.message : err);
     loadError = 'Could not load stores. Refresh the page.';
@@ -220,9 +238,28 @@ const statusOptions = [
   { value: 'suspended', label: 'Suspended' },
 ];
 const emptySteps = [
-  { title: 'Name the store and its owner', detail: 'The owner gets an invitation to set a password.' },
-  { title: 'Leave the domain empty to start', detail: 'The store is served at /s/your-slug until a domain is added.' },
+  {
+    title: 'Create the site',
+    detail: 'Name the store, its owner email and its currency. Leave the domain empty to start; the store is served at /s/your-slug until a domain is added.',
+  },
+  {
+    title: 'Send the owner their invitation',
+    detail: 'The link is shown once after you create the site. Copy it to the owner. Use Resend from the store row if it expires.',
+  },
+  {
+    title: 'The owner completes the setup guide',
+    detail: 'On first sign-in the owner sees Set up your store with a progress bar. Each store row here shows how far they are.',
+  },
 ];
+
+async function ownerGuidePercent(slug: string, hostnameCount: number): Promise<string> {
+  const db = tenantDb({ id: slug, shard: DEFAULT_SHARD });
+  const { results } = await db.prepare(STORE_SETTINGS_SQL).all<{ key: string; value: string }>();
+  const rows = results ?? [];
+  const facts = await loadSetupFacts(db, parseStoreSettings(rows), hostnameCount);
+  const guide = computeProgress(facts, parseGuideState(rows));
+  return `Owner guide ${guide.percent}%`;
+}
 ---
 
 <PlatformLayout title="Stores">

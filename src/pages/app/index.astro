@@ -16,17 +16,22 @@ import { orderFilterClause } from '../../features/orders/filter';
 import { orderReference } from '../../features/orders/number';
 import { paymentsInDemoMode } from '../../features/payments';
 import { shippingFor } from '../../features/shipping/effective';
-import { adminPath } from '../../config/addressing';
+import { adminApiPath, adminPath } from '../../config/addressing';
+import { can } from '../../features/auth/roles';
+import { loadSetupFacts } from '../../features/onboarding/facts';
+import { computeProgress, showsGuide } from '../../features/onboarding/progress';
+import { getGuideState } from '../../features/onboarding/state';
+import Alert from '../../components/sp/Alert.astro';
 import Button from '../../components/sp/Button.astro';
 import KpiCard from '../../components/sp/KpiCard.astro';
 import RevenueBars from '../../components/sp/RevenueBars.astro';
+import SetupGuide from '../../components/sp/SetupGuide.astro';
 
 const db = tenantDb();
 const previewNew = import.meta.env.DEV === true && Astro.url.searchParams.get('preview') === 'new';
 const stats = await orderStats(db);
 const liveProducts = await countAllProducts(db, productFilterClause({ status: 'active', stock: null, q: null }));
 const hiddenProducts = await countAllProducts(db, productFilterClause({ status: 'inactive', stock: null, q: null }));
-const productCount = liveProducts + hiddenProducts;
 const daily = await dailyOrderTotals(db, 14);
 const recent = await listOrders(db, 5);
 const tops = await topSellingProducts(db, 5);
@@ -39,12 +44,6 @@ const inventoryExceptions = await countUnresolvedInventoryExceptions(db);
 const onCfg = getConfig().orderNumber;
 const settings = Astro.locals.settings;
 const tenant = Astro.locals.tenant;
-// Admin requests do not load the storefront theme, so the checklist reads the live install itself.
-const liveTheme = await db
-  .prepare(
-    "SELECT name FROM theme_installs WHERE tenant_id = :tenant AND role = 'live' ORDER BY updated_at DESC LIMIT 1",
-  )
-  .first<{ name: string }>();
 const domain = tenant?.hostnames[0] || (tenant ? `/s/${tenant.urlSlug}` : '');
 const fresh = previewNew || stats.count === 0;
 const chart = previewNew ? daily.map((day) => ({ ...day, orders: 0, total_cents: 0 })) : daily;
@@ -61,7 +60,6 @@ const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Go
 const when = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: zone }).format(now);
 const heading = fresh ? 'Welcome' : greeting;
 const sub = fresh ? (domain ? `Your store is live at ${domain}` : when) : when;
-const paymentsReady = Boolean(settings) && !paymentsInDemoMode(settings!);
 const shippingIssue = shippingFor(settings).issue;
 const quiet = orders14 === 0;
 
@@ -103,38 +101,27 @@ if (shippingIssue) {
   });
 }
 
-const setup = [
-  {
-    title: 'Add a product',
-    detail: productCount > 0 ? `${productCount} in the catalog` : 'Nothing in the catalog yet',
-    href: adminPath('/products'),
-    action: productCount > 0 ? 'Review' : 'Add a product',
-    done: productCount > 0,
-  },
-  {
-    title: 'Pick a theme',
-    detail: liveTheme ? `${liveTheme.name} is live` : 'No live theme yet',
-    href: adminPath('/theme'),
-    action: liveTheme ? 'Review' : 'Choose a theme',
-    done: Boolean(liveTheme),
-  },
-  {
-    title: 'Set up payments',
-    detail: paymentsReady ? 'A real payment method is on' : 'Demo checkout is the only way to pay',
-    href: `${adminPath('/settings')}#payments`,
-    action: paymentsReady ? 'Review' : 'Set up payments',
-    done: paymentsReady,
-  },
-  {
-    title: 'Domain',
-    detail: tenant?.hostnames[0] ? tenant.hostnames[0] : domain ? `Reachable at ${domain}` : 'No address on file',
-    href: '/',
-    action: 'View store',
-    done: (tenant?.hostnames.length ?? 0) > 0,
-  },
-];
-const doneCount = setup.filter((step) => step.done).length;
-const firstOpen = setup.findIndex((step) => !step.done);
+const guideState = await getGuideState(db);
+const hostnameCount = tenant?.hostnames.length ?? 0;
+const setupFacts = settings
+  ? await loadSetupFacts(db, settings, hostnameCount)
+  : {
+      setupComplete: false,
+      logo: false,
+      activeProducts: 0,
+      liveTheme: false,
+      publishedPolicyPages: 0,
+      shippingValid: false,
+      paymentsReal: false,
+      emailReady: false,
+      hostnameCount,
+    };
+const progress = computeProgress(setupFacts, guideState);
+const guideRole = Astro.locals.admin?.role;
+const showCard = showsGuide(guideRole, guideState, progress);
+const showRestore = can(guideRole, 'owner-admin') && (guideState.hidden || progress.complete);
+const showReadyNote = can(guideRole, 'owner-admin') && progress.complete;
+const onboardingApi = adminApiPath('/onboarding');
 const topMax = ranked.reduce((max, row) => Math.max(max, row.units), 0);
 ---
 
@@ -146,6 +133,17 @@ const topMax = ranked.reduce((max, row) => Math.max(max, row.units), 0);
         <p class="sub">{sub}</p>
       </div>
       <div class="acts">
+        {
+          showRestore && (
+            <>
+              <form method="POST" action={onboardingApi}>
+                <input type="hidden" name="_action" value="show" />
+                <Button type="submit" variant="ghost" size="sm">Show setup guide</Button>
+              </form>
+              <span class="s2">{progress.done} of {progress.total} done</span>
+            </>
+          )
+        }
         <Button href="/" variant="secondary">View store</Button>
         {!fresh && <Button href={adminPath('/products/new')}>Add product</Button>}
       </div>
@@ -163,30 +161,21 @@ const topMax = ranked.reduce((max, row) => Math.max(max, row.units), 0);
       />
     </div>
 
+    {showCard && <SetupGuide progress={progress} state={guideState} />}
+    {showReadyNote && <Alert tone="success">Your store is set up</Alert>}
+
     {
       fresh ? (
         <>
           <div class="split">
-            <section class="card ready">
-              <div class="card-h"><h2>Get ready for your first sale</h2></div>
+            <section class="card">
+              <div class="card-h">
+                <h2>Revenue</h2>
+                <span class="s2">Last 14 days</span>
+              </div>
               <div class="card-b">
-                <div class="prog" role="progressbar" aria-valuemin={0} aria-valuemax={setup.length} aria-valuenow={doneCount} aria-label={`${doneCount} of ${setup.length} done`}>
-                  <i style={`width:${setup.length ? Math.round((doneCount / setup.length) * 100) : 0}%`}></i>
-                </div>
-                <p class="prog-n">{doneCount} of {setup.length} done</p>
-                <ol class="steps">
-                  {
-                    setup.map((step, index) => (
-                      <li class={step.done ? 'done' : undefined}>
-                        <span>
-                          <b>{step.title}{step.done && <span class="badge">Done</span>}</b>
-                          <span>{step.detail}</span>
-                        </span>
-                        <Button variant={!step.done && index === firstOpen ? 'primary' : 'secondary'} size="sm" href={step.href}>{step.action}</Button>
-                      </li>
-                    ))
-                  }
-                </ol>
+                <RevenueBars days={chart} currency={getConfig().currency} />
+                <p class="s2 chart-note">Your first sale will show here</p>
               </div>
             </section>
             <section class="card">
@@ -197,16 +186,6 @@ const topMax = ranked.reduce((max, row) => Math.max(max, row.units), 0);
               <div class="card-b"><p class="s2">No orders yet.</p></div>
             </section>
           </div>
-          <section class="card">
-            <div class="card-h">
-              <h2>Revenue</h2>
-              <span class="s2">Last 14 days</span>
-            </div>
-            <div class="card-b">
-              <RevenueBars days={chart} currency={getConfig().currency} />
-              <p class="s2 chart-note">Your first sale will show here</p>
-            </div>
-          </section>
           {
             attention.length > 0 && (
               <section class="card">

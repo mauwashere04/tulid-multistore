@@ -193,6 +193,11 @@ const icon: Record<Section, string> = {
                 <button type="button" class="me" id="admin-account" aria-label="Account menu" aria-expanded="false" aria-controls="admin-account-menu">{initial}</button>
                 <div class="acct-menu" id="admin-account-menu" hidden>
                   <p class="acct-who" data-admin-role={admin.role}>{admin.email}</p>
+                  {
+                    can(admin.role, 'owner-admin') && (
+                      <Button href={`${adminPath('/')}#setup-guide`} variant="ghost">Setup guide</Button>
+                    )
+                  }
                   <form method="POST" action={adminPath('/logout')}>
                     <Button type="submit" variant="ghost">Sign out</Button>
                   </form>

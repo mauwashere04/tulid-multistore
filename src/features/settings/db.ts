@@ -19,6 +19,9 @@ import { parseDiscountCodes, type DiscountCode } from '../discounts/codes';
 /** Keys we store. Kept narrow on purpose — most config remains build-time. */
 export type SettingKey =
   | 'setup_complete' // '1' once the wizard has been finished
+  | 'onboarding_hidden' // '1' when the owner hides the setup guide
+  | 'onboarding_done' // JSON array of step ids the owner marked done by hand
+  | 'onboarding_skipped' // JSON array of step ids the owner skipped
   | 'store_name' // overrides config.storeName
   | 'time_zone' // IANA zone for store/admin date display; absent = config/env default
   | 'stripe_webhook_secret' // captured by webhook auto-registration (env wins if set)

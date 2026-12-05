@@ -1087,6 +1087,19 @@
 .sp .ready .steps li { grid-template-columns: 28px minmax(0, 1fr) auto; }
 .sp .ready .steps li.done::before { content: "✓"; color: var(--sp-forest-600); }
 .sp .ready .steps li .btn { grid-column: auto; justify-self: end; width: auto; flex: none; white-space: nowrap; }
+.sp .ready .steps > li > details { grid-column: 2 / -1; min-width: 0; }
+.sp .ready .steps > li > details summary { cursor: pointer; color: var(--sp-text-2); font-size: var(--sp-size-sm); }
+.sp .ready .steps > li > details ol { list-style: decimal; margin: 8px 0 0; padding-left: 1.25em; }
+.sp .ready .steps > li > details li {
+  display: list-item;
+  padding: 2px 0;
+  border-bottom: 0;
+  counter-increment: none;
+}
+.sp .ready .steps > li > details li::before { content: none; }
+.sp .ready .setup-actions { display: flex; flex-wrap: wrap; gap: var(--sp-space-2); margin-top: var(--sp-space-3); }
+.sp .ready .setup-slot { margin: 8px 0 0; color: var(--sp-text-2); font-size: var(--sp-size-sm); }
+.sp .ready .prog-n span { margin-left: 8px; font-weight: 600; }
 .sp .rank { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
 .sp .rank li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; }
 .sp .rank .idx { font: 700 13px var(--sp-font-display); color: var(--sp-text-2); }
