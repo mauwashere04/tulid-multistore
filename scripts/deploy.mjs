@@ -22,7 +22,11 @@ console.log(`Deploying theme: ${theme.id} (from ${theme.source})`);
 
 
 function run(command, args) {
-  const result = spawnSync(command, args, {
+  // Windows installs npm's runner as npx.cmd. spawnSync does not add that
+  // extension, so `npx` throws ENOENT. Call the shim directly. shell:true
+  // would also find it, and would concatenate the arguments unsafely.
+  const executable = command === 'npx' && process.platform === 'win32' ? 'npx.cmd' : command;
+  const result = spawnSync(executable, args, {
     cwd: root,
     env: process.env,
     stdio: 'inherit',

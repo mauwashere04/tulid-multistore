@@ -66,12 +66,14 @@ cd "$ROOT"
 W="npx --yes wrangler"
 DB_NAME="${NAME}-pool"
 KV_NAME="${NAME}-platform-kv"
+SESSION_KV_NAME="${NAME}-session"
 BUCKET="${NAME}-images"
 FILES_BUCKET="${NAME}-files"
 META=".instances/${NAME}.env"
 
 DB_ID="00000000-0000-4000-8000-000000000001"
 KV_ID="00000000000000000000000000000001"
+SESSION_KV_ID="00000000000000000000000000000002"
 
 # Fill wrangler.template.jsonc from the current values and write it to $1.
 render() {
@@ -79,6 +81,7 @@ render() {
       -e "s|__DB_NAME__|$DB_NAME|g" \
       -e "s|__DB_ID__|$DB_ID|g" \
       -e "s|__KV_ID__|$KV_ID|g" \
+      -e "s|__SESSION_KV_ID__|$SESSION_KV_ID|g" \
       -e "s|__BUCKET__|$BUCKET|g" \
       -e "s|__FILES_BUCKET__|$FILES_BUCKET|g" \
       -e "s|__BASE_ORIGIN__|$BASE_ORIGIN|g" \
@@ -96,8 +99,10 @@ if [[ "$RENDER_ONLY" == "1" ]]; then
   if [[ -f "$META" ]]; then
     REC_DB_ID="$(grep '^DB_ID=' "$META" | head -1 | cut -d= -f2- || true)"
     REC_KV_ID="$(grep '^KV_ID=' "$META" | head -1 | cut -d= -f2- || true)"
+    REC_SESSION_KV_ID="$(grep '^SESSION_KV_ID=' "$META" | head -1 | cut -d= -f2- || true)"
     [[ -n "$REC_DB_ID" ]] && DB_ID="$REC_DB_ID"
     [[ -n "$REC_KV_ID" ]] && KV_ID="$REC_KV_ID"
+    [[ -n "$REC_SESSION_KV_ID" ]] && SESSION_KV_ID="$REC_SESSION_KV_ID"
   fi
   # render-routes.mjs rewrites a real file in place, so render to a temp file and print it.
   OUT="$(mktemp)"
@@ -134,6 +139,11 @@ KV_OUT="$($W kv namespace create "$KV_NAME")"
 KV_ID="$(printf '%s' "$KV_OUT" | grep -oiE '[0-9a-f]{32}' | head -1)"
 [ -n "$KV_ID" ] || { echo "✗ could not parse the KV namespace id from output:"; echo "$KV_OUT"; exit 1; }
 echo "    kv id=$KV_ID"
+echo "    Creating the sessions KV namespace '$SESSION_KV_NAME'…"
+SESSION_KV_OUT="$($W kv namespace create "$SESSION_KV_NAME")"
+SESSION_KV_ID="$(printf '%s' "$SESSION_KV_OUT" | grep -oiE '[0-9a-f]{32}' | head -1)"
+[ -n "$SESSION_KV_ID" ] || { echo "✗ could not parse the sessions KV id from output:"; echo "$SESSION_KV_OUT"; exit 1; }
+echo "    session kv id=$SESSION_KV_ID"
 
 echo "▸ [3/6] Creating R2 bucket '$BUCKET'…"
 $W r2 bucket create "$BUCKET"
@@ -152,7 +162,7 @@ echo "▸ [4/6] Rendering the config → wrangler.jsonc (original backed up)…"
 render wrangler.jsonc
 
 # Record what was created so destroy-cf.sh can find it (written now: a failure below must not strand the resources).
-{ echo "NAME=$NAME"; echo "DB_NAME=$DB_NAME"; echo "DB_ID=$DB_ID"; echo "KV_NAME=$KV_NAME"; echo "KV_ID=$KV_ID"; echo "BUCKET=$BUCKET"; echo "FILES_BUCKET=$FILES_BUCKET"; } > "$META"
+{ echo "NAME=$NAME"; echo "DB_NAME=$DB_NAME"; echo "DB_ID=$DB_ID"; echo "KV_NAME=$KV_NAME"; echo "KV_ID=$KV_ID"; echo "SESSION_KV_NAME=$SESSION_KV_NAME"; echo "SESSION_KV_ID=$SESSION_KV_ID"; echo "BUCKET=$BUCKET"; echo "FILES_BUCKET=$FILES_BUCKET"; } > "$META"
 
 echo "▸ [5/6] Applying the pooled migrations (migrations-pool/) + building…"
 $W d1 migrations apply DB_POOL --remote

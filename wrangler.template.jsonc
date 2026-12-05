@@ -67,7 +67,14 @@
     }
   ],
   // Operator sign-in nonces and platform job state (/op).
-  "kv_namespaces": [{ "binding": "PLATFORM_KV", "id": "__KV_ID__" }],
+  // SESSION is Astro's session namespace. If this binding is absent, the Cloudflare
+  // adapter adds one with no id and Wrangler creates <name>-session on deploy. The
+  // next deploy then fails with code 10014 (that title already exists). provision-cf.sh
+  // creates the namespace and fills the id.
+  "kv_namespaces": [
+    { "binding": "PLATFORM_KV", "id": "__KV_ID__" },
+    { "binding": "SESSION", "id": "__SESSION_KV_ID__" }
+  ],
   "r2_buckets": [
     { "binding": "BUCKET", "bucket_name": "__BUCKET__" },
     // Private deliverables: never enable r2.dev or attach a custom domain.

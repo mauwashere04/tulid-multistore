@@ -46,6 +46,7 @@ jobs:
             -e 's/__BUCKET__/minshop-check-images/g' \
             -e 's/__FILES_BUCKET__/minshop-check-files/g' \
             -e 's/__KV_ID__/00000000000000000000000000000000/g' \
+            -e 's/__SESSION_KV_ID__/00000000000000000000000000000002/g' \
             -e 's/__BASE_ORIGIN__//g' \
             -e 's/__PLATFORM_ADMINS__//g' \
             -e 's/__BREVO_SENDER__//g' \
@@ -123,6 +124,7 @@ jobs:
             -e 's/__BUCKET__/minshop-check-images/g' \
             -e 's/__FILES_BUCKET__/minshop-check-files/g' \
             -e 's/__KV_ID__/00000000000000000000000000000000/g' \
+            -e 's/__SESSION_KV_ID__/00000000000000000000000000000002/g' \
             -e 's/__BASE_ORIGIN__//g' \
             -e 's/__PLATFORM_ADMINS__//g' \
             -e 's/__BREVO_SENDER__//g' \
