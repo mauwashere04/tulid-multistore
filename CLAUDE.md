@@ -23,8 +23,9 @@ C:\dev\grok-bot-assets\tulid\storepier\design\handoff
 
 ## Command rules (no other commands)
 Allowed, no args, PowerShell: npm run round:start | npm run e2e:fast | npm run milestone | npm run build | npm run test:changed | npm run e2e:setup.
-Only when the prompt says so: npm test | npm run check | npm run e2e:smoke | npm run e2e | npm run milestone:full.
+Only when the prompt says so: npm test | npm run check | npm run e2e:smoke | npm run e2e | npm run e2e:p1 | npm run e2e:p2 | npm run e2e:p3 | npm run e2e:p4 | npm run milestone:full.
 No pipes, no npx, no extra args, no git commands (commits only through npm run milestone). Never push. Never use --remote or touch remote D1. Never run npm run verify or deploy.
+GFG launch (2026-12-05): milestone prompts live in C:\dev\grok-bot-assets\tulid\storepier\gfg-launch\ (source of truth; start at 00-START-HERE.md). Provision and deploy stay Mau's Git Bash steps; agents never run them.
 Use built-in file tools to read/search/edit, not shell commands.
 
 ## Test plan (every build session)

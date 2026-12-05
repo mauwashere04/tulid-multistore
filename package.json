@@ -44,6 +44,10 @@
     "db:seed:storefront-states": "bash scripts/seed-storefront-states.sh",
     "e2e:setup": "npm install --no-audit --no-fund && playwright install chromium",
     "e2e": "playwright test",
+    "e2e:p1": "playwright test e2e/auth e2e/platform e2e/isolation e2e/dev-entry e2e/dev-fill-signin",
+    "e2e:p2": "playwright test e2e/storefront e2e/c1- e2e/c2- e2e/c3- e2e/c4-",
+    "e2e:p3": "playwright test e2e/c5- e2e/c6- e2e/c7- e2e/c8-",
+    "e2e:p4": "playwright test e2e/design e2e/styleguide e2e/a11y-smoke",
     "e2e:fast": "node scripts/e2e-fast.mjs",
     "e2e:smoke": "set E2E_SMOKE=1&& playwright test --project=desktop --grep @smoke"
   },

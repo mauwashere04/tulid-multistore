@@ -36,12 +36,12 @@ async function writeShot(page: Page, name: string, width: number, ours: Buffer, 
 }
 
 const EMPTY: Store = {
-  slug: 'e2e-empty',
+  slug: 'e2e-empty4',
   name: 'Empty Catalog',
-  host: 'e2e-empty.localhost:8787',
-  origin: 'http://e2e-empty.localhost:8787',
-  owner: 'empty-owner@e2e.test',
-  userId: 9002,
+  host: 'e2e-empty4.localhost:8787',
+  origin: 'http://e2e-empty4.localhost:8787',
+  owner: 'empty4-owner@e2e.test',
+  userId: 9011,
 };
 
 function poolFile(): string {
@@ -88,7 +88,7 @@ function seedEmpty(db: DatabaseSync): void {
       `INSERT INTO tenants (id, slug, name, status, shard, currency, theme_id, canonical_origin, created_at)
        VALUES (?, ?, ?, 'active', 'DB_POOL', 'usd', 'essentials', ?, '2026-11-12')`,
     ).run(id, id, EMPTY.name, EMPTY.origin);
-    db.prepare('INSERT INTO tenant_hostnames (hostname, tenant_id, is_primary) VALUES (?, ?, 1)').run('e2e-empty.localhost', id);
+    db.prepare('INSERT INTO tenant_hostnames (hostname, tenant_id, is_primary) VALUES (?, ?, 1)').run('e2e-empty4.localhost', id);
     const setting = db.prepare('INSERT INTO settings (tenant_id, key, value) VALUES (?, ?, ?)');
     for (const [key, value] of [
       ['store_name', EMPTY.name],
