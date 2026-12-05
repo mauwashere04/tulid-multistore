@@ -145,8 +145,10 @@ export default {
   fetch: handle,
 
   // The dispatcher isolates jobs from each other (one that throws is logged and the rest still run).
-  // waitUntil keeps the invocation alive for the whole pass.
-  scheduled(controller, _env, ctx) {
+  // waitUntil keeps the invocation alive for the whole pass. The handler itself must return a
+  // Promise: a sync undefined return is rejected by workerd as "expected 'Promise'" (Error 1101)
+  // before fetch runs.
+  async scheduled(controller, _env, ctx) {
     ensureDevInstrumentation(env as unknown as { BENCH_ENABLED?: string });
     ctx.waitUntil(dispatch(JOBS, controller.scheduledTime));
   },
