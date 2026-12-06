@@ -2,6 +2,7 @@
 export const prerender = false;
 import { env } from 'cloudflare:workers';
 import Alert from '../../components/sp/Alert.astro';
+import InviteOnce from '../../components/sp/InviteOnce.astro';
 import Button from '../../components/sp/Button.astro';
 import DataTable from '../../components/sp/DataTable.astro';
 import type { OpStoreRow } from '../../components/sp/DataTable.astro';
@@ -10,6 +11,7 @@ import KpiCard from '../../components/sp/KpiCard.astro';
 import Select from '../../components/sp/Select.astro';
 import { getBaseOrigin, operatorPath } from '../../config/addressing';
 import { setOperatorFlash, takeOperatorFlash } from '../../features/platform/flash';
+import type { InviteMailResult } from '../../features/platform/inviteMail';
 import { formatMoney } from '../../money';
 import { storeWindow, summarizeStores, type StoreFact } from '../../features/platform/dashboard';
 import {
@@ -44,6 +46,8 @@ let notice = '';
 let error = '';
 let job: Job | null = null;
 let inviteUrl = '';
+let inviteMail: InviteMailResult | '' = '';
+let inviteEmail = '';
 let fieldErrors: StoreFieldErrors = {};
 let typed = { slug: '', store_name: '', owner_email: '', currency: 'usd', hostname: '' };
 
@@ -80,7 +84,9 @@ if (Astro.request.method === 'POST') {
     if ('error' in res) error = res.error;
     else {
       inviteUrl = res.url;
-      notice = `Owner invitation for ${str('email')} issued (expires ${res.expiresAt} UTC). The previous pending invitation for that address was revoked.`;
+      inviteMail = res.mailed;
+      inviteEmail = str('email');
+      notice = `Owner invitation for ${inviteEmail} issued (expires ${res.expiresAt} UTC). The previous pending invitation for that address was revoked.`;
     }
   } else if (action === 'revoke_invite') {
     const res = await revokeInvite(str('slug'), str('nonce'), operator, Astro.request);
@@ -101,6 +107,8 @@ if (Astro.request.method === 'POST') {
     if (job.status === 'done') {
       notice = `Store ${job.input.slug} created.`;
       inviteUrl = job.result.inviteUrl ?? '';
+      inviteMail = job.result.inviteMail ?? '';
+      inviteEmail = job.input.ownerEmail;
     } else if (job.status === 'blocked') notice = `Waiting for your decision at step ${job.stoppedAt}.`;
     else error = `Step ${job.stoppedAt} failed: ${job.steps.find((s) => s.name === job!.stoppedAt)?.error ?? ''}`;
   }
@@ -110,7 +118,7 @@ if (Astro.request.method === 'POST') {
     if (text) {
       setOperatorFlash(
         Astro.cookies,
-        { tone: error && !notice ? 'error' : 'success', text, inviteUrl: inviteUrl || undefined },
+        { tone: error && !notice ? 'error' : 'success', text, inviteUrl: inviteUrl || undefined, inviteMail: inviteMail || undefined, inviteEmail: inviteEmail || undefined },
         Astro.url.protocol === 'https:',
       );
     }
@@ -145,6 +153,8 @@ if (flashed) {
   if (flashed.tone === 'error') error = flashed.text;
   else notice = flashed.text;
   inviteUrl = flashed.inviteUrl ?? '';
+  inviteMail = flashed.inviteMail ?? '';
+  inviteEmail = flashed.inviteEmail ?? '';
 }
 
 const preview = import.meta.env.DEV === true ? Astro.url.searchParams.get('preview') : null;
@@ -244,7 +254,7 @@ const emptySteps = [
   },
   {
     title: 'Send the owner their invitation',
-    detail: 'The link is shown once after you create the site. Copy it to the owner. Use Resend from the store row if it expires.',
+    detail: 'After you create the site, the invitation email is sent when email is configured. Copy the link from that page if you still have it open. After a refresh, use New link on Tools, Invitations.',
   },
   {
     title: 'The owner completes the setup guide',
@@ -266,14 +276,7 @@ async function ownerGuidePercent(slug: string, hostnameCount: number): Promise<s
   {notice && <div id="notice"><Alert tone="success">{notice}</Alert></div>}
   {error && <div id="error"><Alert tone="error">{error}</Alert></div>}
   {
-    inviteUrl && (
-      <div class="section-gap">
-        <Alert tone="warning">
-          Owner invitation link (shown once; there is no operator email transport yet, so send it yourself):
-          <code id="invite-url">{inviteUrl}</code>
-        </Alert>
-      </div>
-    )
+    inviteUrl && <InviteOnce url={inviteUrl} email={inviteEmail} mailed={inviteMail} />
   }
   <div class="ph">
     <div>

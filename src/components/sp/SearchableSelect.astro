@@ -1,0 +1,133 @@
+---
+/**
+ * A required native select (works with JavaScript off) plus a type-to-filter box when JavaScript is on.
+ * The posted value is the option value. The filter box is not submitted.
+ */
+interface Option {
+  value: string;
+  label: string;
+}
+interface Props {
+  label: string;
+  name: string;
+  options: Option[];
+  value?: string;
+  id?: string;
+  required?: boolean;
+  searchLabel?: string;
+  hint?: string;
+  error?: string;
+}
+const {
+  label,
+  name,
+  options,
+  value = '',
+  id = name,
+  required = true,
+  searchLabel = `Search ${label.toLowerCase()}`,
+  hint,
+  error,
+} = Astro.props;
+const selected = options.some((option) => option.value === value) ? value : '';
+---
+
+<div class:list={['f', 'sp-search', error && 'bad']}>
+  <label class="lb" for={id}>{label}</label>
+  <div class="sp-search-box">
+    <input class="in" type="text" role="combobox" aria-expanded="false" aria-controls={`${id}-list`} aria-autocomplete="list" aria-label={searchLabel} autocomplete="off" />
+    <ul id={`${id}-list`} class="sp-search-list" role="listbox" hidden></ul>
+  </div>
+  <select class="sel" id={id} name={name} required={required || undefined} aria-invalid={error ? 'true' : undefined}>
+    {!selected && <option value="">Choose</option>}
+    {options.map((option) => (
+      <option value={option.value} selected={option.value === selected}>{option.label}</option>
+    ))}
+  </select>
+  {hint && !error && <p class="hint">{hint}</p>}
+  {error && <p class="err" role="alert">{error}</p>}
+</div>
+
+<script>
+  document.querySelectorAll('.sp-search').forEach((root) => {
+    if (!(root instanceof HTMLElement) || root.dataset.ready === '1') return;
+    const select = root.querySelector('select');
+    const box = root.querySelector('input');
+    const list = root.querySelector('ul');
+    if (!(select instanceof HTMLSelectElement) || !(box instanceof HTMLInputElement) || !(list instanceof HTMLUListElement)) return;
+    root.dataset.ready = '1';
+    root.dataset.on = '1';
+    const options = Array.from(select.options).filter((option) => option.value !== '');
+    const current = options.find((option) => option.value === select.value);
+    box.value = current ? current.text : '';
+
+    const close = () => {
+      list.hidden = true;
+      box.setAttribute('aria-expanded', 'false');
+    };
+    const paint = (items: HTMLOptionElement[]) => {
+      list.replaceChildren();
+      items.slice(0, 12).forEach((option) => {
+        const row = document.createElement('li');
+        row.setAttribute('role', 'option');
+        row.dataset.value = option.value;
+        row.textContent = option.text;
+        list.appendChild(row);
+      });
+      const open = items.length > 0;
+      list.hidden = !open;
+      box.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    const matches = () => {
+      const query = box.value.trim().toLowerCase();
+      return options.filter((option) => option.text.toLowerCase().includes(query) || option.value.toLowerCase().includes(query));
+    };
+    const choose = (option: HTMLOptionElement) => {
+      select.value = option.value;
+      box.value = option.text;
+      close();
+    };
+
+    box.addEventListener('focus', () => paint(matches()));
+    box.addEventListener('input', () => paint(matches()));
+    box.addEventListener('keydown', (event) => {
+      const rows = Array.from(list.querySelectorAll('li'));
+      const active = rows.find((row) => row.getAttribute('aria-selected') === 'true');
+      const index = active ? rows.indexOf(active) : -1;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const next = event.key === 'ArrowDown' ? Math.min(index + 1, rows.length - 1) : Math.max(index - 1, 0);
+        rows.forEach((row) => row.removeAttribute('aria-selected'));
+        const row = rows[next];
+        if (row) row.setAttribute('aria-selected', 'true');
+      } else if (event.key === 'Enter') {
+        const row = list.querySelector('[aria-selected="true"]') ?? rows[0];
+        const option = row instanceof HTMLElement ? options.find((item) => item.value === row.dataset.value) : undefined;
+        if (option) {
+          event.preventDefault();
+          choose(option);
+        }
+      } else if (event.key === 'Escape') close();
+    });
+    list.addEventListener('mousedown', (event) => {
+      const row = event.target instanceof Element ? event.target.closest('li') : null;
+      const option = row instanceof HTMLElement ? options.find((item) => item.value === row.dataset.value) : undefined;
+      if (option) {
+        event.preventDefault();
+        choose(option);
+      }
+    });
+    box.addEventListener('blur', () => {
+      window.setTimeout(() => {
+        const query = box.value.trim().toLowerCase();
+        const exact = options.find((option) => option.text.toLowerCase() === query || option.value.toLowerCase() === query);
+        if (exact) choose(exact);
+        else {
+          const chosen = options.find((option) => option.value === select.value);
+          if (chosen) box.value = chosen.text;
+        }
+        close();
+      }, 120);
+    });
+  });
+</script>

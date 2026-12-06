@@ -19,7 +19,7 @@ const formatDate = (iso: string) => dateFmt.format(new Date(`${iso.replace(' ', 
 
 <AdminLayout title="Pages" active="pages">
   <div class="mb-8 flex items-center justify-between">
-    <h1 class="font-serif text-3xl tracking-tight">Pages</h1>
+    <h1 id="pages" class="font-serif text-3xl tracking-tight">Pages</h1>
     <a
       href={adminPath('/pages/new')}
       class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover"

@@ -31,7 +31,7 @@ test('adding a store with no domain serves it at /s/<slug> at once, and it has a
   await form.getByRole('textbox', { name: /^Slug/ }).fill(slug);
   await form.getByLabel('Store name', { exact: true }).fill(`New Shop ${slug}`);
   await form.getByLabel('Owner email', { exact: true }).fill(`owner-${slug}@e2e.test`);
-  await form.getByLabel('Currency', { exact: true }).fill('usd');
+  await form.getByLabel('Currency', { exact: true }).selectOption('usd');
   // Domain left empty on purpose: the store starts on /s/<slug>.
   await form.getByRole('button', { name: 'Create store' }).click();
   await expect(page).toHaveURL(`${PLATFORM_ORIGIN}/op`);

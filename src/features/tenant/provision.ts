@@ -14,6 +14,7 @@ import {
 } from './registry';
 import { assertTenantId } from './scope';
 import { ADDRESSING, getBaseOrigin, validateSlug } from '../../config/addressing';
+import { isActiveCurrency } from '../money/currencies.ts';
 import { normalizeHostnameInput, validateHostname } from '../../config/slugs';
 import type { PlatformDb, TenantDb } from './tenantDb';
 import { newInstallId } from '../theme/db';
@@ -78,12 +79,8 @@ export function validateNewTenant(input: NewTenant): string | null {
     const reserved = platformHostConflict(h);
     if (reserved) return reserved;
   }
-  if (input.currency !== undefined) {
-    try {
-      new Intl.NumberFormat('en-US', { style: 'currency', currency: input.currency.toUpperCase() });
-    } catch {
-      return 'Currency must be an ISO 4217 code such as usd or eur.';
-    }
+  if (input.currency !== undefined && !isActiveCurrency(input.currency)) {
+    return 'Currency must be an ISO 4217 code such as usd or eur.';
   }
   if (input.themeId !== undefined && !/^[a-z0-9-]+$/.test(input.themeId)) return 'Theme id: lowercase letters, digits and dashes.';
   return null;

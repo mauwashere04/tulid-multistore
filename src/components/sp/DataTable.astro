@@ -1,6 +1,7 @@
 ---
 import Button from './Button.astro';
 import Checkbox from './Checkbox.astro';
+import { operatorPath } from '../../config/addressing';
 export interface OpStoreRow {
   slug: string;
   name: string;
@@ -115,17 +116,21 @@ function stockCell(qty: number): { cls: string; text: string } {
                       </td>
                       <td class="lp hm s2">{row.created}</td>
                       <td class="jump">
-                        {
-                          row.canJump ? (
-                            <form method="POST" action={jumpAction}>
-                              <input type="hidden" name="action" value="jump" />
-                              <input type="hidden" name="slug" value={row.slug} />
-                              <Button type="submit" variant="secondary" size="sm">Admin</Button>
-                            </form>
-                          ) : (
-                            <span class="s2">—</span>
-                          )
-                        }
+                        <div class="jump-links">
+                          {
+                            row.canJump ? (
+                              <form method="POST" action={jumpAction}>
+                                <input type="hidden" name="action" value="jump" />
+                                <input type="hidden" name="slug" value={row.slug} />
+                                <Button type="submit" variant="secondary" size="sm">Admin</Button>
+                              </form>
+                            ) : (
+                              <span class="s2">—</span>
+                            )
+                          }
+                          <a class="rl" href={`${operatorPath('/tools/import')}?store=${encodeURIComponent(row.slug)}`}>Import</a>
+                          <a class="rl" href={`${operatorPath('/tools/redirects')}?store=${encodeURIComponent(row.slug)}`}>Redirects</a>
+                        </div>
                       </td>
                     </tr>
                   ))

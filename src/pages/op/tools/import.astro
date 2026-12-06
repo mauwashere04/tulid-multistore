@@ -1,0 +1,135 @@
+---
+export const prerender = false;
+import Alert from '../../../components/sp/Alert.astro';
+import Button from '../../../components/sp/Button.astro';
+import Card from '../../../components/sp/Card.astro';
+import SearchableSelect from '../../../components/sp/SearchableSelect.astro';
+import TextInput from '../../../components/sp/TextInput.astro';
+import { operatorPath } from '../../../config/addressing';
+import { listStores } from '../../../features/platform/actions';
+import { runToolsPost } from '../../../features/platform/toolsActions';
+import PlatformLayout from '../../../layouts/PlatformLayout.astro';
+import ToolsNav from './ToolsNav.astro';
+
+const operator = Astro.locals.platformAdmin!;
+const stores = await listStores();
+const posted = await runToolsPost(Astro.request, operator, stores);
+const preset = Astro.url.searchParams.get('store') ?? '';
+const options = stores.filter((s) => s.served).map((s) => ({ value: s.slug, label: s.slug }));
+const picked = (current: string) => current || (options.some((option) => option.value === preset) ? preset : '');
+const action = operatorPath('/tools/import');
+---
+
+<PlatformLayout title="Platform tools" current="tools">
+  <div class="ph">
+    <div>
+      <h1>Platform tools</h1>
+      <p class="sub">Shopify product import and blog import</p>
+    </div>
+  </div>
+  <ToolsNav current="import" />
+  {posted.notice && <div id="notice" class="section-gap"><Alert tone="success">{posted.notice}</Alert></div>}
+  {posted.error && <div id="error" class="section-gap"><Alert tone="error">{posted.error}</Alert></div>}
+  <div class="tool-split section-gap">
+    <div id="shopify-import">
+      <Card title="Shopify import">
+        <form method="POST" action={action} class="stack">
+          <SearchableSelect id="import-slug" name="slug" label="Store" required options={options} value={picked(posted.importSlug)} searchLabel="Search stores" hint="Choose a store this Worker serves." />
+          <TextInput id="import-origin" name="origin" label="Shopify store" required value={posted.importOrigin} placeholder="https://your-shop.myshopify.com" />
+          <label class="f" for="import-csv">
+            <span class="lb">Products CSV (Shopify export)</span>
+            <textarea class="in" id="import-csv" name="csv" rows="6" required>{posted.importCsv}</textarea>
+          </label>
+          <div class="ph acts">
+            <Button type="submit" variant="secondary" name="action" value="dry_run_import">Dry run</Button>
+            <Button type="submit" name="action" value="apply_import">Import</Button>
+            {
+              posted.importResult && posted.importResult.next !== null && (
+                <>
+                  <input type="hidden" name="start" value={posted.importResult.next} />
+                  <Button type="submit" name="action" value="continue_import">Continue</Button>
+                </>
+              )
+            }
+          </div>
+        </form>
+        {
+          posted.importResult && (
+            <div id="import-result" class="stack">
+              <p id="import-counts">
+                Products {posted.importResult.counts.products} · Variants {posted.importResult.counts.variants} · Images {posted.importResult.counts.images} ·
+                Copied {posted.importResult.counts.imagesCopied} · Already copied {posted.importResult.counts.imagesSkipped} · Collections {posted.importResult.counts.collections} ·
+                New categories {posted.importResult.counts.categoriesCreated} · Links {posted.importResult.counts.collectionLinks}
+              </p>
+              {posted.importResult.apply && (
+                <p class="fine">
+                  Created {posted.importResult.apply.productsCreated} · Updated {posted.importResult.apply.productsUpdated} · Variants created {posted.importResult.apply.variantsCreated} ·
+                  Variants deactivated {posted.importResult.apply.variantsDeactivated}
+                </p>
+              )}
+              {posted.importResult.imageIssues.length > 0 && (
+                <Alert tone="warning">
+                  <ul>{posted.importResult.imageIssues.map((i) => <li>{i.message} <code>{i.url}</code></li>)}</ul>
+                </Alert>
+              )}
+              {posted.importResult.warnings.length > 0 && <Alert tone="warning"><ul>{posted.importResult.warnings.map((w) => <li>{w}</li>)}</ul></Alert>}
+            </div>
+          )
+        }
+        {
+          posted.importRowErrors.length > 0 && (
+            <Alert tone="error">
+              <ul id="import-row-errors">{posted.importRowErrors.map((e) => <li>Row {e.rowNumber}: {e.message}</li>)}</ul>
+            </Alert>
+          )
+        }
+      </Card>
+    </div>
+    <div id="shopify-blog-import">
+      <Card title="Shopify blog import">
+        <form method="POST" action={action} class="stack">
+          <SearchableSelect id="blog-import-slug" name="slug" label="Store" required options={options} value={picked(posted.blogSlug)} searchLabel="Search stores" hint="Choose a store this Worker serves." />
+          <TextInput id="blog-import-origin" name="origin" label="Shopify store" required value={posted.blogOrigin} placeholder="https://your-shop.myshopify.com" />
+          <TextInput id="blog-import-blog" name="blog" label="Blog handle" required value={posted.blogHandle} hint="Read from /blogs/<handle>.atom" />
+          <div class="ph acts">
+            <Button type="submit" variant="secondary" name="action" value="dry_run_blog_import">Dry run</Button>
+            <Button type="submit" name="action" value="apply_blog_import">Import posts</Button>
+            {
+              posted.blogResult && posted.blogResult.next !== null && (
+                <>
+                  <input type="hidden" name="start" value={posted.blogResult.next} />
+                  <Button type="submit" name="action" value="continue_blog_import">Continue</Button>
+                </>
+              )
+            }
+          </div>
+        </form>
+        {
+          posted.blogResult && (
+            <div id="blog-import-result" class="stack">
+              <p id="blog-import-counts">
+                Posts {posted.blogResult.counts.posts} · Images allowed {posted.blogResult.counts.imagesAllowed} · Images refused {posted.blogResult.counts.imagesRefused} ·
+                Copied {posted.blogResult.counts.imagesCopied} · Already copied {posted.blogResult.counts.imagesSkipped} · Without cover {posted.blogResult.postsWithoutCover.length} ·
+                Existing slugs {posted.blogResult.existingSlugs.length}
+              </p>
+              {!posted.blogResult.dryRun && (
+                <p class="fine">Created {posted.blogResult.counts.postsCreated} · Updated {posted.blogResult.counts.postsUpdated}</p>
+              )}
+              {posted.blogResult.imageIssues.length > 0 && (
+                <Alert tone="warning">
+                  <ul>{posted.blogResult.imageIssues.map((i) => <li>{i.message} <code>{i.url}</code></li>)}</ul>
+                </Alert>
+              )}
+              {posted.blogResult.postsWithoutCover.length > 0 && (
+                <Alert tone="warning">
+                  Posts without a cover image: <span id="blog-no-cover">{posted.blogResult.postsWithoutCover.join(', ')}</span>
+                </Alert>
+              )}
+              {posted.blogResult.warnings.length > 0 && <Alert tone="warning"><ul>{posted.blogResult.warnings.map((w) => <li>{w}</li>)}</ul></Alert>}
+            </div>
+          )
+        }
+      </Card>
+    </div>
+  </div>
+</PlatformLayout>

@@ -4,7 +4,7 @@ body.auth {
   min-height: 100vh;
   background: #faf8f4;
   color: #111827;
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: Figtree, ui-sans-serif, system-ui, sans-serif;
   line-height: 1.5;
 }
 .auth-main {
@@ -15,7 +15,7 @@ body.auth {
 }
 .auth-brand,
 .auth-h1 {
-  font-family: Georgia, "Iowan Old Style", Palatino, "Palatino Linotype", "Times New Roman", serif;
+  font-family: Figtree, ui-sans-serif, system-ui, sans-serif;
   font-weight: 400;
   letter-spacing: -0.02em;
 }

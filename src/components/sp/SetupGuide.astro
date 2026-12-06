@@ -67,7 +67,11 @@ const statusFor = (id: string): StepStatus => statusOf.get(id) ?? 'todo';
               <details open={open || undefined}>
                 <summary>How to</summary>
                 <ol>
-                  {step.howTo.map((line) => <li>{line}</li>)}
+                  {step.howTo.map((line) => (
+                    <li>
+                      {line.map((part) => (typeof part === 'string' ? part : <a class="howto-link" href={part.href()}>{part.label}</a>))}
+                    </li>
+                  ))}
                 </ol>
                 {
                   step.media?.kind === 'video' && (

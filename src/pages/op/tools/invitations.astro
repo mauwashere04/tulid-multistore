@@ -1,0 +1,84 @@
+---
+export const prerender = false;
+import Alert from '../../../components/sp/Alert.astro';
+import Button from '../../../components/sp/Button.astro';
+import InviteOnce from '../../../components/sp/InviteOnce.astro';
+import TextInput from '../../../components/sp/TextInput.astro';
+import { operatorPath } from '../../../config/addressing';
+import { listStoreInvites, listStores } from '../../../features/platform/actions';
+import { runToolsPost } from '../../../features/platform/toolsActions';
+import PlatformLayout from '../../../layouts/PlatformLayout.astro';
+import ToolsNav from './ToolsNav.astro';
+
+const operator = Astro.locals.platformAdmin!;
+const stores = await listStores();
+const posted = await runToolsPost(Astro.request, operator, stores);
+const invites = Object.fromEntries(await Promise.all(stores.map(async (s) => [s.slug, await listStoreInvites(s)] as const)));
+const inviteStores = stores.filter((s) => s.served || s.source === 'mock');
+const action = operatorPath('/tools/invitations');
+---
+
+<PlatformLayout title="Platform tools" current="tools">
+  <div class="ph">
+    <div>
+      <h1>Platform tools</h1>
+      <p class="sub">Send, reissue or revoke an owner invitation</p>
+    </div>
+  </div>
+  <ToolsNav current="invitations" />
+  {posted.notice && <div id="notice" class="section-gap"><Alert tone="success">{posted.notice}</Alert></div>}
+  {posted.error && <div id="error" class="section-gap"><Alert tone="error">{posted.error}</Alert></div>}
+  {posted.inviteUrl && <InviteOnce url={posted.inviteUrl} email={posted.inviteEmail} mailed={posted.inviteMail} />}
+  <section class="card section-gap">
+    <div class="card-h"><h2>Owner invitations</h2></div>
+    <div class="card-b">
+      <p class="fine">New link revokes the previous pending invitation for that address.</p>
+      <table class="tbl" id="invites">
+        <thead>
+          <tr><th>Store</th><th>Owner email</th><th></th></tr>
+        </thead>
+        <tbody>
+          {
+            inviteStores.map((s) => (
+              <tr>
+                <td>
+                  <b>{s.slug}</b>
+                  {
+                    invites[s.slug]?.map((i) => (
+                      <div class="invite-pending">
+                        <span class="fine">{i.email} · {i.role} · expires {i.expiresAt}</span>
+                        <form method="POST" action={action}>
+                          <input type="hidden" name="action" value="revoke_invite" />
+                          <input type="hidden" name="slug" value={s.slug} />
+                          <input type="hidden" name="nonce" value={i.nonce} />
+                          <Button type="submit" variant="danger" size="sm">Revoke</Button>
+                        </form>
+                        <form method="POST" action={action}>
+                          <input type="hidden" name="action" value="resend_invite" />
+                          <input type="hidden" name="slug" value={s.slug} />
+                          <input type="hidden" name="email" value={i.email} />
+                          <Button type="submit" variant="secondary" size="sm">New link</Button>
+                        </form>
+                      </div>
+                    ))
+                  }
+                </td>
+                <td>
+                  <form method="POST" action={action} id={`send-${s.slug}`}>
+                    <input type="hidden" name="action" value="resend_invite" />
+                    <input type="hidden" name="slug" value={s.slug} />
+                    <TextInput id={`invite-${s.slug}`} name="email" type="email" label={`Owner email for ${s.slug}`} hideLabel required placeholder="owner@example.com" />
+                  </form>
+                </td>
+                <td>
+                  <Button type="submit" variant="secondary" form={`send-${s.slug}`}>Send invite</Button>
+                </td>
+              </tr>
+            ))
+          }
+          {inviteStores.length === 0 && <tr><td colspan="3">No stores yet.</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</PlatformLayout>

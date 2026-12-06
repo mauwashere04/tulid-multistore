@@ -37,7 +37,7 @@ const {
 } = Astro.props;
 ---
 
-<div class="inline-flex" data-media-picker={id} data-media-api={adminApiPath('/media')}>
+<div id={id} class="inline-flex" data-media-picker={id} data-media-api={adminApiPath('/media')}>
   <button
     type="button"
     data-picker-open

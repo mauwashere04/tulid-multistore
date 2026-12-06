@@ -10,6 +10,8 @@ import { getPlatformEntry, listTenants, DEFAULT_SHARD, type TenantEntry } from '
 import { provisionStore, setStoreHostname } from '../tenant/provision';
 import { adminUrl, storeBaseUrl } from '../tenant/storeUrl';
 import { getBaseOrigin } from '../../config/addressing';
+import { getPlatformEmailProvider } from '../email';
+import { deliverOwnerInvite, type InviteMailResult } from './inviteMail.ts';
 import { D1_FREE_LIMIT } from './cap.ts';
 import { issueJump } from './jump';
 import { kvJobStore } from './jobs';
@@ -182,6 +184,9 @@ async function engineDeps(job: Job): Promise<EngineDeps> {
       const token = await signLink({ k: 'invite', s: slug, e: email, r: 'owner', n: nonce, x });
       return { token, nonce, expiresAt: sqlTime(x) };
     },
+    notifyOwnerInvite(input) {
+      return deliverOwnerInvite(getPlatformEmailProvider(), input);
+    },
   };
 }
 
@@ -244,7 +249,7 @@ export async function listStoreInvites(row: StoreRow): Promise<InviteRowView[]> 
 }
 
 /** Revoke any pending owner invite for the address and issue a fresh one. Returns the link for the operator. */
-export async function resendOwnerInvite(slug: string, email: string, operator: string, request?: Request): Promise<{ url: string; expiresAt: string } | { error: string }> {
+export async function resendOwnerInvite(slug: string, email: string, operator: string, request?: Request): Promise<{ url: string; expiresAt: string; mailed: InviteMailResult } | { error: string }> {
   const addr = email.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr) || addr.length > 254) return { error: 'Owner email is not valid.' };
   const tenant = await findTenant(slug);
@@ -258,7 +263,8 @@ export async function resendOwnerInvite(slug: string, email: string, operator: s
   await audit(actor, 'invite_issued', addr, { role: 'owner', via: 'platform' }, request, db);
   await platformAudit(operator, 'invite_resent', slug, { email: addr });
   if (devCapture()) captureLink({ slug, email: addr, kind: 'invite', url });
-  return { url, expiresAt: link.expiresAt };
+  const mailed = await deliverOwnerInvite(getPlatformEmailProvider(), { to: addr, url, storeName: tenant.name });
+  return { url, expiresAt: link.expiresAt, mailed };
 }
 
 export async function revokeInvite(slug: string, nonce: string, operator: string, request?: Request): Promise<{ ok: boolean; error?: string }> {

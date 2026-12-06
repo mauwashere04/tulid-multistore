@@ -12,7 +12,7 @@ const ordered = primary ? [primary, ...hostnames.filter((host) => host !== prima
 
 <AdminLayout title="Settings" active="settings">
   <SettingsShell title="Domain" subtitle="Where shoppers find your store" active="domain">
-    <section class="card">
+    <section class="card" id="domain">
       <div class="card-h">
         <h2>Storepier address</h2>
         {primary && <Badge tone="ok">Live</Badge>}

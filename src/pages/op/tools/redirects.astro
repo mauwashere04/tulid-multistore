@@ -1,0 +1,54 @@
+---
+export const prerender = false;
+import Alert from '../../../components/sp/Alert.astro';
+import Button from '../../../components/sp/Button.astro';
+import Card from '../../../components/sp/Card.astro';
+import SearchableSelect from '../../../components/sp/SearchableSelect.astro';
+import { operatorPath } from '../../../config/addressing';
+import { listStores } from '../../../features/platform/actions';
+import { runToolsPost } from '../../../features/platform/toolsActions';
+import PlatformLayout from '../../../layouts/PlatformLayout.astro';
+import ToolsNav from './ToolsNav.astro';
+
+const operator = Astro.locals.platformAdmin!;
+const stores = await listStores();
+const posted = await runToolsPost(Astro.request, operator, stores);
+const preset = Astro.url.searchParams.get('store') ?? '';
+const options = stores.filter((s) => s.served).map((s) => ({ value: s.slug, label: s.slug }));
+const selected = posted.redirectSlug || (options.some((option) => option.value === preset) ? preset : '');
+---
+
+<PlatformLayout title="Platform tools" current="tools">
+  <div class="ph">
+    <div>
+      <h1>Platform tools</h1>
+      <p class="sub">Replace a store redirect list</p>
+    </div>
+  </div>
+  <ToolsNav current="redirects" />
+  {posted.notice && <div id="notice" class="section-gap"><Alert tone="success">{posted.notice}</Alert></div>}
+  {posted.error && <div id="error" class="section-gap"><Alert tone="error">{posted.error}</Alert></div>}
+  <div class="section-gap" id="redirects">
+    <Card title="Redirects">
+      <form method="POST" action={operatorPath('/tools/redirects')} class="stack">
+        <SearchableSelect id="redirects-slug" name="slug" label="Store" required options={options} value={selected} searchLabel="Search stores" hint="Choose a store this Worker serves." />
+        <label class="f" for="redirects-lines">
+          <span class="lb">Redirects, one "from,to" per line (Apply replaces the store's whole list; Shopify paths are handled without a row)</span>
+          <textarea class="in" id="redirects-lines" name="lines" rows="6" placeholder="/old-path,/products/new-slug">{posted.redirectLines}</textarea>
+        </label>
+        <div class="ph acts">
+          <Button type="submit" variant="secondary" name="action" value="dry_run_redirects">Dry run</Button>
+          <Button type="submit" name="action" value="apply_redirects">Apply</Button>
+        </div>
+      </form>
+      {posted.redirectResult && <p id="redirects-counts">Rows {posted.redirectResult.rows} · In table now {posted.redirectResult.current}</p>}
+      {
+        posted.redirectErrors.length > 0 && (
+          <Alert tone="error">
+            <ul id="redirects-errors">{posted.redirectErrors.map((e) => <li>Line {e.line}: {e.message}</li>)}</ul>
+          </Alert>
+        )
+      }
+    </Card>
+  </div>
+</PlatformLayout>

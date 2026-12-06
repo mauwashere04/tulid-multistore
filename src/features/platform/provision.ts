@@ -13,6 +13,7 @@
  * only), so tests and scripts can run the same engine.
  */
 import { normalizeHostnameInput, validateHostname, validateSlug } from '../../config/slugs.ts';
+import { isActiveCurrency } from '../money/currencies.ts';
 
 export const STEPS = ['validate', 'register', 'invite'] as const;
 export type StepName = (typeof STEPS)[number];
@@ -51,7 +52,7 @@ export interface Job {
   acknowledged: boolean;
   steps: StepRecord[];
   /** Filled in as steps succeed. */
-  result: { inviteUrl?: string; inviteNonce?: string };
+  result: { inviteUrl?: string; inviteNonce?: string; inviteMail?: 'sent' | 'skipped' | 'failed' };
   /** The step the flow stopped at, if any. */
   stoppedAt?: StepName;
 }
@@ -74,6 +75,11 @@ export interface EngineDeps {
   insertInvite(slug: string, row: InviteRow): Promise<void>;
   /** Persist the job after every step. */
   save(job: Job): Promise<void>;
+  /**
+   * Email the one-time owner link. Optional so the pure engine still runs in tests.
+   * The caller owns the provider; this module does not import one.
+   */
+  notifyOwnerInvite?(input: { to: string; url: string; storeName: string }): Promise<'sent' | 'skipped' | 'failed'>;
   /**
    * Names already in use, to refuse a duplicate before anything is written. `slugs` holds every store id, every
    * current store address and every retired address that still redirects: all of them are unavailable as a slug.
@@ -114,11 +120,7 @@ export function validateStoreFields(input: StoreInput, taken?: EngineDeps['taken
   else if (taken?.slugs.has(input.slug)) errors.slug = `The store address "${input.slug}" is already taken. Choose another.`;
   if (!input.storeName.trim() || input.storeName.length > 80) errors.storeName = 'Store name: 1 to 80 characters.';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.ownerEmail) || input.ownerEmail.length > 254) errors.ownerEmail = 'Owner email is not valid.';
-  try {
-    new Intl.NumberFormat('en-US', { style: 'currency', currency: input.currency.toUpperCase() });
-  } catch {
-    errors.currency = 'Currency must be an ISO 4217 code such as usd or eur.';
-  }
+  if (!isActiveCurrency(input.currency)) errors.currency = 'Currency must be an ISO 4217 code such as usd or eur.';
   const hostname = input.hostname ?? '';
   if (hostname !== '') {
     const hostError = hostname !== normalizeHostnameInput(hostname) ? 'Domain: lowercase, no https://, port or path.' : validateHostname(hostname);
@@ -197,6 +199,13 @@ export async function runJob(job: Job, deps: EngineDeps, opts: { acknowledge?: b
       // The same shape as adminUrl() in features/tenant/storeUrl.ts, which this pure module cannot import. No store name
       // in the URL in either mode: the signed token names the store, and the platform host does not read ?store=.
       job.result.inviteUrl = `${origin}/app/verify?token=${encodeURIComponent(inv.token)}`;
+      if (deps.notifyOwnerInvite) {
+        job.result.inviteMail = await deps.notifyOwnerInvite({
+          to: input.ownerEmail,
+          url: job.result.inviteUrl,
+          storeName: input.storeName,
+        });
+      }
       step.detail = { email: input.ownerEmail, expiresAt: inv.expiresAt };
     },
   };

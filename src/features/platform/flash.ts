@@ -7,6 +7,9 @@ export interface OperatorFlash {
   tone: 'success' | 'error';
   text: string;
   inviteUrl?: string;
+  /** Whether the invitation email was sent. Absent on older flashes. */
+  inviteMail?: 'sent' | 'skipped' | 'failed';
+  inviteEmail?: string;
 }
 
 export function setOperatorFlash(cookies: AstroCookies, flash: OperatorFlash, secure: boolean): void {

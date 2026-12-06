@@ -1,0 +1,20 @@
+---
+import { operatorPath } from '../../../config/addressing';
+interface Props {
+  current: 'overview' | 'import' | 'redirects' | 'invitations' | 'activity';
+}
+const { current } = Astro.props;
+const tabs = [
+  { id: 'overview', label: 'Overview', href: operatorPath('/tools') },
+  { id: 'import', label: 'Import', href: operatorPath('/tools/import') },
+  { id: 'redirects', label: 'Redirects', href: operatorPath('/tools/redirects') },
+  { id: 'invitations', label: 'Invitations', href: operatorPath('/tools/invitations') },
+  { id: 'activity', label: 'Activity', href: operatorPath('/tools/activity') },
+] as const;
+---
+
+<nav class="op-tabs" aria-label="Platform tools">
+  {tabs.map((tab) => (
+    <a href={tab.href} aria-current={tab.id === current ? 'page' : undefined}>{tab.label}</a>
+  ))}
+</nav>

@@ -152,6 +152,8 @@ describe('classify: the platform host', () => {
     expect(classify('/favicon.svg', 'store')).toEqual({ kind: 'passthrough' });
     expect(isStaticPath('/fonts/figtree-latin.woff2')).toBe(true);
     expect(isStaticPath('/sp-fonts.css')).toBe(true);
+    expect(isStaticPath('/auth.css')).toBe(true);
+    expect(classify('/auth.css', 'platform')).toEqual({ kind: 'passthrough' });
     expect(classify('/fonts/figtree-latin.woff2', 'store')).toEqual({ kind: 'passthrough' });
     expect(classify('/sp-fonts.css', 'store')).toEqual({ kind: 'passthrough' });
     expect(classify('/@vite/client', 'platform')).toEqual({ kind: 'passthrough' });

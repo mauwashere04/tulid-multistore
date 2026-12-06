@@ -83,7 +83,7 @@ const empty = totalProducts === 0 && !filtered;
   <div class="stack">
     <div class="ph">
       <div>
-        <h1>Products</h1>
+        <h1 id="products">Products</h1>
         <p class="sub">
           {empty ? 'No products yet' : `${totalProducts} product${totalProducts === 1 ? '' : 's'}${outCount > 0 ? ` · ${outCount} out of stock` : ''}`}
         </p>

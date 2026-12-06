@@ -263,6 +263,14 @@ const icon: Record<Section, string> = {
           button.setAttribute('aria-expanded', 'false');
         });
       }
+      const hashId = location.hash.replace(/^#/, '');
+      if (hashId) {
+        const target = document.getElementById(hashId);
+        if (target) {
+          target.scrollIntoView({ block: 'center' });
+          if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || target instanceof HTMLButtonElement) target.focus();
+        }
+      }
     </script>
   </body>
 </html>

@@ -2,7 +2,9 @@
 export const prerender = false;
 import Alert from '../../../components/sp/Alert.astro';
 import Button from '../../../components/sp/Button.astro';
+import SearchableSelect from '../../../components/sp/SearchableSelect.astro';
 import TextInput from '../../../components/sp/TextInput.astro';
+import { CURRENCIES } from '../../../features/money/currencies';
 import { getBaseOrigin, operatorPath } from '../../../config/addressing';
 import { SLUG_MAX, SLUG_MIN } from '../../../config/slugs';
 import { createStore } from '../../../features/platform/actions';
@@ -52,6 +54,8 @@ if (Astro.request.method === 'POST') {
         tone: done || res.job.status === 'blocked' ? 'success' : 'error',
         text,
         inviteUrl: done ? res.job.result.inviteUrl : undefined,
+        inviteMail: done ? res.job.result.inviteMail : undefined,
+        inviteEmail: done ? res.job.input.ownerEmail : undefined,
       },
       Astro.url.protocol === 'https:',
     );
@@ -92,7 +96,7 @@ const stepCopy: Record<(typeof STEPS)[number], string> = {
         <div class="card-h"><h2>Address and currency</h2></div>
         <div class="card-b stack">
           <TextInput id="hostname" name="hostname" label="Domain" value={typed.hostname} placeholder="shop.example.com" autocomplete="off" error={fieldErrors.hostname} hint="Leave empty to start on /s/slug. A domain can be added later on the store's page." />
-          <TextInput id="currency" name="currency" label="Currency" value={typed.currency} required maxlength={3} error={fieldErrors.currency} />
+          <SearchableSelect id="currency" name="currency" label="Currency" required options={CURRENCIES.map((row) => ({ value: row.code.toLowerCase(), label: row.label }))} value={typed.currency} searchLabel="Search currencies" error={fieldErrors.currency} />
         </div>
         <div class="card-f">
           <Button href={operatorPath()} variant="secondary">Cancel</Button>

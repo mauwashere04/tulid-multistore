@@ -1,0 +1,38 @@
+---
+import { inviteFlashCopy, type InviteMailResult } from '../../features/platform/inviteMail';
+interface Props {
+  url: string;
+  email?: string;
+  mailed?: InviteMailResult | '';
+}
+const { url, email = '', mailed } = Astro.props;
+const result = mailed === 'sent' || mailed === 'skipped' || mailed === 'failed' ? mailed : undefined;
+---
+
+<section class="card section-gap invite-once">
+  <div class="card-h"><h2>Owner invitation link</h2></div>
+  <div class="card-b stack">
+    <p>{inviteFlashCopy(result, email || 'the owner')}</p>
+    <p class="fine">If this page is refreshed, the link can be reissued from Tools, Invitations, New link.</p>
+    <div class="invite-url-row">
+      <code id="invite-url">{url}</code>
+      <button type="button" class="btn btn-s btn-sm" data-copy-invite>Copy</button>
+    </div>
+  </div>
+</section>
+<script>
+  document.querySelectorAll('[data-copy-invite]').forEach((button) => {
+    if (!(button instanceof HTMLButtonElement) || button.dataset.ready === '1') return;
+    button.dataset.ready = '1';
+    button.addEventListener('click', async () => {
+      const code = button.parentElement?.querySelector('#invite-url');
+      const text = code?.textContent ?? '';
+      try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = 'Copied';
+      } catch {
+        button.textContent = 'Copy';
+      }
+    });
+  });
+</script>

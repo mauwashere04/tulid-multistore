@@ -7,6 +7,9 @@ import { adminPath } from '../../config/addressing';
 /** Who the owner contacts to connect a domain. Edit this text here. */
 export const SUPPORT_CONTACT = 'your platform operator';
 
+export type HowToPart = string | { label: string; href: () => string };
+export type HowToLine = HowToPart[];
+
 export interface SetupMedia {
   kind: 'video' | 'image';
   src: string;
@@ -26,7 +29,8 @@ export interface SetupStep {
   canSkip: boolean;
   /** No store data can prove this step. The owner marks it done. */
   manual: boolean;
-  howTo: string[];
+  /** A line is text plus optional "Go to <screen>" links. The label matches the admin sidebar. */
+  howTo: HowToLine[];
   media?: SetupMedia;
 }
 
@@ -40,10 +44,8 @@ export const SETUP_STEPS: readonly SetupStep[] = [
     canSkip: false,
     manual: false,
     howTo: [
-      'Open store setup.',
-      'Check the store name that emails will use.',
-      'Set the time zone so order dates match your day.',
-      'Save. This step finishes on its own.',
+      ['Go to ', { label: 'Settings', href: () => `${adminPath('/settings')}#store_name` }, ' and check the store name.'],
+      ['Go to ', { label: 'Settings', href: () => `${adminPath('/settings')}#time_zone` }, ' and set the time zone, then save.'],
     ],
   },
   {
@@ -55,10 +57,7 @@ export const SETUP_STEPS: readonly SetupStep[] = [
     canSkip: true,
     manual: false,
     howTo: [
-      'Open Settings and find General.',
-      'Upload a logo image and save.',
-      'Shoppers see it at the top of every page.',
-      'Skip this step if you want the store name as text.',
+      ['Go to ', { label: 'Settings', href: () => `${adminPath('/settings')}#logo` }, '. Upload a logo and save, or skip to keep the store name as text.'],
     ],
   },
   {
@@ -70,10 +69,7 @@ export const SETUP_STEPS: readonly SetupStep[] = [
     canSkip: false,
     manual: false,
     howTo: [
-      'Open the new product page.',
-      'Add a name, a price, and a photo.',
-      'Mark the product active so it can be bought.',
-      'Many products? Ask your platform operator for a CSV import.',
+      ['Go to ', { label: 'Products', href: () => adminPath('/products') }, '. Add a name, a price and a photo, then mark it active.'],
     ],
   },
   {
@@ -85,10 +81,7 @@ export const SETUP_STEPS: readonly SetupStep[] = [
     canSkip: false,
     manual: false,
     howTo: [
-      'Open Themes.',
-      'Pick the look you want.',
-      'Publish it so that theme is live.',
-      'The live theme sets the colours, fonts, and home page.',
+      ['Go to ', { label: 'Theme', href: () => `${adminPath('/theme')}#theme-picker` }, '. Pick a look and publish it so that theme is live.'],
     ],
   },
   {
@@ -100,10 +93,7 @@ export const SETUP_STEPS: readonly SetupStep[] = [
     canSkip: true,
     manual: false,
     howTo: [
-      'Open the new page screen.',
-      'Write a shipping, returns, or privacy page.',
-      'Publish it. A draft does not count.',
-      'Use a clear title such as Shipping policy.',
+      ['Go to ', { label: 'Pages', href: () => `${adminPath('/pages')}#pages` }, '. Write a shipping, returns or privacy page and publish it.'],
     ],
   },
   {
@@ -115,10 +105,7 @@ export const SETUP_STEPS: readonly SetupStep[] = [
     canSkip: false,
     manual: false,
     howTo: [
-      'Open Shipping.',
-      'Add a rate shoppers can choose at checkout.',
-      'Save until shipping shows as valid.',
-      'Checkout stays blocked until this is valid.',
+      ['Go to ', { label: 'Shipping', href: () => `${adminPath('/shipping')}#shipping-rates` }, '. Add a rate and save until shipping is valid.'],
     ],
   },
   {
@@ -130,10 +117,7 @@ export const SETUP_STEPS: readonly SetupStep[] = [
     canSkip: false,
     manual: false,
     howTo: [
-      'Open the payments screen.',
-      'Choose a real payment method.',
-      'Add the keys your provider gave you.',
-      'This step finishes when a real method is on.',
+      ['Go to ', { label: 'Settings', href: () => `${adminPath('/settings/payments')}#payments` }, '. Choose a real payment method and add the keys.'],
     ],
   },
   {
@@ -145,10 +129,7 @@ export const SETUP_STEPS: readonly SetupStep[] = [
     canSkip: true,
     manual: false,
     howTo: [
-      'Open Settings and find Email.',
-      'Turn email on and set the sender address.',
-      'Use Cloudflare email, or save a Resend key.',
-      'Skip this if you are not sending mail yet.',
+      ['Go to ', { label: 'Settings', href: () => `${adminPath('/settings')}#email` }, '. Turn email on and set the sender address.'],
     ],
   },
   {
@@ -160,10 +141,7 @@ export const SETUP_STEPS: readonly SetupStep[] = [
     canSkip: true,
     manual: false,
     howTo: [
-      'Open the domain page. It is read-only.',
-      `Send the domain you own to ${SUPPORT_CONTACT}.`,
-      'They connect it. This step finishes when a domain is listed.',
-      'Until then, shoppers use the temporary address.',
+      ['Go to ', { label: 'Settings', href: () => `${adminPath('/settings/domain')}#domain` }, `. Send the domain you own to ${SUPPORT_CONTACT}.`],
     ],
   },
   {
@@ -176,10 +154,7 @@ export const SETUP_STEPS: readonly SetupStep[] = [
     canSkip: true,
     manual: true,
     howTo: [
-      'Open your store in a new tab.',
-      'Walk the home page, a product, and the cart.',
-      'Check the logo, prices, and policy links.',
-      'When it looks right, mark this step done.',
+      ['Go to ', { label: 'Home', href: () => adminPath() }, ', then open the store in a new tab and check the home page, a product and the cart. Mark this step done when it looks right.'],
     ],
   },
   {
@@ -191,10 +166,8 @@ export const SETUP_STEPS: readonly SetupStep[] = [
     canSkip: false,
     manual: true,
     howTo: [
-      'Confirm the steps above are done.',
-      'In SEO, allow search engines.',
-      'Place one small real order, then refund it in Orders.',
-      'Mark this step done before you share the link.',
+      ['Go to ', { label: 'SEO', href: () => `${adminPath('/seo')}#indexing` }, ' and allow search engines.'],
+      ['Go to ', { label: 'Orders', href: () => `${adminPath('/orders')}#orders` }, '. Place one small real order, refund it, then mark this step done.'],
     ],
   },
 ];
