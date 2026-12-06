@@ -7,8 +7,9 @@ interface Props {
   loading?: boolean;
   error?: string;
   empty?: boolean;
+  logoUrl?: string;
 }
-const { name, host, href = '#', disabled = false, loading = false, error, empty = false } = Astro.props;
+const { name, host, href = '#', disabled = false, loading = false, error, empty = false, logoUrl } = Astro.props;
 const mark = name.trim().slice(0, 1) || '?';
 ---
 {
@@ -26,9 +27,26 @@ const mark = name.trim().slice(0, 1) || '?';
     </span>
   ) : (
     <a class="switch" href={disabled ? undefined : href} aria-disabled={disabled ? 'true' : undefined}>
-      <span class="av">{mark}</span>
+      <span class="av">
+        {logoUrl && <img src={logoUrl} alt="" width="30" height="30" loading="lazy" data-fallback />}
+        <span>{mark}</span>
+      </span>
       <span><b>{name}</b><span>{host}</span></span>
       <svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 9 5 5 5-5"></path></svg>
     </a>
   )
 }
+<script>
+  document.querySelectorAll('img[data-fallback]').forEach((node) => {
+    if (!(node instanceof HTMLImageElement) || node.dataset.bound === '1') return;
+    node.dataset.bound = '1';
+    const hide = () => {
+      node.hidden = true;
+    };
+    node.addEventListener('error', hide);
+    node.addEventListener('load', () => {
+      if (node.naturalWidth === 0) hide();
+    });
+    if (node.complete && node.naturalWidth === 0) hide();
+  });
+</script>

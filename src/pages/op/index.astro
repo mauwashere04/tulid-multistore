@@ -12,6 +12,7 @@ import Select from '../../components/sp/Select.astro';
 import { getBaseOrigin, operatorPath } from '../../config/addressing';
 import { setOperatorFlash, takeOperatorFlash } from '../../features/platform/flash';
 import type { InviteMailResult } from '../../features/platform/inviteMail';
+import { mediaUrl } from '../../features/media/url';
 import { formatMoney } from '../../money';
 import { storeWindow, summarizeStores, type StoreFact } from '../../features/platform/dashboard';
 import {
@@ -206,9 +207,12 @@ if (!showLoading && !showEmpty && !loadError) {
       const view = statusView(store.status);
       const address = store.hostnames.length > 0 ? store.hostnames.join(', ') : `none · /s/${store.urlSlug}`;
       let setup: string | undefined;
+      let logoUrl: string | undefined;
       if (index < SETUP_PERCENT_STORE_CAP) {
         try {
-          setup = await ownerGuidePercent(store.slug, tenant?.hostnames.length ?? 0);
+          const guide = await ownerGuidePercent(store.slug, tenant?.hostnames.length ?? 0);
+          setup = guide.percent;
+          logoUrl = storeLogoUrl(guide.logoKey, store.hostnames, store.urlSlug);
         } catch (percentError) {
           console.error('owner guide percent:', percentError instanceof Error ? percentError.message : percentError);
         }
@@ -217,6 +221,7 @@ if (!showLoading && !showEmpty && !loadError) {
         slug: store.slug,
         name,
         initial: name.trim().charAt(0).toUpperCase() || '?',
+        logoUrl,
         address,
         href: operatorPath(`/stores/${store.slug}`),
         owner: window.owner,
@@ -262,13 +267,24 @@ const emptySteps = [
   },
 ];
 
-async function ownerGuidePercent(slug: string, hostnameCount: number): Promise<string> {
+function storeLogoUrl(key: string | null, hostnames: string[], urlSlug: string): string | undefined {
+  if (!key) return undefined;
+  const path = mediaUrl(key);
+  const host = hostnames[0];
+  if (host) return `https://${host}${path}`;
+  const origin = getBaseOrigin();
+  if (!origin) return undefined;
+  return `${origin}/s/${urlSlug}${path}`;
+}
+
+async function ownerGuidePercent(slug: string, hostnameCount: number): Promise<{ percent: string; logoKey: string | null }> {
   const db = tenantDb({ id: slug, shard: DEFAULT_SHARD });
   const { results } = await db.prepare(STORE_SETTINGS_SQL).all<{ key: string; value: string }>();
   const rows = results ?? [];
-  const facts = await loadSetupFacts(db, parseStoreSettings(rows), hostnameCount);
+  const settings = parseStoreSettings(rows);
+  const facts = await loadSetupFacts(db, settings, hostnameCount);
   const guide = computeProgress(facts, parseGuideState(rows));
-  return `Owner guide ${guide.percent}%`;
+  return { percent: `Owner guide ${guide.percent}%`, logoKey: settings.logoImageKey };
 }
 ---
 

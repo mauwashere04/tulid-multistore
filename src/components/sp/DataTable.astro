@@ -21,6 +21,8 @@ export interface OpStoreRow {
   canJump: boolean;
   /** Owner setup guide, for example "Owner guide 64%". Omitted when it was not loaded. */
   setup?: string;
+  /** Absolute logo URL. The initial shows when this is missing or the image fails. */
+  logoUrl?: string;
 }
 interface ProductRow {
   id: string;
@@ -97,7 +99,10 @@ function stockCell(qty: number): { cls: string; text: string } {
                     <tr data-slug={row.slug} data-status={row.statusKey} data-search={`${row.name} ${row.address} ${row.owner} ${row.slug} ${row.currency}`.toLowerCase()}>
                       <td class="k">
                         <div class="cell">
-                          <span class="logo-s" aria-hidden="true">{row.initial}</span>
+                          <span class="logo-s" aria-hidden="true">
+                            {row.logoUrl && <img src={row.logoUrl} alt="" width="36" height="36" loading="lazy" data-fallback />}
+                            <span>{row.initial}</span>
+                          </span>
                           <div class="nm">
                             <a class="rl" href={row.href}>{row.name}</a>
                             <div class="s2">{row.address}</div>
@@ -125,11 +130,11 @@ function stockCell(qty: number): { cls: string; text: string } {
                                 <Button type="submit" variant="secondary" size="sm">Admin</Button>
                               </form>
                             ) : (
-                              <span class="s2">—</span>
+                              <span class="jump-gap">—</span>
                             )
                           }
-                          <a class="rl" href={`${operatorPath('/tools/import')}?store=${encodeURIComponent(row.slug)}`}>Import</a>
-                          <a class="rl" href={`${operatorPath('/tools/redirects')}?store=${encodeURIComponent(row.slug)}`}>Redirects</a>
+                          <Button href={`${operatorPath('/tools/import')}?store=${encodeURIComponent(row.slug)}`} variant="secondary" size="sm">Import</Button>
+                          <Button href={`${operatorPath('/tools/redirects')}?store=${encodeURIComponent(row.slug)}`} variant="secondary" size="sm">Redirects</Button>
                         </div>
                       </td>
                     </tr>
@@ -234,3 +239,17 @@ function stockCell(qty: number): { cls: string; text: string } {
     </div>
   )
 }
+<script>
+  document.querySelectorAll('img[data-fallback]').forEach((node) => {
+    if (!(node instanceof HTMLImageElement) || node.dataset.bound === '1') return;
+    node.dataset.bound = '1';
+    const hide = () => {
+      node.hidden = true;
+    };
+    node.addEventListener('error', hide);
+    node.addEventListener('load', () => {
+      if (node.naturalWidth === 0) hide();
+    });
+    if (node.complete && node.naturalWidth === 0) hide();
+  });
+</script>
