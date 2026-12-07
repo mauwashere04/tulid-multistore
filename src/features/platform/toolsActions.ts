@@ -4,8 +4,10 @@
  */
 import { env } from 'cloudflare:workers';
 import type { ImportRowError } from '../import/shopifyCsv';
+import { retryImportJob, startImportJob } from '../import/jobs';
 import { runShopifyBlogImport, type ShopifyBlogRunResult } from '../import/shopifyBlogRunner';
-import { runShopifyImport, type ShopifyRunResult } from '../import/shopifyRunner';
+import { parseShopifyCsv } from '../import/shopifyCsv';
+import { CSV_ERROR, ORIGIN_ERROR, runShopifyImport, shopifyOriginAllowed, type ShopifyRunResult } from '../import/shopifyRunner';
 import { countRedirects, parseRedirectLines, replaceRedirects, type RedirectLineError } from '../redirects/redirects';
 import { tenantStoragePrefix } from '../storage';
 import { createR2Storage } from '../storage/r2';
@@ -33,6 +35,9 @@ export interface ToolsState {
   redirectLines: string;
   redirectResult: { rows: number; current: number } | null;
   redirectErrors: RedirectLineError[];
+  importJobId: string;
+  blogJobId: string;
+  importAlready: boolean;
 }
 
 /** The Continue cursor posted by an import form: a non-negative integer, else 0. */
@@ -67,6 +72,9 @@ export function emptyToolsState(): ToolsState {
     redirectLines: '',
     redirectResult: null,
     redirectErrors: [],
+    importJobId: '',
+    blogJobId: '',
+    importAlready: false,
   };
 }
 
@@ -94,13 +102,59 @@ export async function runToolsPost(request: Request, operator: string, stores: S
     const res = await revokeInvite(str('slug'), str('nonce'), operator, request);
     if (res.ok) state.notice = 'Invitation revoked.';
     else state.error = res.error ?? 'Could not revoke.';
+  } else if (action === 'retry_import_job') {
+    const res = await retryImportJob(str('job_id'));
+    if ('error' in res) state.error = res.error;
+    else {
+      state.importJobId = res.job.kind === 'products' ? res.job.id : '';
+      state.blogJobId = res.job.kind === 'posts' ? res.job.id : '';
+      state.notice = 'Import resumed.';
+    }
   } else if (action === 'dry_run_import' || action === 'apply_import' || action === 'continue_import') {
     state.importSlug = str('slug');
     state.importOrigin = str('origin');
     state.importCsv = String(form.get('csv') ?? '');
     const store = stores.find((s) => s.slug === state.importSlug && s.served);
     if (!store) state.error = 'Unknown store.';
-    else {
+    else if (action === 'apply_import' && env.IMPORT_QUEUE) {
+      const origin = shopifyOriginAllowed(state.importOrigin);
+      const parsed = origin ? parseShopifyCsv(state.importCsv) : null;
+      if (!origin) state.error = ORIGIN_ERROR;
+      else if (!parsed || !parsed.ok) {
+        state.error = CSV_ERROR;
+        state.importRowErrors = parsed && !parsed.ok ? parsed.errors : [];
+      } else {
+        const started = await startImportJob({
+          kind: 'products',
+          tenantId: store.slug,
+          origin: state.importOrigin,
+          blogHandle: null,
+          csv: state.importCsv,
+        });
+        if ('queueUnavailable' in started) {
+          const res = await runShopifyImport({
+            db: tenantDb({ id: store.slug, shard: DEFAULT_SHARD }),
+            storage: createR2Storage(env.BUCKET, tenantStoragePrefix(store.slug)),
+            fetch: (url, init) => fetch(url, init),
+            origin: state.importOrigin,
+            csv: state.importCsv,
+            dryRun: false,
+            start: 0,
+          });
+          if (!res.ok) {
+            state.error = res.error;
+            state.importRowErrors = res.rowErrors;
+          } else {
+            state.importResult = res;
+            state.notice = continueNotice(res) ?? `Import into ${store.slug} finished.`;
+          }
+        } else {
+          state.importJobId = started.job.id;
+          state.importAlready = started.alreadyRunning;
+          if (started.alreadyRunning) state.notice = `An import for ${store.slug} is already running.`;
+        }
+      }
+    } else {
       const dryRun = action === 'dry_run_import';
       const res = await runShopifyImport({
         db: tenantDb({ id: store.slug, shard: DEFAULT_SHARD }),
@@ -129,7 +183,38 @@ export async function runToolsPost(request: Request, operator: string, stores: S
     state.blogHandle = str('blog') || 'guides';
     const store = stores.find((s) => s.slug === state.blogSlug && s.served);
     if (!store) state.error = 'Unknown store.';
-    else {
+    else if (action === 'apply_blog_import' && env.IMPORT_QUEUE) {
+      if (!shopifyOriginAllowed(state.blogOrigin)) state.error = ORIGIN_ERROR;
+      else {
+        const started = await startImportJob({
+          kind: 'posts',
+          tenantId: store.slug,
+          origin: state.blogOrigin,
+          blogHandle: state.blogHandle,
+          csv: '',
+        });
+        if ('queueUnavailable' in started) {
+          const res = await runShopifyBlogImport({
+            db: tenantDb({ id: store.slug, shard: DEFAULT_SHARD }),
+            storage: createR2Storage(env.BUCKET, tenantStoragePrefix(store.slug)),
+            fetch: (url, init) => fetch(url, init),
+            origin: state.blogOrigin,
+            blog: state.blogHandle,
+            dryRun: false,
+            start: 0,
+          });
+          if (!res.ok) state.error = res.error;
+          else {
+            state.blogResult = res;
+            state.notice = continueNotice(res) ?? `Blog import into ${store.slug} finished.`;
+          }
+        } else {
+          state.blogJobId = started.job.id;
+          state.importAlready = started.alreadyRunning;
+          if (started.alreadyRunning) state.notice = `An import for ${store.slug} is already running.`;
+        }
+      }
+    } else {
       const dryRun = action === 'dry_run_blog_import';
       const res = await runShopifyBlogImport({
         db: tenantDb({ id: store.slug, shard: DEFAULT_SHARD }),

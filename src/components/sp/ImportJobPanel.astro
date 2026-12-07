@@ -1,0 +1,335 @@
+---
+import Badge from './Badge.astro';
+import Button from './Button.astro';
+import Callout from './Callout.astro';
+import { operatorPath } from '../../config/addressing';
+import { jobProgress, type JobState } from '../../features/import/jobRunner';
+
+interface Props {
+  job: JobState | null;
+  regionId: string;
+  queue: boolean;
+}
+const { job, regionId, queue } = Astro.props;
+const progress = job ? jobProgress(job) : null;
+const badge =
+  job?.status === 'done' ? 'Done' : job?.status === 'error' ? 'Needs attention' : job?.status === 'running' ? 'Running' : 'Queued';
+const badgeTone = job?.status === 'done' ? 'ok' : job?.status === 'error' ? 'er' : job?.status === 'running' ? 'inf' : 'wa';
+const title = !job
+  ? ''
+  : job.status === 'done'
+    ? `Imported into ${job.tenantId}`
+    : job.status === 'error'
+      ? 'Import stopped'
+      : `Importing into ${job.tenantId}`;
+const totals = job
+  ? job.kind === 'posts'
+    ? `${job.totals.created} posts created, ${job.totals.updated} updated, ${job.totals.imagesCopied} images copied.`
+    : `${job.totals.created} products created, ${job.totals.updated} updated, ${job.totals.variants} variants, ${job.totals.imagesCopied} images copied.`
+  : '';
+const issueCount = job?.imageIssueCount ?? 0;
+const issueLabel = issueCount === 1 ? '1 image could not be copied' : `${issueCount} images could not be copied`;
+const shown = job ? job.imageIssues.slice(0, 100) : [];
+const more = Math.max(0, issueCount - shown.length);
+const valueText = progress ? `${progress.text}, ${progress.percent} percent` : '';
+const statusUrl = operatorPath('/tools/import-status');
+---
+
+<div id={regionId} class="dm-job" data-job={job?.id ?? ''} data-kind={job?.kind ?? ''} data-queue={queue ? '1' : '0'} data-status={statusUrl} hidden={!job}>
+  {job && progress && (
+    <>
+      <div class="dm-job-top">
+        <h3 class="dm-job-title" data-dm="title">{title}</h3>
+        <span data-dm="badge"><Badge tone={badgeTone}>{badge}</Badge></span>
+      </div>
+      <div class="dm-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progress.percent} aria-valuetext={valueText} data-dm="bar">
+        <div class="dm-bar-fill" style={`width: ${progress.percent}%`} data-dm="fill"></div>
+      </div>
+      <p class="dm-job-line" data-dm="line">{progress.text} - {progress.percent}%</p>
+      <p class="dm-job-phase" data-dm="phase">{progress.phase}</p>
+      <p class="dm-counts" data-dm="counts">
+        <span>{job.kind === 'posts' ? 'Posts' : 'Products'} {progress.productsDone} of {progress.productsTotal}</span>
+        {job.kind === 'products' && <span>Variants {job.totals.variants}</span>}
+        <span>Images copied {job.totals.imagesCopied}</span>
+        {job.kind === 'products' && <span>Categories {job.totals.categories}</span>}
+        <span>Skipped {job.totals.skipped}</span>
+      </p>
+      {(job.status === 'queued' || job.status === 'running') && <p class="dm-job-note" data-dm="leave">You can leave this page. The import keeps running.</p>}
+      {job.status === 'done' && (
+        <div data-dm="done">
+          <Callout tone="success"><strong>Import finished.</strong> {totals}</Callout>
+          <div class="dm-job-actions">
+            <form method="POST" action={operatorPath()}>
+              <input type="hidden" name="action" value="jump" />
+              <input type="hidden" name="slug" value={job.tenantId} />
+              <Button type="submit" variant="secondary">Open store admin</Button>
+            </form>
+            <a class="dm-link" href={`/s/${job.tenantId}`}>View storefront</a>
+          </div>
+        </div>
+      )}
+      {issueCount > 0 && (
+        <details class="dm-issues" data-dm="issues">
+          <summary>{issueLabel}</summary>
+          <p class="dm-job-note">The products were imported without these pictures. Add them in the product editor or run the import again later.</p>
+          <ul>
+            {shown.map((issue) => (
+              <li class="dm-issue"><span class="dm-issue-name">{issue.product}</span> <code class="dm-code">{issue.url}</code> <span class="dm-job-note">{issue.message}</span></li>
+            ))}
+          </ul>
+          {more > 0 && <p class="dm-job-note">and {more} more</p>}
+        </details>
+      )}
+      {job.status === 'error' && (
+        <div data-dm="error">
+          <Callout tone="error">{job.error}</Callout>
+          <form method="POST" action={operatorPath('/tools/import')} class="dm-job-actions">
+            <input type="hidden" name="action" value="retry_import_job" />
+            <input type="hidden" name="job_id" value={job.id} />
+            <Button type="submit">Retry</Button>
+          </form>
+        </div>
+      )}
+      {!queue && (job.status === 'queued' || job.status === 'running') && (
+        <div class="dm-job-actions" data-dm="fallback">
+          <Button type="button" variant="secondary" data-dm="pause">Pause</Button>
+          <Button type="button" data-dm="resume">Resume</Button>
+        </div>
+      )}
+      <p class="dm-reconnect" data-dm="reconnect" hidden>Reconnecting...</p>
+      <noscript><p class="dm-job-note">Reload this page to see progress.</p></noscript>
+    </>
+  )}
+</div>
+<p class="dm-job-note" data-dm-already hidden></p>
+
+<script>
+  import { runLoop, type BatchReply, type LoopState } from '../../features/import/autoContinue';
+  import type { StepDelta } from '../../features/import/jobRunner';
+
+  interface View {
+    id: string;
+    kind: string;
+    slug: string;
+    status: string;
+    percent: number;
+    text: string;
+    phase: string;
+    productsDone: number;
+    productsTotal: number;
+    totals: { created: number; updated: number; variants: number; imagesCopied: number; categories: number; skipped: number };
+    imageIssueCount: number;
+    imageIssues: { product: string; url: string; message: string }[];
+    error: string | null;
+  }
+
+  function regionFor(kind: string): HTMLElement | null {
+    return document.getElementById(kind === 'posts' ? 'import-job-posts' : 'import-job');
+  }
+
+  function paint(region: HTMLElement, view: View) {
+    region.hidden = false;
+    region.dataset.job = view.id;
+    const title = region.querySelector<HTMLElement>('[data-dm="title"]');
+    if (title) {
+      title.textContent = view.status === 'done' ? `Imported into ${view.slug}` : view.status === 'error' ? 'Import stopped' : `Importing into ${view.slug}`;
+    }
+    const badge = region.querySelector<HTMLElement>('[data-dm="badge"]');
+    if (badge) badge.textContent = view.status === 'done' ? 'Done' : view.status === 'error' ? 'Needs attention' : view.status === 'running' ? 'Running' : 'Queued';
+    const bar = region.querySelector<HTMLElement>('[data-dm="bar"]');
+    const fill = region.querySelector<HTMLElement>('[data-dm="fill"]');
+    if (bar) {
+      bar.setAttribute('aria-valuenow', String(view.percent));
+      bar.setAttribute('aria-valuetext', `${view.text}, ${view.percent} percent`);
+    }
+    if (fill) fill.style.width = `${view.percent}%`;
+    const line = region.querySelector<HTMLElement>('[data-dm="line"]');
+    if (line) line.textContent = `${view.text} - ${view.percent}%`;
+    const phase = region.querySelector<HTMLElement>('[data-dm="phase"]');
+    if (phase) phase.textContent = view.phase;
+    const counts = region.querySelector<HTMLElement>('[data-dm="counts"]');
+    if (counts) {
+      const noun = view.kind === 'posts' ? 'Posts' : 'Products';
+      const bits = [`${noun} ${view.productsDone} of ${view.productsTotal}`];
+      if (view.kind !== 'posts') bits.push(`Variants ${view.totals.variants}`);
+      bits.push(`Images copied ${view.totals.imagesCopied}`);
+      if (view.kind !== 'posts') bits.push(`Categories ${view.totals.categories}`);
+      bits.push(`Skipped ${view.totals.skipped}`);
+      counts.textContent = bits.join(' ');
+    }
+    const issues = region.querySelector<HTMLElement>('[data-dm="issues"]');
+    if (issues) {
+      const summary = issues.querySelector('summary');
+      const count = view.imageIssueCount;
+      if (summary) summary.textContent = count === 1 ? '1 image could not be copied' : `${count} images could not be copied`;
+      issues.hidden = count === 0;
+    }
+  }
+
+  function paintLoop(region: HTMLElement, state: LoopState, slug: string, kind: string) {
+    paint(region, {
+      id: region.dataset.job || '',
+      kind,
+      slug,
+      status: state.status === 'paused' ? 'running' : state.status,
+      percent: state.percent,
+      text: state.text,
+      phase: kind === 'posts' ? 'Importing posts' : 'Step 1 of 2: importing products',
+      productsDone: state.cursor ?? 0,
+      productsTotal: 0,
+      totals: state.totals,
+      imageIssueCount: state.imageIssueCount,
+      imageIssues: state.imageIssues,
+      error: state.error,
+    });
+  }
+
+  async function poll(region: HTMLElement) {
+    const id = region.dataset.job || '';
+    if (!id) return;
+    const wait = () => (document.hidden ? 5000 : 2000);
+    const tick = async () => {
+      try {
+        const response = await fetch(`${region.dataset.status}?job=${encodeURIComponent(id)}`, { cache: 'no-store' });
+        if (!response.ok) throw new Error('status');
+        const view = (await response.json()) as View;
+        paint(region, view);
+        const note = region.querySelector<HTMLElement>('[data-dm="reconnect"]');
+        if (note) note.hidden = true;
+        if (view.status === 'done' || view.status === 'error') {
+          location.reload();
+          return;
+        }
+        window.setTimeout(tick, wait());
+      } catch {
+        const note = region.querySelector<HTMLElement>('[data-dm="reconnect"]');
+        if (note) note.hidden = false;
+        window.setTimeout(tick, 5000);
+      }
+    };
+    window.setTimeout(tick, wait());
+  }
+
+  function boot() {
+    document.querySelectorAll<HTMLElement>('.dm-job').forEach((region) => {
+      const status = region.querySelector('[data-dm="title"]')?.textContent ?? '';
+      if (region.dataset.queue === '1' && region.dataset.job && (status.startsWith('Importing') || status === 'Import stopped')) {
+        if (status.startsWith('Importing')) void poll(region);
+      }
+    });
+    document.querySelectorAll<HTMLFormElement>('form').forEach((form) => {
+      if (form.dataset.dmBound === '1') return;
+      form.dataset.dmBound = '1';
+      form.addEventListener('submit', (event) => {
+        const submitter = event.submitter;
+        const value = submitter instanceof HTMLButtonElement ? submitter.value : '';
+        if (value !== 'apply_import' && value !== 'apply_blog_import' && value !== 'retry_import_job') return;
+        event.preventDefault();
+        if (submitter instanceof HTMLButtonElement) submitter.disabled = true;
+        const kind = value === 'apply_blog_import' ? 'posts' : 'products';
+        const body = new FormData(form);
+        const send = async (cursor: number | null) => {
+          const next = new FormData(form);
+          if (cursor !== null) {
+            next.set('action', kind === 'posts' ? 'continue_blog_import' : 'continue_import');
+            next.set('start', String(cursor));
+          }
+          const response = await fetch(form.action, { method: 'POST', body: cursor === null ? body : next, headers: { 'x-import-json': '1' } });
+          const data = (await response.json()) as { mode: string; jobId?: string; error?: string; notice?: string; delta?: StepDelta; alreadyRunning?: boolean };
+          if (data.mode === 'error') return { ok: false as const, error: data.error || 'Import failed.' };
+          if (data.mode === 'job') return { ok: true as const, jobId: data.jobId || '', notice: data.notice || '', alreadyRunning: Boolean(data.alreadyRunning) };
+          if (!data.delta) return { ok: false as const, error: 'Import failed.' };
+          return { ok: true as const, delta: data.delta };
+        };
+        void (async () => {
+          const first = await send(null);
+          const region = regionFor(kind);
+          if (!region) return;
+          if (!first.ok) {
+            const error = document.getElementById('error');
+            if (error) error.textContent = first.error;
+            if (submitter instanceof HTMLButtonElement) submitter.disabled = false;
+            return;
+          }
+          if ('jobId' in first) {
+            region.dataset.job = first.jobId;
+            region.dataset.queue = '1';
+            region.hidden = false;
+            if (!region.querySelector('[data-dm="title"]')) {
+              region.innerHTML = '<div class="dm-job-top"><h3 class="dm-job-title" data-dm="title"></h3><span data-dm="badge"></span></div><div class="dm-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-dm="bar"><div class="dm-bar-fill" data-dm="fill"></div></div><p class="dm-job-line" data-dm="line"></p><p class="dm-job-phase" data-dm="phase"></p><p class="dm-counts" data-dm="counts"></p><p class="dm-job-note" data-dm="leave">You can leave this page. The import keeps running.</p><p class="dm-reconnect" data-dm="reconnect" hidden>Reconnecting...</p>';
+            }
+            const title = region.querySelector<HTMLElement>('[data-dm="title"]');
+            if (title) title.textContent = 'Importing into store';
+            const already = document.querySelector<HTMLElement>('[data-dm-already]');
+            if (already && first.alreadyRunning) {
+              already.hidden = false;
+              already.textContent = first.notice;
+            }
+            void poll(region);
+            return;
+          }
+          if (!region.querySelector('[data-dm="title"]')) {
+            region.innerHTML = '<div class="dm-job-top"><h3 class="dm-job-title" data-dm="title"></h3><span data-dm="badge"></span></div><div class="dm-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-dm="bar"><div class="dm-bar-fill" data-dm="fill"></div></div><p class="dm-job-line" data-dm="line"></p><p class="dm-job-phase" data-dm="phase"></p><p class="dm-counts" data-dm="counts"></p><div class="dm-job-actions"><button type="button" class="btn btn-s" data-dm="pause">Pause</button><button type="button" class="btn" data-dm="resume">Resume</button><button type="button" class="btn" data-dm="retry">Retry</button></div><p class="dm-reconnect" data-dm="reconnect" hidden>Reconnecting...</p>';
+          }
+          region.hidden = false;
+          let paused = false;
+          let start: number | null = null;
+          let useFirst = true;
+          const slug = String(body.get('slug') ?? '');
+          region.querySelector<HTMLButtonElement>('[data-dm="pause"]')?.addEventListener('click', () => {
+            paused = true;
+          });
+          const resume = () => {
+            paused = false;
+          };
+          region.querySelector<HTMLButtonElement>('[data-dm="resume"]')?.addEventListener('click', resume);
+          const sendBatch = async (cursor: number | null): Promise<BatchReply> => {
+            if (useFirst && cursor === null) {
+              useFirst = false;
+              if (first.ok && 'delta' in first && first.delta) return { ok: true, delta: first.delta };
+              return { ok: false, error: 'Import failed.' };
+            }
+            const reply = await send(cursor);
+            if (!reply.ok) return { ok: false, error: reply.error };
+            if ('delta' in reply && reply.delta) return { ok: true, delta: reply.delta };
+            return { ok: false, error: 'Import failed.' };
+          };
+          let result = await runLoop({
+            send: sendBatch,
+            onUpdate: (state) => paintLoop(region, state, slug, kind),
+            shouldPause: () => paused,
+          });
+          while (result.status === 'paused') {
+            await new Promise<void>((resolve) => {
+              region.querySelector<HTMLButtonElement>('[data-dm="resume"]')?.addEventListener('click', () => resolve(), { once: true });
+            });
+            paused = false;
+            start = result.cursor;
+            result = await runLoop({
+              start,
+              send: sendBatch,
+              onUpdate: (state) => paintLoop(region, state, slug, kind),
+              shouldPause: () => paused,
+            });
+          }
+          if (result.status === 'error') {
+            region.querySelector<HTMLButtonElement>('[data-dm="retry"]')?.addEventListener('click', () => {
+              void runLoop({
+                start: result.cursor,
+                send: sendBatch,
+                onUpdate: (state) => paintLoop(region, state, slug, kind),
+                shouldPause: () => paused,
+              });
+            }, { once: true });
+          }
+        })();
+      });
+    });
+  }
+
+  const root = document.documentElement;
+  if (root.dataset.dmJob !== '1') {
+    root.dataset.dmJob = '1';
+    boot();
+  }
+</script>

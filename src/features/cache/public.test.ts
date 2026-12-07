@@ -85,6 +85,7 @@ describe('responseCacheControl', () => {
     expect(responseCacheControl('/not-a-route', 404, null)).toBe(PRIVATE_CACHE_CONTROL);
     expect(responseCacheControl('/api/health', 200, null)).toBe(PRIVATE_CACHE_CONTROL);
     expect(responseCacheControl('/api/domain-check', 200, null)).toBe(PRIVATE_CACHE_CONTROL);
+    expect(responseCacheControl('/op/tools/import-status', 200, null)).toBe(PRIVATE_CACHE_CONTROL);
   });
 
   it('preserves explicit policy on routes outside the shared-page allowlist', () => {

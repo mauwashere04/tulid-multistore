@@ -175,7 +175,7 @@ describe('runShopifyImport', () => {
       dryRun: false,
     });
     if (!result.ok) throw new Error(result.error);
-    expect(result.imageIssues).toEqual([{ url: 'https://evil.example/a.jpg', message: IMAGE_HOST_ERROR }]);
+    expect(result.imageIssues).toEqual([{ url: 'https://evil.example/a.jpg', message: IMAGE_HOST_ERROR, product: 'Alpha Tee' }]);
     expect(put).toHaveBeenCalledTimes(0);
     expect(calls).not.toContain('https://evil.example/a.jpg');
     expect(result.apply?.productsCreated).toBe(2);
@@ -194,7 +194,7 @@ describe('runShopifyImport', () => {
     });
     if (!result.ok) throw new Error(result.error);
     expect(MAX_IMAGE_BYTES + 1).toBe(5242881);
-    expect(result.imageIssues).toEqual([{ url: IMG_A, message: IMAGE_SIZE_ERROR }]);
+    expect(result.imageIssues).toEqual([{ url: IMG_A, message: IMAGE_SIZE_ERROR, product: 'Alpha Tee' }]);
     expect(put).toHaveBeenCalledTimes(0);
   });
 
@@ -292,6 +292,9 @@ describe('runShopifyImport', () => {
 
     const again = await loop();
     expect(again.reduce((sum, r) => sum + (r.apply?.productsCreated ?? 0), 0)).toBe(0);
+    expect(again.reduce((sum, r) => sum + (r.apply?.productsUpdated ?? 0), 0)).toBe(12);
+    expect(again.reduce((sum, r) => sum + (r.apply?.variantsCreated ?? 0), 0)).toBe(0);
+    expect(again.reduce((sum, r) => sum + (r.apply?.variantsUpdated ?? 0), 0)).toBe(40);
     expect(again.reduce((sum, r) => sum + r.counts.imagesCopied, 0)).toBe(0);
     expect(await count('products')).toBe(12);
     expect(await count('product_images')).toBe(12);

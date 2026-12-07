@@ -80,7 +80,7 @@ describe('isPublicAdminPath', () => {
     expect(isPublicAdminPath(path)).toBe(true);
   });
 
-  it.each(['/app', '/app/logout', '/app/orders', '/app/api/users', '/admin/login', '/op/login', '/app/login/extra'])(
+  it.each(['/app', '/app/logout', '/app/orders', '/app/api/users', '/admin/login', '/op/login', '/op/tools/import-status', '/app/login/extra'])(
     '%s is not',
     (path) => {
       expect(isPublicAdminPath(path)).toBe(false);

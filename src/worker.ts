@@ -10,6 +10,7 @@ import { activeTenants, cronRuns, ensureDevInstrumentation, type TenantEntry } f
 import { getFlags } from './config/flags';
 import { dispatch, validateJobs, type CronJob } from './features/cron/dispatcher';
 import { runDomainRefresh } from './features/domains/refresh';
+import { advanceImportJob, sweepImportJobs } from './features/import/jobs';
 import { runUsageRollup } from './features/usage/rollup';
 import { SWEEP_EVERY_MINUTES, tenantsForTick } from './features/tenant/rotation';
 import type { TenantDb } from './features/tenant/tenantDb';
@@ -138,6 +139,11 @@ const JOBS: CronJob[] = [
     },
   },
   {
+    name: 'import-jobs',
+    everyMinutes: 6,
+    run: () => sweepImportJobs(),
+  },
+  {
     name: 'usage-rollup',
     everyMinutes: 6,
     run: async () => {
@@ -164,6 +170,28 @@ export default {
   async scheduled(controller, _env, ctx) {
     ensureDevInstrumentation(env as unknown as { BENCH_ENABLED?: string });
     ctx.waitUntil(dispatch(JOBS, controller.scheduledTime));
+  },
+
+  // One queue message is one import batch. The next batch is a new message, so each invocation
+  // gets a fresh Workers Free subrequest budget. A missing binding never reaches this handler.
+  async queue(batch, _env, _ctx) {
+    for (const message of batch.messages) {
+      try {
+        const jobId = (message.body as { jobId?: string }).jobId;
+        if (!jobId) {
+          message.ack();
+          continue;
+        }
+        const result = await advanceImportJob(jobId);
+        if (result.again && env.IMPORT_QUEUE) {
+          await env.IMPORT_QUEUE.send({ jobId }, result.delaySeconds > 0 ? { delaySeconds: result.delaySeconds } : undefined);
+        }
+        message.ack();
+      } catch (err) {
+        console.error(err instanceof Error ? err.message : 'import queue');
+        message.retry({ delaySeconds: 10 });
+      }
+    }
   },
   // Bindings are reached through the `cloudflare:workers` env import (as every
   // other module here does), so the handler itself needs no Env generic.

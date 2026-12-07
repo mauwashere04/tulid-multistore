@@ -80,6 +80,19 @@
     // Private deliverables: never enable r2.dev or attach a custom domain.
     { "binding": "FILES", "bucket_name": "__FILES_BUCKET__" }
   ],
+  // Background Shopify import. One message is one batch. scripts/provision-cf.sh creates __NAME__-import.
+  "queues": {
+    "producers": [{ "binding": "IMPORT_QUEUE", "queue": "__NAME__-import" }],
+    "consumers": [
+      {
+        "queue": "__NAME__-import",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_retries": 5,
+        "retry_delay": 10
+      }
+    ]
+  },
   "vars": {
     "STORE_NAME": "My Shop",
     "TIME_ZONE": "UTC",

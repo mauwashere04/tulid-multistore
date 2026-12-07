@@ -119,6 +119,9 @@ declare namespace Cloudflare {
     // Dev-only: set to '1' in .dev.vars to turn the demo payment rail on. Off (absent) in any deployed Worker.
     ENABLE_DEMO_RAIL?: string;
     BUCKET: import('@cloudflare/workers-types').R2Bucket;
+    // Optional product/blog import queue (wrangler.template.jsonc). Absent in local dev and e2e:
+    // the import page then finishes the import in the browser instead of the queue.
+    IMPORT_QUEUE?: import('@cloudflare/workers-types').Queue<{ jobId: string }>;
     FILES: import('@cloudflare/workers-types').R2Bucket;
     // Native edge counters for anonymous credential and paid-provider abuse.
     // Optional in the type so an older custom config fails open during upgrade;

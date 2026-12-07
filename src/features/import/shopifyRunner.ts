@@ -53,6 +53,8 @@ export interface ShopifyRunOptions {
 export interface ImageIssue {
   url: string;
   message: string;
+  /** Product title, when the issue was raised while that product was in scope. */
+  product?: string;
 }
 
 export interface ShopifyRunCounts {
@@ -285,7 +287,7 @@ export async function runShopifyImport(options: ShopifyRunOptions): Promise<Shop
     warnTooManyCollections(collections, warnings);
     for (const product of products) {
       for (const image of product.images) {
-        if (!imageHostAllowed(image.src)) imageIssues.push({ url: image.src, message: IMAGE_HOST_ERROR });
+        if (!imageHostAllowed(image.src)) imageIssues.push({ url: image.src, message: IMAGE_HOST_ERROR, product: product.name });
       }
     }
     const csvSlugs = new Set(products.map((product) => product.slug));
@@ -391,7 +393,7 @@ export async function runShopifyImport(options: ShopifyRunOptions): Promise<Shop
   for (const product of slice) {
     for (const image of product.images) {
       if (!imageHostAllowed(image.src)) {
-        imageIssues.push({ url: image.src, message: IMAGE_HOST_ERROR });
+        imageIssues.push({ url: image.src, message: IMAGE_HOST_ERROR, product: product.name });
         continue;
       }
       const key = importImageKey(product.slug, image.position, image.src);
@@ -402,7 +404,7 @@ export async function runShopifyImport(options: ShopifyRunOptions): Promise<Shop
       }
       const download = await downloadImage(options.fetch, image.src);
       if (!download.ok) {
-        imageIssues.push({ url: image.src, message: download.message });
+        imageIssues.push({ url: image.src, message: download.message, product: product.name });
         continue;
       }
       await storage.put(key, download.data, download.contentType);

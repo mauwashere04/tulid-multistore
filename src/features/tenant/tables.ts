@@ -76,6 +76,9 @@ export const PLATFORM_TABLES: ReadonlySet<string> = new Set([
   // Custom domains (migration 0016). Request routing still reads only tenant_hostnames.
   'tenant_domains',
   'tenant_domain_policy',
+  // Import jobs (migration 0017). Store-scoped rows, read across stores by the operator page and the watchdog,
+  // so they use platformDb() the same way tenant_domains does.
+  'import_jobs',
 ]);
 
 /**

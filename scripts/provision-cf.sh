@@ -150,6 +150,17 @@ $W r2 bucket create "$BUCKET"
 echo "    Creating private digital-file bucket '$FILES_BUCKET'…"
 $W r2 bucket create "$FILES_BUCKET"
 echo "    Keep this bucket private: do not enable r2.dev or attach a custom domain."
+echo "    Creating import queue '${NAME}-import'…"
+set +e
+QUEUE_OUT="$($W queues create "${NAME}-import" 2>&1)"
+QUEUE_CODE=$?
+set -e
+if [ "$QUEUE_CODE" -ne 0 ]; then
+  printf '%s\n' "$QUEUE_OUT" | grep -qi 'already exists' || { echo "$QUEUE_OUT"; exit 1; }
+  echo "    queue already exists"
+else
+  echo "    queue created"
+fi
 
 # FREE-PLAN DEFAULT: D1 + R2 + KV only. Semantic search (Workers AI + Vectorize) is
 # opt-in: create the index and add its bindings to wrangler.template.jsonc (see
