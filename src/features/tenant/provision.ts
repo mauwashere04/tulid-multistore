@@ -89,7 +89,7 @@ export function validateNewTenant(input: NewTenant): string | null {
 const hostnamesOf = (input: NewTenant): string[] => [...(input.hostname ? [input.hostname] : []), ...(input.extraHostnames ?? [])];
 
 /** A message when `hostname` is the platform dashboard's or the platform host's own name: a store cannot take it over. */
-function platformHostConflict(hostname: string): string | null {
+export function platformHostConflict(hostname: string): string | null {
   if ((getPlatformEntry()?.hostnames ?? []).includes(hostname)) return `The domain "${hostname}" belongs to the platform dashboard.`;
   const base = getBaseOrigin();
   if (base && new URL(base).hostname === hostname) return `The domain "${hostname}" is the platform host itself.`;
@@ -118,7 +118,11 @@ export async function hostnameUnavailable(platform: PlatformDb, hostname: string
   const reserved = platformHostConflict(hostname);
   if (reserved) return reserved;
   const hit = await platform
-    .prepare('SELECT tenant_id FROM tenant_hostnames WHERE hostname = ?1 AND tenant_id <> ?2')
+    .prepare(
+      `SELECT tenant_id FROM tenant_hostnames WHERE hostname = ?1 AND tenant_id <> ?2
+       UNION ALL
+       SELECT tenant_id FROM tenant_domains WHERE hostname = ?1 AND tenant_id <> ?2`,
+    )
     .bind(hostname, exceptTenantId)
     .first<{ tenant_id: string }>();
   return hit ? `The domain "${hostname}" is already used by another store.` : null;

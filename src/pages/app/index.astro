@@ -18,6 +18,8 @@ import { paymentsInDemoMode } from '../../features/payments';
 import { shippingFor } from '../../features/shipping/effective';
 import { adminApiPath, adminPath } from '../../config/addressing';
 import { can } from '../../features/auth/roles';
+import { DOMAIN_READY_HOWTO, OWNER_UNAVAILABLE } from '../../features/domains/capability';
+import { loadSelfServeStatus } from '../../features/domains/policy';
 import { loadSetupFacts } from '../../features/onboarding/facts';
 import { computeProgress, showsGuide } from '../../features/onboarding/progress';
 import { getGuideState } from '../../features/onboarding/state';
@@ -103,8 +105,14 @@ if (shippingIssue) {
 
 const guideState = await getGuideState(db);
 const hostnameCount = tenant?.hostnames.length ?? 0;
+const domainGate = tenant ? await loadSelfServeStatus(tenant.id) : null;
+const domainFacts = {
+  selfServe: domainGate?.available ?? false,
+  reason: domainGate?.reason || OWNER_UNAVAILABLE,
+};
+const domainNote = domainFacts.selfServe ? DOMAIN_READY_HOWTO : domainFacts.reason;
 const setupFacts = settings
-  ? await loadSetupFacts(db, settings, hostnameCount)
+  ? await loadSetupFacts(db, settings, hostnameCount, domainFacts)
   : {
       setupComplete: false,
       logo: false,
@@ -115,6 +123,8 @@ const setupFacts = settings
       paymentsReal: false,
       emailReady: false,
       hostnameCount,
+      domainSelfServe: domainFacts.selfServe,
+      domainReason: domainFacts.reason,
     };
 const progress = computeProgress(setupFacts, guideState);
 const guideRole = Astro.locals.admin?.role;
@@ -161,7 +171,7 @@ const topMax = ranked.reduce((max, row) => Math.max(max, row.units), 0);
       />
     </div>
 
-    {showCard && <SetupGuide progress={progress} state={guideState} />}
+    {showCard && <SetupGuide progress={progress} state={guideState} domainNote={domainNote} />}
     {showReadyNote && <Alert tone="success">Your store is set up</Alert>}
 
     {

@@ -1,13 +1,41 @@
 ---
+export const prerender = false;
+import { env } from 'cloudflare:workers';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import SettingsShell from '../../../components/sp/SettingsShell.astro';
-import Card from '../../../components/sp/Card.astro';
 import Badge from '../../../components/sp/Badge.astro';
+import Button from '../../../components/sp/Button.astro';
+import { adminPath } from '../../../config/addressing';
+import { DOMAIN_READY_HOWTO } from '../../../features/domains/capability';
+import { statusLabel } from '../../../features/domains/model';
+import { autoRefreshOwned, ownerDomains } from '../../../features/domains/owner';
+import { loadSelfServeStatus } from '../../../features/domains/policy';
+import { saasConfig } from '../../../features/domains/saas';
+import { platformDb } from '../../../features/tenant/context';
 
 const tenant = Astro.locals.tenant;
 const primary = tenant?.primaryHostname ?? '';
 const hostnames = tenant?.hostnames ?? [];
 const ordered = primary ? [primary, ...hostnames.filter((host) => host !== primary)] : [...hostnames];
+const actor = Astro.locals.admin;
+const gate = tenant ? await loadSelfServeStatus(tenant.id) : null;
+const cfg = saasConfig(env);
+let autoNotice = '';
+if (tenant && actor && gate?.available) {
+  autoNotice = await autoRefreshOwned({
+    platform: platformDb(),
+    tenantId: tenant.id,
+    actor,
+    env,
+    fetchFn: fetch,
+    available: true,
+  });
+}
+const notice = Astro.url.searchParams.get('notice') || autoNotice;
+const error = Astro.url.searchParams.get('error') ?? '';
+const domains = tenant ? await ownerDomains(platformDb(), tenant.id) : [];
+const cnameTarget = cfg.ok ? cfg.cnameTarget : '';
+const action = adminPath('/api/domains');
 ---
 
 <AdminLayout title="Settings" active="settings">
@@ -39,6 +67,82 @@ const ordered = primary ? [primary, ...hostnames.filter((host) => host !== prima
           </div>
         )
       }
+      </div>
+    </section>
+
+    {notice && <p id="notice">{notice}</p>}
+    {error && <p id="error">{error}</p>}
+
+    <section class="card" id="connected-domains">
+      <div class="card-h"><h2>Connected domains</h2></div>
+      <div class="card-b">
+        {
+          domains.length === 0 ? (
+            <p class="hint">No custom domain yet.</p>
+          ) : (
+            <ul class="stack">
+              {domains.map((domain) => (
+                <li data-host={domain.hostname}>
+                  <span>{domain.hostname}</span>
+                  <Badge tone={domain.status === 'active' ? 'ok' : domain.status === 'error' ? 'er' : 'wa'}>{statusLabel(domain.status)}</Badge>
+                  {domain.primary && <Badge>Primary</Badge>}
+                  {domain.mode === 'developer' && <p>Connected by your developer</p>}
+                  {domain.mode === 'self_serve' && domain.status !== 'active' && cnameTarget && (
+                    <div class="stack" id="dns-records">
+                      <p>Add these where you manage your domain's DNS (GoDaddy, Namecheap, Spaceship, your host, anywhere). Many registrars add your domain name for you; if yours does, enter only the part before it (for example: shop).</p>
+                      <p>Bare domain (no www)? Add the records for www or shop, then use your registrar's redirect to send yourbrand.com to www.yourbrand.com. A bare domain cannot point here.</p>
+                      <p>It can take a few minutes, sometimes up to a day.</p>
+                      <div class="sp-domain-host" data-copy-host={cnameTarget}>
+                        <span>CNAME {domain.hostname} {cnameTarget}</span>
+                        <button type="button" class="btn btn-s btn-sm sp-copy"><span data-copy-label>Copy</span></button>
+                      </div>
+                      <div class="sp-domain-host" data-copy-host={domain.verificationTxtValue || ''}>
+                        <span>TXT {domain.verificationTxtName || `_cf-custom-hostname.${domain.hostname}`} {domain.verificationTxtValue || 'Preparing, refresh in a minute'}</span>
+                        {domain.verificationTxtValue && <button type="button" class="btn btn-s btn-sm sp-copy"><span data-copy-label>Copy</span></button>}
+                      </div>
+                      <div class="sp-domain-host" data-copy-host={domain.sslTxtValue || ''}>
+                        <span>TXT {domain.sslTxtName || `_acme-challenge.${domain.hostname}`} {domain.sslTxtValue || 'Preparing, refresh in a minute'}</span>
+                        {domain.sslTxtValue && <button type="button" class="btn btn-s btn-sm sp-copy"><span data-copy-label>Copy</span></button>}
+                      </div>
+                    </div>
+                  )}
+                  {domain.mode === 'self_serve' && (
+                    <form method="POST" action={action}>
+                      <input type="hidden" name="hostname" value={domain.hostname} />
+                      <Button type="submit" name="action" value="refresh" variant="secondary" size="sm">Refresh</Button>
+                      {domain.status === 'active' && !domain.primary && (
+                        <Button type="submit" name="action" value="make_primary" variant="secondary" size="sm">Make primary</Button>
+                      )}
+                      <Button type="submit" name="action" value="remove" variant="danger" size="sm">Remove domain</Button>
+                    </form>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )
+        }
+      </div>
+    </section>
+
+    <section class="card" id="connect-own-domain">
+      <div class="card-h"><h2>Connect your own domain</h2></div>
+      <div class="card-b">
+        {
+          !gate?.available ? (
+            <p>{gate?.reason}</p>
+          ) : (
+            <form method="POST" action={action} id="connect-domain" class="stack">
+              <input type="hidden" name="action" value="connect" />
+              <label class="f" for="own-hostname">
+                <span class="lb">Hostname</span>
+                <input class="in" id="own-hostname" name="hostname" placeholder="shop.yourbrand.com" autocomplete="off" required />
+                <span class="hint">Use a subdomain such as shop. or www., not the bare domain.</span>
+              </label>
+              <Button type="submit">Connect domain</Button>
+              <p>{DOMAIN_READY_HOWTO}</p>
+            </form>
+          )
+        }
       </div>
     </section>
   </SettingsShell>

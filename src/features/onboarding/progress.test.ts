@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { OWNER_UNAVAILABLE } from '../domains/capability';
 import { matchesPolicyTerm } from './facts';
 import {
   computeProgress,
@@ -18,6 +19,8 @@ const facts = (patch: Partial<SetupFacts> = {}): SetupFacts => ({
   paymentsReal: false,
   emailReady: false,
   hostnameCount: 0,
+  domainSelfServe: false,
+  domainReason: OWNER_UNAVAILABLE,
   ...patch,
 });
 

@@ -25,7 +25,6 @@ It is a multi-tenant fork of [minshop](https://github.com/ddyy/minshop), a singl
 - The public API beyond read-only `GET /api/v1/products`: API keys, writes, pagination and idempotency, and an OpenAPI document.
 - Webhook delivery to merchants. The event outbox table exists and nothing reads it for webhooks yet.
 - A real SMTP adapter (the current one is a stub that fails loudly), and per-store Brevo or Gmail credentials.
-- Attaching custom domains (the resolver already honours hostnames; there is no add-a-domain flow or Cloudflare for SaaS integration).
 - Bookings and business sites, a platform landing page, store review/approval before publishing, and a one-click suspend.
 - In-Worker abuse limits for the shared request pool, and a Turnstile interstitial.
 - Packaging for self-hosting, docs, and a finished licence.
@@ -53,7 +52,7 @@ Rules worth knowing:
 - **Build links with `storeUrl()`** ([`src/features/tenant/storeUrl.ts`](src/features/tenant/storeUrl.ts)), or `adminUrl()` / `hooksUrl()`, never by hand. The middleware also rewrites `href`, `action` and `src` in HTML responses as a safety net; JSON, emails and client-side script get no such net.
 - **Cookies are scoped by path** so stores sharing one origin cannot see each other's: the cart and customer session use `/s/<store>` (or `/` on a custom hostname), the admin session `/app`, the operator session `/op`. None sets a `Domain`.
 - **Slugs** are 3–40 characters of `a-z`, `0-9` and `-` (no leading or trailing dash), unique across stores (including renamed stores' old addresses while they still redirect), and cannot be `app`, `op`, `api`, `hooks`, `s`, `admin`, `platform`, `www`, `stores`, `products`… (the full list is `RESERVED_SLUGS` in [`src/config/slugs.ts`](src/config/slugs.ts); a test fails if a new top-level page is not on it).
-- **A domain is optional.** `/op/stores/new` needs only a slug; the store is then served at `/s/<slug>`, and its owner signs in at the platform host's `/app/login` with their email. Its page in `/op` (`/op/stores/<slug>`) adds, changes or clears the domain later. Once a store has a domain, its `/s/<slug>` pages and its admin redirect there (301); the public API and webhooks keep answering at their `/s/` paths.
+- **A domain is optional.** `/op/stores/new` needs only a slug; the store is then served at `/s/<slug>`, and its owner signs in at the platform host's `/app/login` with their email. Its page in `/op` (`/op/stores/<slug>`) adds, changes or clears the domain later. Once a store has a domain, its `/s/<slug>` pages and its admin redirect there (301); the public API and webhooks keep answering at their `/s/` paths. A store can have developer-connected and owner-connected domains ([Custom domains](docs/custom-domains.md)).
 - **robots.txt and sitemaps.** The platform host's `/robots.txt` lists no store (no slug, no hostname, no sitemap) and only keeps crawlers out of `/app`, `/op`, `/api/` and `/hooks/`. A store on its own hostname serves its own root `/robots.txt` with `Sitemap: https://<its domain>/sitemap.xml` and nothing about any other store. A slug-only store keeps `/s/<slug>/sitemap.xml` working and links it from every storefront page's `<head>` (`<link rel="sitemap" type="application/xml" href="/s/<slug>/sitemap.xml">`); crawlers only read a host's root `robots.txt`, so there is no per-slug one.
 
 ## Sign-in

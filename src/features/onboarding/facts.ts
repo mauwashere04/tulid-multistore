@@ -1,3 +1,4 @@
+import { OWNER_UNAVAILABLE } from '../domains/capability';
 import { paymentsInDemoMode } from '../payments';
 import type { StoreSettings } from '../settings/db';
 import { shippingFor } from '../shipping/effective';
@@ -30,6 +31,7 @@ export async function loadSetupFacts(
   db: TenantDb,
   settings: StoreSettings,
   hostnameCount: number,
+  domain: { selfServe: boolean; reason: string } = { selfServe: false, reason: OWNER_UNAVAILABLE },
 ): Promise<SetupFacts> {
   const policy = policyClause();
   const row = await db
@@ -56,5 +58,7 @@ export async function loadSetupFacts(
     paymentsReal: !paymentsInDemoMode(settings),
     emailReady,
     hostnameCount,
+    domainSelfServe: domain.selfServe,
+    domainReason: domain.reason,
   };
 }

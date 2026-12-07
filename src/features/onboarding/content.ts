@@ -141,7 +141,7 @@ export const SETUP_STEPS: readonly SetupStep[] = [
     canSkip: true,
     manual: false,
     howTo: [
-      ['Go to ', { label: 'Settings', href: () => `${adminPath('/settings/domain')}#domain` }, `. Send the domain you own to ${SUPPORT_CONTACT}.`],
+      ['Go to ', { label: 'Settings', href: () => adminPath('/settings/domain') }, ', then Domain.'],
     ],
   },
   {

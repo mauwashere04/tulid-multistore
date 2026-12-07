@@ -73,6 +73,9 @@ export const PLATFORM_TABLES: ReadonlySet<string> = new Set([
   'plan_changes',
   'invoices',
   'platform_audit',
+  // Custom domains (migration 0016). Request routing still reads only tenant_hostnames.
+  'tenant_domains',
+  'tenant_domain_policy',
 ]);
 
 /**

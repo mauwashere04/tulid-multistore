@@ -11,6 +11,8 @@ export interface SetupFacts {
   paymentsReal: boolean;
   emailReady: boolean;
   hostnameCount: number;
+  domainSelfServe: boolean;
+  domainReason: string;
 }
 
 export interface GuideState {

@@ -1,0 +1,109 @@
+---
+export const prerender = false;
+import Alert from '../../../components/sp/Alert.astro';
+import Button from '../../../components/sp/Button.astro';
+import Card from '../../../components/sp/Card.astro';
+import { operatorPath } from '../../../config/addressing';
+import { operatorUnavailable } from '../../../features/domains/capability';
+import {
+  DEPLOY_NOTE,
+  DEVELOPER_CUSTOM_DOMAIN,
+  DEVELOPER_ROUTE,
+  HOW_TO_ENABLE,
+  PLAN_URL,
+  PRICING_AS_OF,
+  SETUP_URL,
+} from '../../../features/domains/guides';
+import { readPlatformSwitch, writePlatformSwitch } from '../../../features/domains/policy';
+import { selfServeStatus } from '../../../features/domains/capability';
+import { env } from 'cloudflare:workers';
+import PlatformLayout from '../../../layouts/PlatformLayout.astro';
+import ToolsNav from './ToolsNav.astro';
+
+const operator = Astro.locals.platformAdmin!;
+let notice = '';
+let error = '';
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (String(form.get('action') ?? '') === 'save_self_serve') {
+    const on = form.getAll('self_serve').includes('1');
+    const saved = await writePlatformSwitch(on, operator);
+    if (saved.error) error = saved.error;
+    else notice = on ? 'Owner self-serve domains are on.' : 'Owner self-serve domains are off.';
+  } else {
+    error = 'Unknown action.';
+  }
+}
+const platformOn = await readPlatformSwitch();
+const gate = selfServeStatus({ env, platformSwitch: platformOn, storeAllowed: true });
+const unavailable = operatorUnavailable(gate);
+const exampleRecords = [
+  { type: 'CNAME', name: 'shop.example.com', value: 'stores.example.com' },
+  { type: 'TXT', name: '_cf-custom-hostname.shop.example.com', value: 'example-ownership-token' },
+  { type: 'TXT', name: '_acme-challenge.shop.example.com', value: 'example-certificate-token' },
+];
+---
+
+<PlatformLayout title="Platform tools" current="tools">
+  <div class="ph">
+    <div>
+      <h1>Platform tools</h1>
+      <p class="sub">Domains</p>
+    </div>
+  </div>
+  <ToolsNav current="domains" />
+  {notice && <div id="notice" class="section-gap"><Alert tone="success">{notice}</Alert></div>}
+  {error && <div id="error" class="section-gap"><Alert tone="error">{error}</Alert></div>}
+
+  <div class="section-gap" id="owner-self-serve">
+    <Card title="Owner self-serve domains">
+      <form method="POST" action={operatorPath('/tools/domains')} class="stack">
+        <input type="hidden" name="action" value="save_self_serve" />
+        <input type="hidden" name="self_serve" value="0" />
+        <label class="f" for="self-serve-switch">
+          <span class="lb">Owner self-serve domains</span>
+          <input id="self-serve-switch" type="checkbox" name="self_serve" value="1" checked={platformOn} disabled={!gate.configured} />
+        </label>
+        <Button type="submit" disabled={!gate.configured}>Save</Button>
+      </form>
+      {
+        !gate.configured && (
+          <p id="operator-unavailable">
+            {unavailable} <a href="#how-to-enable">How to turn this on</a>
+          </p>
+        )
+      }
+      {gate.configured && <p>{platformOn ? 'Owner self-serve domains are on.' : 'Owner self-serve domains are off.'}</p>}
+    </Card>
+  </div>
+
+  <div class="section-gap" id="owner-preview">
+    <Card title="What owners will see (Example)">
+      <p>shop.example.com <span class="chip wa">Verifying</span></p>
+      <ul>
+        {exampleRecords.map((record) => (
+          <li>{record.type} {record.name} {record.value}</li>
+        ))}
+      </ul>
+    </Card>
+  </div>
+
+  <div class="section-gap" id="developer-guide">
+    <Card title="Developer guide">
+      <h3>Workers Custom Domain</h3>
+      <ol>{DEVELOPER_CUSTOM_DOMAIN.map((step) => <li>{step}</li>)}</ol>
+      <h3>Worker route</h3>
+      <ol>{DEVELOPER_ROUTE.map((step) => <li>{step}</li>)}</ol>
+      <p>{DEPLOY_NOTE}</p>
+    </Card>
+  </div>
+
+  <div class="section-gap" id="how-to-enable">
+    <Card title="How to turn this on">
+      <ol>{HOW_TO_ENABLE.map((step) => <li>{step}</li>)}</ol>
+      <p>{PRICING_AS_OF}</p>
+      <p><a href={PLAN_URL}>Cloudflare for SaaS plans</a></p>
+      <p><a href={SETUP_URL}>Cloudflare for SaaS setup</a></p>
+    </Card>
+  </div>
+</PlatformLayout>

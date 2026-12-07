@@ -63,6 +63,7 @@ describe('capabilityFor', () => {
 
   it('defaults an unlisted /app path to owner-only', () => {
     expect(capabilityFor('/app/some-new-page')).toBe('owner-admin');
+    expect(capabilityFor('/app/api/domains')).toBe('owner-admin');
     expect(can('staff', capabilityFor('/app/some-new-page'))).toBe(false);
   });
 

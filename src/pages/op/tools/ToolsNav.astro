@@ -1,7 +1,7 @@
 ---
 import { operatorPath } from '../../../config/addressing';
 interface Props {
-  current: 'overview' | 'import' | 'redirects' | 'invitations' | 'activity';
+  current: 'overview' | 'import' | 'redirects' | 'invitations' | 'activity' | 'domains';
 }
 const { current } = Astro.props;
 const tabs = [
@@ -10,6 +10,7 @@ const tabs = [
   { id: 'redirects', label: 'Redirects', href: operatorPath('/tools/redirects') },
   { id: 'invitations', label: 'Invitations', href: operatorPath('/tools/invitations') },
   { id: 'activity', label: 'Activity', href: operatorPath('/tools/activity') },
+  { id: 'domains', label: 'Domains', href: operatorPath('/tools/domains') },
 ] as const;
 ---
 

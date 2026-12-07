@@ -136,6 +136,13 @@ declare namespace Cloudflare {
     // Analytics: Read. Set with `wrangler secret put CF_ANALYTICS_TOKEN`; never in wrangler.jsonc.
     // Unset = the rollup skips.
     CF_ANALYTICS_TOKEN?: string;
+    // Worker SECRETS for owner self-serve domains (src/features/domains/saas.ts). Set with
+    // `wrangler secret put SAAS_ZONE_ID`, `wrangler secret put SAAS_CNAME_TARGET` and
+    // `wrangler secret put CF_SAAS_API_TOKEN`. Never in wrangler.jsonc and never in D1.
+    // Unset = owner self-serve stays unavailable. Developer-connected domains do not read these.
+    SAAS_ZONE_ID?: string;
+    SAAS_CNAME_TARGET?: string;
+    CF_SAAS_API_TOKEN?: string;
     // Optional: Cloudflare Images binding for upload optimization (needs
     // Transformations enabled). Absent = uploads stored as-is (imageOptimize.ts
     // guards + falls back), so the free-plan default config omits it.
