@@ -1,5 +1,10 @@
 # Handoff notes (newest first, keep 3, max 60 lines)
 
+## 2026-12-08 — M8 custom domains
+- Commit e7e9cbea511bb0b6c3ff43d3ec974f9fb863c189. Developer domains are added in /op and go live only after Check or Skip check. Owner self-serve is built and stays off until a platform domain is configured.
+- Pending names do not resolve. A non-primary host 301s to the primary. The token and zone id are not written to files, logs, or error text.
+- test:changed, check, and build passed. e2e:p4 103 passed. Not deployed. Mau redeploys.
+
 ## 2026-12-06 — M2D /op spacing and icons
 - Commit 7c7589eceb7b612099540b103fdc14708ce21b30. Store rows use three equal small buttons: Admin, Import, Redirects. Cells are 14px 16px. Tool cards use line icons instead of a letter. The D1 stat has 16px above and 24px below.
 - The store badge shows the logo for the first 10 stores when settings already include one. The initial is the fallback. Path-mode logos use /s/<slug>/images/. No CSP change.

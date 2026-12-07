@@ -3,6 +3,7 @@ export const prerender = false;
 import Alert from '../../../components/sp/Alert.astro';
 import Button from '../../../components/sp/Button.astro';
 import Card from '../../../components/sp/Card.astro';
+import FileDrop from '../../../components/sp/FileDrop.astro';
 import SearchableSelect from '../../../components/sp/SearchableSelect.astro';
 import TextInput from '../../../components/sp/TextInput.astro';
 import { operatorPath } from '../../../config/addressing';
@@ -36,13 +37,14 @@ const action = operatorPath('/tools/import');
         <form method="POST" action={action} class="stack">
           <SearchableSelect id="import-slug" name="slug" label="Store" required options={options} value={picked(posted.importSlug)} searchLabel="Search stores" hint="Choose a store this Worker serves." />
           <TextInput id="import-origin" name="origin" label="Shopify store" required value={posted.importOrigin} placeholder="https://your-shop.myshopify.com" />
-          <label class="f" for="import-csv">
-            <span class="lb">Products CSV (Shopify export)</span>
+          <FileDrop id="import-drop" target="import-csv" kind="shopify" label="Products CSV (Shopify export)" />
+          <details class="dm-paste" open>
+            <summary>Paste CSV instead</summary>
             <textarea class="in" id="import-csv" name="csv" rows="6" required>{posted.importCsv}</textarea>
-          </label>
+          </details>
           <div class="ph acts">
-            <Button type="submit" variant="secondary" name="action" value="dry_run_import">Dry run</Button>
-            <Button type="submit" name="action" value="apply_import">Import</Button>
+            <Button type="submit" variant="secondary" name="action" value="dry_run_import" dataNeeds="import-csv">Dry run</Button>
+            <Button type="submit" name="action" value="apply_import" dataNeeds="import-csv">Import</Button>
             {
               posted.importResult && posted.importResult.next !== null && (
                 <>

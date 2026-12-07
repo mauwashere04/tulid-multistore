@@ -1,0 +1,28 @@
+---
+interface Props {
+  id: string;
+  name: string;
+  value: string;
+  checked?: boolean;
+  disabled?: boolean;
+  labelledby?: string;
+  describedby?: string;
+  title?: string;
+}
+const { id, name, value, checked = false, disabled = false, labelledby, describedby, title } = Astro.props;
+---
+<label class="dm-switch" title={title}>
+  <input
+    id={id}
+    class="dm-switch-in"
+    type="checkbox"
+    role="switch"
+    name={name}
+    value={value}
+    checked={checked}
+    disabled={disabled}
+    aria-labelledby={labelledby}
+    aria-describedby={describedby}
+    aria-disabled={disabled ? 'true' : undefined}
+  />
+</label>

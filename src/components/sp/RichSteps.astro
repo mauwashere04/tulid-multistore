@@ -1,0 +1,25 @@
+---
+import { parseInline } from '../../features/domains/inline';
+
+interface Props {
+  steps: string[];
+}
+const { steps } = Astro.props;
+---
+<ol class="dm-steps">
+  {
+    steps.map((step) => (
+      <li>
+        {parseInline(step).map((part) =>
+          part.kind === 'code' ? (
+            <code class="dm-code">{part.value}</code>
+          ) : part.kind === 'bold' ? (
+            <strong>{part.value}</strong>
+          ) : (
+            part.value
+          ),
+        )}
+      </li>
+    ))
+  }
+</ol>

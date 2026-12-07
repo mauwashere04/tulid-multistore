@@ -3,6 +3,7 @@ export const prerender = false;
 import Alert from '../../../components/sp/Alert.astro';
 import Button from '../../../components/sp/Button.astro';
 import Card from '../../../components/sp/Card.astro';
+import FileDrop from '../../../components/sp/FileDrop.astro';
 import SearchableSelect from '../../../components/sp/SearchableSelect.astro';
 import { operatorPath } from '../../../config/addressing';
 import { listStores } from '../../../features/platform/actions';
@@ -32,6 +33,7 @@ const selected = posted.redirectSlug || (options.some((option) => option.value =
     <Card title="Redirects">
       <form method="POST" action={operatorPath('/tools/redirects')} class="stack">
         <SearchableSelect id="redirects-slug" name="slug" label="Store" required options={options} value={selected} searchLabel="Search stores" hint="Choose a store this Worker serves." />
+        <FileDrop id="redirects-drop" target="redirects-lines" kind="lines" compact label="Redirects CSV" />
         <label class="f" for="redirects-lines">
           <span class="lb">Redirects, one "from,to" per line (Apply replaces the store's whole list; Shopify paths are handled without a row)</span>
           <textarea class="in" id="redirects-lines" name="lines" rows="6" placeholder="/old-path,/products/new-slug">{posted.redirectLines}</textarea>

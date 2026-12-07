@@ -1,10 +1,16 @@
 ---
 export const prerender = false;
 import Alert from '../../../components/sp/Alert.astro';
+import Badge from '../../../components/sp/Badge.astro';
 import Button from '../../../components/sp/Button.astro';
+import Callout from '../../../components/sp/Callout.astro';
 import Card from '../../../components/sp/Card.astro';
+import RecordTable from '../../../components/sp/RecordTable.astro';
+import RichSteps from '../../../components/sp/RichSteps.astro';
+import SwitchField from '../../../components/sp/SwitchField.astro';
 import { operatorPath } from '../../../config/addressing';
-import { operatorUnavailable } from '../../../features/domains/capability';
+import { OPERATOR_UNAVAILABLE, selfServeStatus } from '../../../features/domains/capability';
+import { parseInline, sentences } from '../../../features/domains/inline';
 import {
   DEPLOY_NOTE,
   DEVELOPER_CUSTOM_DOMAIN,
@@ -15,7 +21,6 @@ import {
   SETUP_URL,
 } from '../../../features/domains/guides';
 import { readPlatformSwitch, writePlatformSwitch } from '../../../features/domains/policy';
-import { selfServeStatus } from '../../../features/domains/capability';
 import { env } from 'cloudflare:workers';
 import PlatformLayout from '../../../layouts/PlatformLayout.astro';
 import ToolsNav from './ToolsNav.astro';
@@ -36,12 +41,12 @@ if (Astro.request.method === 'POST') {
 }
 const platformOn = await readPlatformSwitch();
 const gate = selfServeStatus({ env, platformSwitch: platformOn, storeAllowed: true });
-const unavailable = operatorUnavailable(gate);
 const exampleRecords = [
   { type: 'CNAME', name: 'shop.example.com', value: 'stores.example.com' },
   { type: 'TXT', name: '_cf-custom-hostname.shop.example.com', value: 'example-ownership-token' },
   { type: 'TXT', name: '_acme-challenge.shop.example.com', value: 'example-certificate-token' },
 ];
+const linkIcon = '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>';
 ---
 
 <PlatformLayout title="Platform tools" current="tools">
@@ -55,55 +60,125 @@ const exampleRecords = [
   {notice && <div id="notice" class="section-gap"><Alert tone="success">{notice}</Alert></div>}
   {error && <div id="error" class="section-gap"><Alert tone="error">{error}</Alert></div>}
 
-  <div class="section-gap" id="owner-self-serve">
-    <Card title="Owner self-serve domains">
-      <form method="POST" action={operatorPath('/tools/domains')} class="stack">
+  <div class="dm-col section-gap">
+    <div class="dm-anchor" id="owner-self-serve">
+      <form method="POST" action={operatorPath('/tools/domains')}>
         <input type="hidden" name="action" value="save_self_serve" />
         <input type="hidden" name="self_serve" value="0" />
-        <label class="f" for="self-serve-switch">
-          <span class="lb">Owner self-serve domains</span>
-          <input id="self-serve-switch" type="checkbox" name="self_serve" value="1" checked={platformOn} disabled={!gate.configured} />
-        </label>
-        <Button type="submit" disabled={!gate.configured}>Save</Button>
+        <Card class="dm-card">
+          <div class="dm-setting">
+            <div class="dm-setting-copy">
+              <h2 id="self-serve-title">Owner self-serve domains</h2>
+              <p>Let store owners connect their own domain from their store admin.</p>
+            </div>
+            <SwitchField
+              id="self-serve-switch"
+              name="self_serve"
+              value="1"
+              checked={platformOn}
+              disabled={!gate.configured}
+              labelledby="self-serve-title"
+              describedby={!gate.configured ? 'operator-unavailable' : undefined}
+              title={!gate.configured ? 'Unavailable until a platform domain is configured. See How to turn this on.' : undefined}
+            />
+          </div>
+          {
+            !gate.configured && (
+              <Callout tone="warning" id="operator-unavailable">
+                <p>{OPERATOR_UNAVAILABLE}</p>
+                {
+                  gate.missing.length > 0 && (
+                    <>
+                      <p>Missing:</p>
+                      <ul class="dm-missing">
+                        {gate.missing.map((name) => (
+                          <li><code class="dm-code dm-chip">{name}</code></li>
+                        ))}
+                      </ul>
+                    </>
+                  )
+                }
+                <Button href="#how-to-enable" variant="secondary" size="sm">How to turn this on</Button>
+              </Callout>
+            )
+          }
+          {gate.configured && <p class="hint">{platformOn ? 'Owner self-serve domains are on.' : 'Owner self-serve domains are off.'}</p>}
+          <Button slot="footer" type="submit" disabled={!gate.configured}>Save</Button>
+        </Card>
       </form>
-      {
-        !gate.configured && (
-          <p id="operator-unavailable">
-            {unavailable} <a href="#how-to-enable">How to turn this on</a>
-          </p>
-        )
-      }
-      {gate.configured && <p>{platformOn ? 'Owner self-serve domains are on.' : 'Owner self-serve domains are off.'}</p>}
-    </Card>
-  </div>
+    </div>
 
-  <div class="section-gap" id="owner-preview">
-    <Card title="What owners will see (Example)">
-      <p>shop.example.com <span class="chip wa">Verifying</span></p>
-      <ul>
-        {exampleRecords.map((record) => (
-          <li>{record.type} {record.name} {record.value}</li>
-        ))}
-      </ul>
-    </Card>
-  </div>
+    <section class="card dm-card dm-anchor section-gap" id="owner-preview">
+      <div class="card-h">
+        <h2>What owners will see</h2>
+        <Badge tone="neutral">Example</Badge>
+      </div>
+      <div class="card-b">
+        <div class="dm-example-host">
+          <code class="dm-code">shop.example.com</code>
+          <Badge tone="wa">Verifying</Badge>
+        </div>
+        <RecordTable rows={exampleRecords} caption="Example DNS records" />
+      </div>
+    </section>
 
-  <div class="section-gap" id="developer-guide">
-    <Card title="Developer guide">
-      <h3>Workers Custom Domain</h3>
-      <ol>{DEVELOPER_CUSTOM_DOMAIN.map((step) => <li>{step}</li>)}</ol>
-      <h3>Worker route</h3>
-      <ol>{DEVELOPER_ROUTE.map((step) => <li>{step}</li>)}</ol>
-      <p>{DEPLOY_NOTE}</p>
-    </Card>
-  </div>
+    <div class="dm-anchor section-gap" id="developer-guide">
+      <Card class="dm-card" title="Developer guide">
+        <div class="dm-group">
+          <h3 class="dm-h3">Option A: Workers Custom Domain</h3>
+          <RichSteps steps={DEVELOPER_CUSTOM_DOMAIN} />
+        </div>
+        <div class="dm-group">
+          <h3 class="dm-h3">Option B: Worker route</h3>
+          <RichSteps steps={DEVELOPER_ROUTE} />
+        </div>
+        <Callout tone="warning">
+          {
+            parseInline(DEPLOY_NOTE).map((part) =>
+              part.kind === 'code' ? <code class="dm-code">{part.value}</code> : part.kind === 'bold' ? <strong>{part.value}</strong> : part.value,
+            )
+          }
+        </Callout>
+      </Card>
+    </div>
 
-  <div class="section-gap" id="how-to-enable">
-    <Card title="How to turn this on">
-      <ol>{HOW_TO_ENABLE.map((step) => <li>{step}</li>)}</ol>
-      <p>{PRICING_AS_OF}</p>
-      <p><a href={PLAN_URL}>Cloudflare for SaaS plans</a></p>
-      <p><a href={SETUP_URL}>Cloudflare for SaaS setup</a></p>
-    </Card>
+    <div class="dm-anchor section-gap" id="how-to-enable">
+      <Card class="dm-card" title="How to turn this on">
+        <RichSteps steps={HOW_TO_ENABLE} />
+        <Callout tone="neutral">
+          <strong>Good to know</strong>
+          <ul class="dm-bullets">
+            {
+              sentences(PRICING_AS_OF).map((sentence) => (
+                <li>
+                  {parseInline(sentence).map((part) =>
+                    part.kind === 'code' ? (
+                      <code class="dm-code">{part.value}</code>
+                    ) : part.kind === 'bold' ? (
+                      <strong>{part.value}</strong>
+                    ) : (
+                      part.value
+                    ),
+                  )}
+                </li>
+              ))
+            }
+          </ul>
+        </Callout>
+        <p class="dm-docs">
+          <span>Cloudflare docs:</span>
+          <a class="dm-link" href={PLAN_URL} target="_blank" rel="noopener">
+            Cloudflare for SaaS plans
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" set:html={linkIcon}></svg>
+            <span class="vh">(opens in a new tab)</span>
+          </a>
+          <a class="dm-link" href={SETUP_URL} target="_blank" rel="noopener">
+            Cloudflare for SaaS setup
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" set:html={linkIcon}></svg>
+            <span class="vh">(opens in a new tab)</span>
+          </a>
+        </p>
+      </Card>
+    </div>
   </div>
 </PlatformLayout>

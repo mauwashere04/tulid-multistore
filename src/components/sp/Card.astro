@@ -3,10 +3,11 @@ interface Props {
   title?: string;
   loading?: boolean;
   error?: string;
+  class?: string;
 }
-const { title, loading = false, error } = Astro.props;
+const { title, loading = false, error, class: cls } = Astro.props;
 ---
-<section class="card">
+<section class:list={['card', cls]}>
   {title && <div class="card-h"><h2>{title}</h2></div>}
   <div class="card-b">
     {error && <p class="note er" role="alert">{error}</p>}

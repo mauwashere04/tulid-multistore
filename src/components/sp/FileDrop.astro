@@ -1,0 +1,221 @@
+---
+import OpIcon from './OpIcon.astro';
+import { UPLOAD_MESSAGES } from '../../features/import/uploadPicker';
+
+interface Props {
+  id: string;
+  target: string;
+  kind?: 'shopify' | 'lines';
+  label: string;
+  compact?: boolean;
+  accept?: string;
+}
+const { id, target, kind = 'shopify', label, compact = false, accept } = Astro.props;
+const fileAccept = accept ?? (compact ? '.csv,.txt,text/csv,text/plain' : '.csv,.zip,text/csv,application/zip');
+const title = compact || kind === 'lines' ? UPLOAD_MESSAGES.zoneLines : UPLOAD_MESSAGES.zoneShopify;
+const hint = compact || kind === 'lines' ? UPLOAD_MESSAGES.hintLines : UPLOAD_MESSAGES.hintShopify;
+---
+<div
+  id={id}
+  class:list={['dm-drop', compact && 'dm-drop-compact']}
+  data-dm-drop
+  data-target={target}
+  data-kind={kind}
+  role="group"
+  aria-label={label}
+  hidden
+>
+  <div class="dm-drop-prompt">
+    <OpIcon name="upload" size={28} />
+    <p class="dm-drop-title">{title}</p>
+    <p class="dm-drop-hint">{hint}</p>
+    <button type="button" class="btn btn-s dm-drop-browse">{UPLOAD_MESSAGES.browse}</button>
+    <input type="file" hidden accept={fileAccept} />
+  </div>
+  <div class="dm-drop-result" hidden>
+    <p class="dm-drop-file" aria-live="polite"></p>
+    <button type="button" class="dm-drop-remove">{UPLOAD_MESSAGES.remove}</button>
+  </div>
+  <p class="dm-drop-error" role="alert" hidden></p>
+</div>
+<script>
+  import {
+    UPLOAD_LIMITS,
+    UPLOAD_MESSAGES,
+    browserInflate,
+    classifyFile,
+    countLines,
+    countShopifyCsv,
+    formatBytes,
+    readZipCsv,
+    tooBigMessage,
+  } from '../../features/import/uploadPicker';
+
+  function syncNeeds() {
+    document.querySelectorAll<HTMLButtonElement>('[data-needs-input]').forEach((button) => {
+      const id = button.getAttribute('data-needs-input');
+      const field = id ? document.getElementById(id) : null;
+      const value = field instanceof HTMLTextAreaElement ? field.value.trim() : '';
+      button.disabled = value.length === 0;
+    });
+  }
+
+  function summary(file: File, innerName: string, text: string, kind: string): string {
+    const size = formatBytes(file.size);
+    const from = innerName ? `from ${file.name}: ${innerName}, ` : '';
+    if (kind === 'lines') return `${from}${size}, ${countLines(text)} lines`;
+    const counts = countShopifyCsv(text);
+    return `${from}${size}, ${counts.products} products, ${counts.rows} rows`;
+  }
+
+  async function inflateOrFail(bytes: Uint8Array): Promise<Uint8Array> {
+    const out = await browserInflate(bytes);
+    if (out instanceof Uint8Array) return out;
+    throw new Error('unsupported');
+  }
+
+  function bind(zone: HTMLElement) {
+    if (zone.dataset.ready === '1') return;
+    zone.dataset.ready = '1';
+    zone.hidden = false;
+    const targetId = zone.getAttribute('data-target') || '';
+    const kind = zone.getAttribute('data-kind') || 'shopify';
+    const area = document.getElementById(targetId);
+    const prompt = zone.querySelector<HTMLElement>('.dm-drop-prompt');
+    const result = zone.querySelector<HTMLElement>('.dm-drop-result');
+    const fileLine = zone.querySelector<HTMLElement>('.dm-drop-file');
+    const error = zone.querySelector<HTMLElement>('.dm-drop-error');
+    const browse = zone.querySelector<HTMLButtonElement>('.dm-drop-browse');
+    const input = zone.querySelector<HTMLInputElement>('input[type="file"]');
+    const remove = zone.querySelector<HTMLButtonElement>('.dm-drop-remove');
+    if (!(area instanceof HTMLTextAreaElement) || !prompt || !result || !fileLine || !error || !browse || !input || !remove) return;
+    const field = area;
+    const promptEl = prompt;
+    const resultEl = result;
+    const fileEl = fileLine;
+    const errorEl = error;
+    const browseEl = browse;
+    const inputEl = input;
+    const removeEl = remove;
+    const details = field.closest('details.dm-paste');
+    if (details && field.value.trim().length === 0) details.removeAttribute('open');
+
+    function showError(message: string) {
+      errorEl.hidden = false;
+      errorEl.textContent = message;
+    }
+    function clearError() {
+      errorEl.hidden = true;
+      errorEl.textContent = '';
+    }
+    function showPrompt() {
+      promptEl.hidden = false;
+      resultEl.hidden = true;
+      fileEl.textContent = '';
+    }
+    function fill(text: string, file: File, innerName: string) {
+      field.value = text;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      fileEl.textContent = summary(file, innerName, text, kind);
+      promptEl.hidden = true;
+      resultEl.hidden = false;
+      clearError();
+    }
+
+    async function take(file: File) {
+      const classified = classifyFile(file.name, file.type);
+      if (kind === 'lines' && classified !== 'csv' && classified !== 'text') {
+        showError(UPLOAD_MESSAGES.wrongType);
+        return;
+      }
+      if (kind !== 'lines' && classified !== 'csv' && classified !== 'text' && classified !== 'zip') {
+        showError(UPLOAD_MESSAGES.wrongType);
+        return;
+      }
+      if ((classified === 'csv' || classified === 'text') && file.size > UPLOAD_LIMITS.csv) {
+        showError(tooBigMessage(file.size));
+        return;
+      }
+      if (classified === 'zip' && file.size > UPLOAD_LIMITS.zip) {
+        showError(tooBigMessage(file.size));
+        return;
+      }
+      try {
+        if (classified === 'zip') {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const read = await readZipCsv(bytes, inflateOrFail);
+          if (!read.ok) {
+            if (read.code === 'no_csv') showError(UPLOAD_MESSAGES.noCsv);
+            else if (read.code === 'unsupported') showError(UPLOAD_MESSAGES.unsupported);
+            else if (read.code === 'too_big') showError(tooBigMessage(file.size));
+            else if (read.code === 'empty') showError(UPLOAD_MESSAGES.empty);
+            else showError(UPLOAD_MESSAGES.notZip);
+            return;
+          }
+          fill(read.text, file, read.name);
+          return;
+        }
+        const text = await file.text();
+        if (text.replace(/^\uFEFF/, '').length === 0) {
+          showError(UPLOAD_MESSAGES.empty);
+          return;
+        }
+        fill(text.replace(/^\uFEFF/, ''), file, '');
+      } catch {
+        showError(UPLOAD_MESSAGES.unsupported);
+      }
+    }
+
+    browseEl.addEventListener('click', () => inputEl.click());
+    zone.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      if (event.target !== browseEl && event.target !== zone) return;
+      event.preventDefault();
+      inputEl.click();
+    });
+    inputEl.addEventListener('change', () => {
+      const file = inputEl.files && inputEl.files[0];
+      if (file) void take(file);
+    });
+    removeEl.addEventListener('click', () => {
+      field.value = '';
+      inputEl.value = '';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      showPrompt();
+      syncNeeds();
+    });
+    zone.addEventListener('dragover', (event) => {
+      event.preventDefault();
+      zone.classList.add('dm-drop-over');
+    });
+    zone.addEventListener('dragleave', (event) => {
+      if (event.target === zone) zone.classList.remove('dm-drop-over');
+    });
+    zone.addEventListener('drop', (event) => {
+      event.preventDefault();
+      zone.classList.remove('dm-drop-over');
+      const file = event.dataTransfer && event.dataTransfer.files[0];
+      if (file) void take(file);
+    });
+  }
+
+  function boot() {
+    document.querySelectorAll<HTMLElement>('[data-dm-drop]').forEach(bind);
+    syncNeeds();
+    document.addEventListener('input', syncNeeds);
+  }
+
+  const root = document.documentElement;
+  if (root.dataset.dmDrop !== '1') {
+    root.dataset.dmDrop = '1';
+    window.addEventListener('dragover', (event) => {
+      const target = event.target;
+      if (!(target instanceof Element) || !target.closest('[data-dm-drop]')) event.preventDefault();
+    });
+    window.addEventListener('drop', (event) => {
+      const target = event.target;
+      if (!(target instanceof Element) || !target.closest('[data-dm-drop]')) event.preventDefault();
+    });
+    boot();
+  }
+</script>

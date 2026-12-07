@@ -1,0 +1,49 @@
+---
+interface Row {
+  type: string;
+  name: string;
+  value: string;
+  copyValue?: string | null;
+}
+interface Props {
+  rows: Row[];
+  copy?: boolean;
+  caption: string;
+}
+const { rows, copy = false, caption } = Astro.props;
+---
+<table class="dm-table">
+  <caption class="vh">{caption}</caption>
+  <colgroup>
+    <col class="dm-col-type" />
+    <col class="dm-col-name" />
+    <col />
+    {copy && <col class="dm-col-copy" />}
+  </colgroup>
+  <thead>
+    <tr>
+      <th>Type</th>
+      <th>Name</th>
+      <th>Value</th>
+      {copy && <th class="vh">Copy</th>}
+    </tr>
+  </thead>
+  <tbody>
+    {
+      rows.map((row) => (
+        <tr data-copy-host={copy ? (row.copyValue ?? '') : undefined}>
+          <td data-label="Type"><code class="dm-code">{row.type}</code></td>
+          <td data-label="Name"><span class="dm-mono">{row.name}</span></td>
+          <td data-label="Value"><span class="dm-mono">{row.value}</span></td>
+          {copy && (
+            <td class="dm-copy" data-label="Copy">
+              {row.copyValue ? (
+                <button type="button" class="btn btn-s btn-sm sp-copy"><span data-copy-label>Copy</span></button>
+              ) : null}
+            </td>
+          )}
+        </tr>
+      ))
+    }
+  </tbody>
+</table>

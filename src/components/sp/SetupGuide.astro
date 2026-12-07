@@ -3,6 +3,7 @@ import { adminApiPath } from '../../config/addressing';
 import { SETUP_STEPS } from '../../features/onboarding/content';
 import type { GuideState, Progress, StepStatus } from '../../features/onboarding/progress';
 import Button from './Button.astro';
+import Callout from './Callout.astro';
 
 interface Props {
   progress: Progress;
@@ -73,8 +74,8 @@ const statusFor = (id: string): StepStatus => statusOf.get(id) ?? 'todo';
                       {line.map((part) => (typeof part === 'string' ? part : <a class="howto-link" href={part.href()}>{part.label}</a>))}
                     </li>
                   ))}
-                  {step.id === 'domain' && domainNote && <li>{domainNote}</li>}
                 </ol>
+                {step.id === 'domain' && domainNote && <Callout tone="neutral">{domainNote}</Callout>}
                 {
                   step.media?.kind === 'video' && (
                     <video src={step.media.src} controls>

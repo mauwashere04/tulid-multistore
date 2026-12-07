@@ -1,6 +1,11 @@
 ---
 export const prerender = false;
 import { env } from 'cloudflare:workers';
+import Badge from '../../../components/sp/Badge.astro';
+import Button from '../../../components/sp/Button.astro';
+import Callout from '../../../components/sp/Callout.astro';
+import Card from '../../../components/sp/Card.astro';
+import SwitchField from '../../../components/sp/SwitchField.astro';
 import PlatformLayout from '../../../layouts/PlatformLayout.astro';
 import { getStore } from '../../../features/platform/actions';
 import { getBaseOrigin, operatorPath } from '../../../config/addressing';
@@ -73,109 +78,121 @@ const guide = operatorPath('/tools/domains') + '#developer-guide';
     <dd id="store-domain">{hasDomain ? fresh.hostnames.join(', ') : <span class="text-gray-400">none (slug-only)</span>}</dd>
   </dl>
 
-  <section id="domains" class="max-w-3xl">
-    <h2 class="mb-3 text-sm font-semibold uppercase tracking-widest text-gray-500">Domains</h2>
-    {
-      gate.configured && !gate.platformOn && (
-        <p class="mb-3 text-sm text-gray-600" id="self-serve-note">{OWNER_SWITCH_OFF}</p>
-      )
-    }
-    {
-      !gate.storeAllowed && (
-        <p class="mb-3 text-sm text-gray-600" id="store-allow-note">{OWNER_STORE_OFF}</p>
-      )
-    }
-    <table class="mb-6 w-full text-sm">
-      <thead>
-        <tr class="text-left text-xs uppercase tracking-widest text-gray-400">
-          <th class="py-2 pr-3">Hostname</th>
-          <th class="py-2 pr-3">Mode</th>
-          <th class="py-2 pr-3">Status</th>
-          <th class="py-2">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {
-          domains.map((domain) => (
-            <tr data-host={domain.hostname} class="border-t border-gray-200 align-top">
-              <td class="py-3 pr-3">
-                <div>{domain.hostname}</div>
-                {domain.primary && <span class="text-xs uppercase tracking-widest text-gray-500">Primary</span>}
-                {domain.checkedAt && <div class="text-xs text-gray-500">Checked {domain.checkedAt}</div>}
-                {domain.lastError && <div class="text-xs text-red-700">{domain.lastError}</div>}
-              </td>
-              <td class="py-3 pr-3">{modeLabel(domain.mode)}{domain.legacy ? ' (legacy)' : ''}</td>
-              <td class="py-3 pr-3">{statusLabel(domain.status)}</td>
-              <td class="py-3">
-                <div class="flex flex-wrap gap-2">
-                  {domain.mode === 'developer' && domain.status !== 'active' && (
-                    <form method="POST">
-                      <input type="hidden" name="hostname" value={domain.hostname} />
-                      <button name="action" value="check_domain" class="rounded-md border border-gray-300 px-3 py-1 text-xs">Check</button>
-                    </form>
-                  )}
-                  {domain.mode === 'developer' && domain.status !== 'active' && (
-                    <form method="POST">
-                      <input type="hidden" name="hostname" value={domain.hostname} />
-                      <button name="action" value="skip_check" class="rounded-md border border-gray-300 px-3 py-1 text-xs">Skip check</button>
-                    </form>
-                  )}
-                  {domain.mode === 'self_serve' && (
-                    <form method="POST">
-                      <input type="hidden" name="hostname" value={domain.hostname} />
-                      <button name="action" value="refresh_domain" class="rounded-md border border-gray-300 px-3 py-1 text-xs">Refresh</button>
-                    </form>
-                  )}
-                  {domain.status === 'active' && !domain.primary && (
-                    <form method="POST">
-                      <input type="hidden" name="hostname" value={domain.hostname} />
-                      <button name="action" value="make_primary" class="rounded-md border border-gray-300 px-3 py-1 text-xs">Make primary</button>
-                    </form>
-                  )}
-                  <form method="POST">
-                    <input type="hidden" name="hostname" value={domain.hostname} />
-                    <button name="action" value="remove_domain" class="text-xs uppercase tracking-widest text-red-600 hover:underline">Remove domain</button>
-                  </form>
-                </div>
-              </td>
-            </tr>
-          ))
-        }
-      </tbody>
-    </table>
+  <div class="dm-col" id="domains">
+    <Card class="dm-card" title="Domains">
+      {gate.configured && !gate.platformOn && <Callout tone="neutral" id="self-serve-note">{OWNER_SWITCH_OFF}</Callout>}
+      {!gate.storeAllowed && <Callout tone="neutral" id="store-allow-note">{OWNER_STORE_OFF}</Callout>}
+      {
+        domains.length === 0 ? (
+          <p class="hint">No domains yet. Add one below.</p>
+        ) : (
+          <table class="dm-table dm-domains">
+            <colgroup>
+              <col class="dm-col-host" />
+              <col class="dm-col-mode" />
+              <col class="dm-col-status" />
+              <col />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Hostname</th>
+                <th>Mode</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {
+                domains.map((domain) => (
+                  <tr data-host={domain.hostname}>
+                    <td data-label="Hostname">
+                      <div class="dm-host">{domain.hostname}</div>
+                      {domain.primary && <Badge>Primary</Badge>}
+                      {domain.checkedAt && <p class="dm-sub">Checked {domain.checkedAt}</p>}
+                      {domain.lastError && <p class="dm-sub dm-err">{domain.lastError}</p>}
+                    </td>
+                    <td data-label="Mode">{modeLabel(domain.mode)}{domain.legacy ? ' (legacy)' : ''}</td>
+                    <td data-label="Status">
+                      <Badge tone={domain.status === 'active' ? 'ok' : domain.status === 'error' ? 'er' : 'wa'}>{statusLabel(domain.status)}</Badge>
+                    </td>
+                    <td class="dm-act" data-label="Actions">
+                      <div class="dm-actions">
+                        {domain.mode === 'developer' && domain.status !== 'active' && (
+                          <form method="POST">
+                            <input type="hidden" name="hostname" value={domain.hostname} />
+                            <Button type="submit" name="action" value="check_domain" variant="secondary" size="sm">Check</Button>
+                          </form>
+                        )}
+                        {domain.mode === 'developer' && domain.status !== 'active' && (
+                          <form method="POST">
+                            <input type="hidden" name="hostname" value={domain.hostname} />
+                            <Button type="submit" name="action" value="skip_check" variant="secondary" size="sm">Skip check</Button>
+                          </form>
+                        )}
+                        {domain.mode === 'self_serve' && (
+                          <form method="POST">
+                            <input type="hidden" name="hostname" value={domain.hostname} />
+                            <Button type="submit" name="action" value="refresh_domain" variant="secondary" size="sm">Refresh</Button>
+                          </form>
+                        )}
+                        {domain.status === 'active' && !domain.primary && (
+                          <form method="POST">
+                            <input type="hidden" name="hostname" value={domain.hostname} />
+                            <Button type="submit" name="action" value="make_primary" variant="secondary" size="sm">Make primary</Button>
+                          </form>
+                        )}
+                        <form method="POST">
+                          <input type="hidden" name="hostname" value={domain.hostname} />
+                          <Button type="submit" name="action" value="remove_domain" variant="danger" size="sm">Remove domain</Button>
+                        </form>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              }
+            </tbody>
+          </table>
+        )
+      }
+    </Card>
 
-    <h3 class="mb-2 text-sm font-semibold">Connect a domain through your own Cloudflare</h3>
-    <form method="POST" id="add-developer-domain" class="mb-3 grid gap-3">
+    <form method="POST" id="add-developer-domain" class="section-gap">
       <input type="hidden" name="action" value="add_developer_domain" />
-      <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">Hostname
-        <input name="hostname" required autocomplete="off" class="rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal" placeholder="shop.example.com" />
-        <span class="text-xs normal-case tracking-normal text-gray-500" id="hostname-help">
-          First attach the hostname to the StorePier Worker in your Cloudflare dashboard (Workers & Pages &gt; storepier &gt; Settings &gt; Domains & Routes &gt; Add &gt; Custom domain). Then press Check.
-          <a href={guide}>Step-by-step guide</a>
-        </span>
-      </label>
-      <div>
-        <button type="submit" class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">Add domain</button>
-      </div>
+      <Card class="dm-card" title="Connect a domain through your own Cloudflare">
+        <label class="f" for="own-hostname-op">
+          <span class="lb">Hostname</span>
+          <input class="in" id="own-hostname-op" name="hostname" required autocomplete="off" placeholder="shop.example.com" />
+          <span class="hint" id="hostname-help">
+            First attach the hostname to the StorePier Worker in your Cloudflare dashboard (<strong>Workers &amp; Pages</strong> &gt; <strong>storepier</strong> &gt; <strong>Settings</strong> &gt; <strong>Domains &amp; Routes</strong> &gt; <strong>Add</strong> &gt; <strong>Custom domain</strong>). Then press Check.
+            <a class="dm-link" href={guide}>Step-by-step guide</a>
+          </span>
+        </label>
+        <Button slot="footer" type="submit">Add domain</Button>
+      </Card>
     </form>
 
-    <form method="POST" id="store-allow-form" class="text-sm">
+    <form method="POST" id="store-allow-form" class="section-gap">
       <input type="hidden" name="action" value="store_allow" />
       <input type="hidden" name="store_allow" value="0" />
-      <label class="flex items-center gap-2">
-        <input type="checkbox" name="store_allow" value="1" checked={gate.storeAllowed} />
-        Allow owner self-serve for this store
-      </label>
-      <button type="submit" class="mt-2 text-xs uppercase tracking-widest text-gray-600 hover:underline">Save</button>
+      <Card class="dm-card">
+        <div class="dm-setting">
+          <div class="dm-setting-copy">
+            <h2 id="store-allow-title">Allow owner self-serve for this store</h2>
+            <p>Lets this store's owner connect a domain from their admin. The platform switch must also be on.</p>
+          </div>
+          <SwitchField id="store-allow-switch" name="store_allow" value="1" checked={gate.storeAllowed} labelledby="store-allow-title" />
+        </div>
+        <Button slot="footer" type="submit" variant="secondary">Save</Button>
+      </Card>
     </form>
-  </section>
 
-  <p class="mt-4 max-w-3xl text-xs text-gray-500">
-    {
-      hasDomain
-        ? `With a domain, ${addressUrl} and its pages redirect (301) to the domain; the store admin and sign-in links move to the domain too.`
-        : `Without a domain the store is served at ${addressUrl}, and its owner signs in at ${origin}/app/login with their email.`
-    }
-    Other servers can take up to a minute to notice a change.
-  </p>
+    <p class="hint dm-after">
+      {
+        hasDomain
+          ? `With a domain, ${addressUrl} and its pages redirect (301) to the domain; the store admin and sign-in links move to the domain too.`
+          : `Without a domain the store is served at ${addressUrl}, and its owner signs in at ${origin}/app/login with their email.`
+      }
+      Other servers can take up to a minute to notice a change.
+    </p>
+  </div>
 </PlatformLayout>

@@ -1,16 +1,30 @@
 ---
 interface Props {
-  name: 'import' | 'redirects' | 'invitations' | 'activity';
+  name: 'import' | 'redirects' | 'invitations' | 'activity' | 'upload' | 'circle-check' | 'circle-alert';
+  size?: number;
 }
-const { name } = Astro.props;
+const { name, size = 20 } = Astro.props;
 ---
 
-<svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-  {name === 'import' && (
+<svg class="ic" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  {(name === 'import' || name === 'upload') && (
     <>
       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
       <polyline points="17 8 12 3 7 8" />
       <line x1="12" x2="12" y1="3" y2="15" />
+    </>
+  )}
+  {name === 'circle-check' && (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="m9 12 2 2 4-4" />
+    </>
+  )}
+  {name === 'circle-alert' && (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <line x1="12" x2="12" y1="8" y2="12" />
+      <line x1="12" x2="12.01" y1="16" y2="16" />
     </>
   )}
   {name === 'redirects' && (

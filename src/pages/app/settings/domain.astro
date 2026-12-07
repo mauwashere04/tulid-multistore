@@ -3,8 +3,11 @@ export const prerender = false;
 import { env } from 'cloudflare:workers';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import SettingsShell from '../../../components/sp/SettingsShell.astro';
+import Alert from '../../../components/sp/Alert.astro';
 import Badge from '../../../components/sp/Badge.astro';
 import Button from '../../../components/sp/Button.astro';
+import Callout from '../../../components/sp/Callout.astro';
+import RecordTable from '../../../components/sp/RecordTable.astro';
 import { adminPath } from '../../../config/addressing';
 import { DOMAIN_READY_HOWTO } from '../../../features/domains/capability';
 import { statusLabel } from '../../../features/domains/model';
@@ -70,8 +73,8 @@ const action = adminPath('/api/domains');
       </div>
     </section>
 
-    {notice && <p id="notice">{notice}</p>}
-    {error && <p id="error">{error}</p>}
+    {notice && <div id="notice"><Alert tone="success">{notice}</Alert></div>}
+    {error && <div id="error"><Alert tone="error">{error}</Alert></div>}
 
     <section class="card" id="connected-domains">
       <div class="card-h"><h2>Connected domains</h2></div>
@@ -80,45 +83,52 @@ const action = adminPath('/api/domains');
           domains.length === 0 ? (
             <p class="hint">No custom domain yet.</p>
           ) : (
-            <ul class="stack">
-              {domains.map((domain) => (
-                <li data-host={domain.hostname}>
-                  <span>{domain.hostname}</span>
+            domains.map((domain) => (
+              <div class="dm-domain" data-host={domain.hostname}>
+                <div class="dm-domain-h">
+                  <span class="dm-host">{domain.hostname}</span>
                   <Badge tone={domain.status === 'active' ? 'ok' : domain.status === 'error' ? 'er' : 'wa'}>{statusLabel(domain.status)}</Badge>
                   {domain.primary && <Badge>Primary</Badge>}
-                  {domain.mode === 'developer' && <p>Connected by your developer</p>}
-                  {domain.mode === 'self_serve' && domain.status !== 'active' && cnameTarget && (
-                    <div class="stack" id="dns-records">
-                      <p>Add these where you manage your domain's DNS (GoDaddy, Namecheap, Spaceship, your host, anywhere). Many registrars add your domain name for you; if yours does, enter only the part before it (for example: shop).</p>
-                      <p>Bare domain (no www)? Add the records for www or shop, then use your registrar's redirect to send yourbrand.com to www.yourbrand.com. A bare domain cannot point here.</p>
-                      <p>It can take a few minutes, sometimes up to a day.</p>
-                      <div class="sp-domain-host" data-copy-host={cnameTarget}>
-                        <span>CNAME {domain.hostname} {cnameTarget}</span>
-                        <button type="button" class="btn btn-s btn-sm sp-copy"><span data-copy-label>Copy</span></button>
-                      </div>
-                      <div class="sp-domain-host" data-copy-host={domain.verificationTxtValue || ''}>
-                        <span>TXT {domain.verificationTxtName || `_cf-custom-hostname.${domain.hostname}`} {domain.verificationTxtValue || 'Preparing, refresh in a minute'}</span>
-                        {domain.verificationTxtValue && <button type="button" class="btn btn-s btn-sm sp-copy"><span data-copy-label>Copy</span></button>}
-                      </div>
-                      <div class="sp-domain-host" data-copy-host={domain.sslTxtValue || ''}>
-                        <span>TXT {domain.sslTxtName || `_acme-challenge.${domain.hostname}`} {domain.sslTxtValue || 'Preparing, refresh in a minute'}</span>
-                        {domain.sslTxtValue && <button type="button" class="btn btn-s btn-sm sp-copy"><span data-copy-label>Copy</span></button>}
-                      </div>
-                    </div>
-                  )}
-                  {domain.mode === 'self_serve' && (
-                    <form method="POST" action={action}>
-                      <input type="hidden" name="hostname" value={domain.hostname} />
-                      <Button type="submit" name="action" value="refresh" variant="secondary" size="sm">Refresh</Button>
-                      {domain.status === 'active' && !domain.primary && (
-                        <Button type="submit" name="action" value="make_primary" variant="secondary" size="sm">Make primary</Button>
-                      )}
-                      <Button type="submit" name="action" value="remove" variant="danger" size="sm">Remove domain</Button>
-                    </form>
-                  )}
-                </li>
-              ))}
-            </ul>
+                </div>
+                {domain.mode === 'developer' && <p class="hint">Connected by your developer</p>}
+                {domain.mode === 'self_serve' && domain.status !== 'active' && cnameTarget && (
+                  <div id="dns-records">
+                    <p class="dm-prose">Add these where you manage your domain's DNS (GoDaddy, Namecheap, Spaceship, your host, anywhere). Many registrars add your domain name for you; if yours does, enter only the part before it (for example: shop).</p>
+                    <Callout tone="neutral">Bare domain (no www)? Add the records for www or shop, then use your registrar's redirect to send yourbrand.com to www.yourbrand.com. A bare domain cannot point here.</Callout>
+                    <RecordTable
+                      copy
+                      caption="DNS records"
+                      rows={[
+                        { type: 'CNAME', name: domain.hostname, value: cnameTarget, copyValue: cnameTarget },
+                        {
+                          type: 'TXT',
+                          name: domain.verificationTxtName || `_cf-custom-hostname.${domain.hostname}`,
+                          value: domain.verificationTxtValue || 'Preparing, refresh in a minute',
+                          copyValue: domain.verificationTxtValue,
+                        },
+                        {
+                          type: 'TXT',
+                          name: domain.sslTxtName || `_acme-challenge.${domain.hostname}`,
+                          value: domain.sslTxtValue || 'Preparing, refresh in a minute',
+                          copyValue: domain.sslTxtValue,
+                        },
+                      ]}
+                    />
+                    <p class="hint">It can take a few minutes, sometimes up to a day.</p>
+                  </div>
+                )}
+                {domain.mode === 'self_serve' && (
+                  <form method="POST" action={action} class="dm-actions">
+                    <input type="hidden" name="hostname" value={domain.hostname} />
+                    <Button type="submit" name="action" value="refresh" variant="secondary" size="sm">Refresh</Button>
+                    {domain.status === 'active' && !domain.primary && (
+                      <Button type="submit" name="action" value="make_primary" variant="secondary" size="sm">Make primary</Button>
+                    )}
+                    <Button type="submit" name="action" value="remove" variant="danger" size="sm">Remove domain</Button>
+                  </form>
+                )}
+              </div>
+            ))
           )
         }
       </div>
@@ -126,24 +136,28 @@ const action = adminPath('/api/domains');
 
     <section class="card" id="connect-own-domain">
       <div class="card-h"><h2>Connect your own domain</h2></div>
-      <div class="card-b">
-        {
-          !gate?.available ? (
-            <p>{gate?.reason}</p>
-          ) : (
-            <form method="POST" action={action} id="connect-domain" class="stack">
-              <input type="hidden" name="action" value="connect" />
+      {
+        !gate?.available ? (
+          <div class="card-b">
+            <Callout tone="neutral">{gate?.reason}</Callout>
+          </div>
+        ) : (
+          <form method="POST" action={action} id="connect-domain">
+            <input type="hidden" name="action" value="connect" />
+            <div class="card-b">
               <label class="f" for="own-hostname">
                 <span class="lb">Hostname</span>
                 <input class="in" id="own-hostname" name="hostname" placeholder="shop.yourbrand.com" autocomplete="off" required />
                 <span class="hint">Use a subdomain such as shop. or www., not the bare domain.</span>
               </label>
+              <p class="hint">{DOMAIN_READY_HOWTO}</p>
+            </div>
+            <div class="card-f">
               <Button type="submit">Connect domain</Button>
-              <p>{DOMAIN_READY_HOWTO}</p>
-            </form>
-          )
-        }
-      </div>
+            </div>
+          </form>
+        )
+      }
     </section>
   </SettingsShell>
   <script is:inline>
