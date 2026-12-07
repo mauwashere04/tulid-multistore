@@ -1,5 +1,10 @@
 # Handoff notes (newest first, keep 3, max 60 lines)
 
+## 2026-12-08 — M8B domain screens and one-click import
+- Commits ba94327105b04b439f7cd469b6fefe2d7b9f9590 and 36817f117c0485a7766574dc21cc8e5f941add7d. Domain screens use the shared layout. Import and redirects take a dropped file. One Import click finishes the job.
+- Queue name storepier-import, binding IMPORT_QUEUE. Migration 0017 adds import_jobs. If IMPORT_QUEUE is missing, the page keeps posting batches while the tab is open. Dev and e2e use that fallback.
+- Studio Manager must run wrangler queues create storepier-import (from C:\dev), then deploy. Not deployed.
+
 ## 2026-12-08 — M8 custom domains
 - Commit e7e9cbea511bb0b6c3ff43d3ec974f9fb863c189. Developer domains are added in /op and go live only after Check or Skip check. Owner self-serve is built and stays off until a platform domain is configured.
 - Pending names do not resolve. A non-primary host 301s to the primary. The token and zone id are not written to files, logs, or error text.

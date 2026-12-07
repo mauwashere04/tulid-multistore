@@ -62,7 +62,7 @@ const hint = compact || kind === 'lines' ? UPLOAD_MESSAGES.hintLines : UPLOAD_ME
 
   function summary(file: File, innerName: string, text: string, kind: string): string {
     const size = formatBytes(file.size);
-    const from = innerName ? `from ${file.name}: ${innerName}, ` : '';
+    const from = innerName ? `from ${file.name}: ${innerName}, ` : `${file.name}, `;
     if (kind === 'lines') return `${from}${size}, ${countLines(text)} lines`;
     const counts = countShopifyCsv(text);
     return `${from}${size}, ${counts.products} products, ${counts.rows} rows`;
@@ -99,6 +99,8 @@ const hint = compact || kind === 'lines' ? UPLOAD_MESSAGES.hintLines : UPLOAD_ME
     const removeEl = remove;
     const details = field.closest('details.dm-paste');
     if (details && field.value.trim().length === 0) details.removeAttribute('open');
+    let readGen = 0;
+    let readTimer = 0;
 
     function showError(message: string) {
       errorEl.hidden = false;
@@ -140,10 +142,21 @@ const hint = compact || kind === 'lines' ? UPLOAD_MESSAGES.hintLines : UPLOAD_ME
         showError(tooBigMessage(file.size));
         return;
       }
+      let gen = readGen;
       try {
         if (classified === 'zip') {
           const bytes = new Uint8Array(await file.arrayBuffer());
+          window.clearTimeout(readTimer);
+          gen = ++readGen;
+          readTimer = window.setTimeout(() => {
+            if (gen !== readGen) return;
+            readGen += 1;
+            showPrompt();
+            showError(UPLOAD_MESSAGES.readTimeout);
+          }, 15000);
           const read = await readZipCsv(bytes, inflateOrFail);
+          window.clearTimeout(readTimer);
+          if (gen !== readGen) return;
           if (!read.ok) {
             if (read.code === 'no_csv') showError(UPLOAD_MESSAGES.noCsv);
             else if (read.code === 'unsupported') showError(UPLOAD_MESSAGES.unsupported);
@@ -155,13 +168,18 @@ const hint = compact || kind === 'lines' ? UPLOAD_MESSAGES.hintLines : UPLOAD_ME
           fill(read.text, file, read.name);
           return;
         }
+        window.clearTimeout(readTimer);
+        gen = ++readGen;
         const text = await file.text();
+        if (gen !== readGen) return;
         if (text.replace(/^\uFEFF/, '').length === 0) {
           showError(UPLOAD_MESSAGES.empty);
           return;
         }
         fill(text.replace(/^\uFEFF/, ''), file, '');
       } catch {
+        window.clearTimeout(readTimer);
+        if (gen !== readGen) return;
         showError(UPLOAD_MESSAGES.unsupported);
       }
     }

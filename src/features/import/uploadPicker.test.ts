@@ -1,7 +1,7 @@
 // @ts-ignore node:zlib is provided by the Vitest runtime; the worker tsconfig has no Node types
 import * as zlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { chooseCsvEntry, classifyFile, countShopifyCsv, formatBytes, readZipCsv } from './uploadPicker';
+import { browserInflate, chooseCsvEntry, classifyFile, countShopifyCsv, formatBytes, readZipCsv } from './uploadPicker';
 
 const deflateRawSync = zlib.deflateRawSync as (data: Uint8Array) => Uint8Array;
 const inflateRawSync = zlib.inflateRawSync as (data: Uint8Array) => Uint8Array;
@@ -66,6 +66,17 @@ describe('upload picker', () => {
     const deflated = await readZipCsv(makeZip([{ name: 'export.csv', data: bytes('Handle\nb\n'), method: 8 }]), inflate);
     expect(deflated).toEqual({ ok: true, name: 'export.csv', text: 'Handle\nb\n' });
   });
+
+  it('reads a method-8 zip through the browser inflater', async () => {
+    const csv = `Handle,Title\n${'hat,Wool hat\n'.repeat(400)}`;
+    expect(new TextEncoder().encode(csv).byteLength).toBeGreaterThan(3000);
+    const read = await readZipCsv(makeZip([{ name: 'products.csv', data: bytes(csv), method: 8 }]), async (data) => {
+      const inflated = await browserInflate(data);
+      if (!(inflated instanceof Uint8Array)) throw new Error(inflated.code);
+      return inflated;
+    });
+    expect(read).toEqual({ ok: true, name: 'products.csv', text: csv });
+  }, 5000);
 
   it('prefers a products csv and ignores macos junk', async () => {
     const zip = makeZip([

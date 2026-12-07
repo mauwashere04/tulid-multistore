@@ -2025,9 +2025,25 @@ html.sp:has(.sp-shell) .content { padding: 0; }
   .sp .dm-issues summary { min-height: 44px; }
 }
 .sp .dm-drop { border: 1.5px dashed var(--sp-border-strong); border-radius: 12px; padding: 24px 16px; min-height: 160px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: var(--sp-canvas); text-align: center; min-width: 0; }
-.sp .dm-drop-compact { min-height: 88px; padding: 16px; }
+.sp .dm-drop-compact { box-sizing: border-box; min-height: 88px; padding: 12px 16px; align-items: stretch; justify-content: center; }
 .sp .dm-drop-over { border-style: solid; border-color: var(--sp-forest); background: var(--sp-sunken); }
 .sp .dm-drop-prompt, .sp .dm-drop-result { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; width: 100%; }
+.sp .dm-drop-compact .ic { width: 20px; height: 20px; flex: none; }
+.sp .dm-drop-compact .dm-drop-prompt,
+.sp .dm-drop-compact .dm-drop-result { flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: flex-start; text-align: left; gap: 12px; }
+.sp .dm-drop-compact .dm-drop-title,
+.sp .dm-drop-compact .dm-drop-hint { margin: 0; white-space: nowrap; min-width: 0; }
+.sp .dm-drop-compact .dm-drop-title { overflow: hidden; text-overflow: ellipsis; }
+.sp .dm-drop-compact .dm-drop-hint { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.sp .dm-drop-compact .dm-drop-browse { width: auto; flex: none; margin-left: auto; }
+.sp .dm-drop-compact .dm-drop-file { flex: 1 1 auto; min-width: 0; margin: 0; text-align: left; }
+.sp .dm-drop-compact .dm-drop-remove { width: auto; flex: none; }
+@media (max-width: 767px) {
+  .sp .dm-drop-compact .dm-drop-prompt,
+  .sp .dm-drop-compact .dm-drop-result { flex-wrap: wrap; gap: 8px 12px; }
+  .sp .dm-drop-compact .dm-drop-browse,
+  .sp .dm-drop-compact .dm-drop-remove { flex: 1 1 100%; width: 100%; margin-left: 0; }
+}
 .sp .dm-drop .ic { color: var(--sp-placeholder); }
 .sp .dm-drop-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; }
 .sp .dm-drop-hint, .sp .dm-drop-file { margin: 0; font-size: 13px; color: var(--sp-text-2); overflow-wrap: anywhere; }
@@ -2051,4 +2067,71 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 .sp .dm-issue-name { font-weight: 600; }
 @media (prefers-reduced-motion: no-preference) {
   .sp .dm-bar-fill { transition: width 300ms; }
+}
+
+/* Thin themed scrollbars for /app and /op. No class is added to html or body. */
+:root.sp,
+:root:has(.sp) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--sp-border-strong) transparent;
+}
+:root.sp:hover,
+:root:has(.sp):hover { scrollbar-color: var(--sp-placeholder) transparent; }
+:root.sp::-webkit-scrollbar,
+:root:has(.sp)::-webkit-scrollbar { width: 8px; height: 8px; }
+:root.sp::-webkit-scrollbar-track,
+:root:has(.sp)::-webkit-scrollbar-track { background: transparent; }
+:root.sp::-webkit-scrollbar-thumb,
+:root:has(.sp)::-webkit-scrollbar-thumb {
+  background-color: var(--sp-border-strong);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+:root.sp::-webkit-scrollbar-thumb:hover,
+:root:has(.sp)::-webkit-scrollbar-thumb:hover { background-color: var(--sp-placeholder); }
+:root.sp::-webkit-scrollbar-button,
+:root:has(.sp)::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+:root.sp::-webkit-scrollbar-corner,
+:root:has(.sp)::-webkit-scrollbar-corner { background: transparent; }
+
+.sp :not(.no-scrollbar) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--sp-border-strong) transparent;
+}
+.sp :not(.no-scrollbar):hover { scrollbar-color: var(--sp-placeholder) transparent; }
+.sp :not(.no-scrollbar)::-webkit-scrollbar { width: 8px; height: 8px; }
+.sp :not(.no-scrollbar)::-webkit-scrollbar-track { background: transparent; }
+.sp :not(.no-scrollbar)::-webkit-scrollbar-thumb {
+  background-color: var(--sp-border-strong);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.sp :not(.no-scrollbar)::-webkit-scrollbar-thumb:hover { background-color: var(--sp-placeholder); }
+.sp :not(.no-scrollbar)::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.sp :not(.no-scrollbar)::-webkit-scrollbar-corner { background: transparent; }
+
+/* Dark sidebar. No scrollbar-gutter: a stable gutter would sit on the right only and make the 12px link padding look uneven. The thin bar uses a transparent track so it does not add a grey strip. A bottom fade only when the list overflows needs JS, so it is omitted. */
+.sp .app > .side .nav,
+.sp .app:has(#admin-nav:checked) > .side {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+.sp .app > .side .nav:hover,
+.sp .app:has(#admin-nav:checked) > .side:hover {
+  scrollbar-color: rgba(255, 255, 255, 0.38) transparent;
+}
+.sp .app > .side .nav::-webkit-scrollbar-track,
+.sp .app:has(#admin-nav:checked) > .side::-webkit-scrollbar-track { background: transparent; }
+.sp .app > .side .nav::-webkit-scrollbar-thumb,
+.sp .app:has(#admin-nav:checked) > .side::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.sp .app > .side .nav::-webkit-scrollbar-thumb:hover,
+.sp .app:has(#admin-nav:checked) > .side::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.38);
 }

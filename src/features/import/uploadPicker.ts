@@ -18,6 +18,7 @@ export const UPLOAD_MESSAGES = {
   notZip: 'That file could not be read as a zip.',
   unsupported: 'That zip uses encryption or an unsupported format. Export a plain CSV or zip again.',
   empty: 'That file is empty.',
+  readTimeout: 'That zip took too long to read. Try again, or drop the .csv file instead.',
 } as const;
 
 export type FileKind = 'csv' | 'zip' | 'text' | 'other';
@@ -181,25 +182,11 @@ export async function browserInflate(bytes: Uint8Array): Promise<Uint8Array | { 
   const Stream = (globalThis as { DecompressionStream?: new (format: string) => { readable: ReadableStream; writable: WritableStream } }).DecompressionStream;
   if (typeof Stream !== 'function') return { ok: false, code: 'unsupported' };
   const stream = new Stream('deflate-raw');
+  const out = new Response(stream.readable).arrayBuffer();
   const writer = stream.writable.getWriter();
   await writer.write(bytes);
   await writer.close();
-  const reader = stream.readable.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const step = await reader.read();
-    if (step.done) break;
-    chunks.push(step.value);
-    total += step.value.byteLength;
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
+  return new Uint8Array(await out);
 }
 
 export function countLines(text: string): number {
