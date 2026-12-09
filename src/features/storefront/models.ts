@@ -366,6 +366,8 @@ export interface ContentPageModel {
 export interface HeroSectionModel {
   heading: string;
   subheading: string;
+  /** Optional eyebrow. Empty when the theme's hero schema has no eyebrow field. */
+  eyebrow?: string;
   /** Optional background image, already resolved. */
   image: StorefrontImage | null;
   buttonLabel: string;

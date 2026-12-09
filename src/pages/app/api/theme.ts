@@ -18,6 +18,9 @@ import {
   saveDraft,
 } from '../../../features/theme/db';
 import { draftContent } from '../../../features/theme/draft';
+import { THEME_PACKAGE_MESSAGES, THEME_ZIP_LIMITS, themePackageImageKeys, validateThemeDocument } from '../../../features/theme/package';
+import { findMediaByKeys } from '../../../features/media/db';
+import { pickerThemes } from '../../../themes/picker';
 import { parseOp, readEditorForm } from '../../../features/theme/editor';
 import { THEME_IMAGE_PREFIX } from '../../../features/theme/installs';
 import { THEMES } from '../../../themes/registry';
@@ -31,6 +34,7 @@ export const prerender = false;
  * `theme` capability; it is re-checked here). Only DRAFTS are edited; going live is the publish step.
  *
  *   _action=create_draft   copy the live install (or the theme's defaults) into a new draft
+ *   _action=upload_theme   validate a StorePier theme-data file and open it as a draft
  *   _action=save           save the editor form to a draft. `_op` adds, removes or moves a section, or publishes.
  *   _action=delete_draft   delete a draft
  *
@@ -78,6 +82,45 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
     if (!created) return back(redirect, live?.id ?? null, { error: 'Delete a draft first: a store keeps at most 5.' }, form);
     await audit(actor, 'theme_draft_created', id, { from: live?.id ?? null, themeId: content.themeId }, request);
     return back(redirect, id, { notice: 'Draft created. Edit it, preview it, then publish.' }, form);
+  }
+
+  if (action === 'upload_theme') {
+    const text = String(form.get('theme_package') ?? '').replace(/^\uFEFF/, '');
+    if (text.length === 0) return back(redirect, null, { error: 'Choose a theme-data file first.' }, form);
+    if (text.length > THEME_ZIP_LIMITS.json) return back(redirect, null, { error: THEME_PACKAGE_MESSAGES.tooBig }, form);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return back(redirect, null, { error: THEME_PACKAGE_MESSAGES.notJson }, form);
+    }
+    const live = (await listInstalls(db)).find((install) => install.role === 'live') ?? null;
+    const bases = new Map(pickerThemes(live?.themeId).map((theme) => [theme.id, theme.manifest]));
+    const media = await findMediaByKeys(db, themePackageImageKeys(parsed));
+    const collections = new Set((await listCategories(db)).map((category) => category.slug));
+    const result = validateThemeDocument(parsed, {
+      bases,
+      mediaKeys: new Set(media.map((item) => item.image_key)),
+      collections,
+    });
+    if (!result.ok) return back(redirect, null, { error: result.error }, form);
+    const entry = bases.get(result.data.base);
+    if (!entry) return back(redirect, null, { error: THEME_PACKAGE_MESSAGES.base }, form);
+    const id = newInstallId();
+    const created = await createDraft(db, id, {
+      themeId: entry.id,
+      themeVersion: entry.version,
+      name: `${result.data.name} (draft)`.slice(0, 60),
+      settings: result.data.settings,
+      sections: result.data.sections,
+    });
+    if (!created) return back(redirect, null, { error: 'Delete a draft first: a store keeps at most 5.' }, form);
+    await audit(actor, 'theme_draft_created', id, { upload: true, base: result.data.base }, request);
+    const query = new URLSearchParams({
+      install: id,
+      notice: 'Theme uploaded as a draft. Preview it, then publish.',
+    });
+    return redirect(adminPath(`/theme/editor?${query}`), 303);
   }
 
   if (action === 'delete_draft') {

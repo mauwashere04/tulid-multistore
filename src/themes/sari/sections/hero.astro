@@ -1,0 +1,30 @@
+---
+import type { HeroSectionModel } from '../../../features/storefront/models';
+import StoreImage from '../../../features/storefront/controls/StoreImage.astro';
+
+interface Props {
+  model: HeroSectionModel;
+}
+
+const { model } = Astro.props;
+---
+
+<section class="th-hero" data-section="hero">
+  <div class="th-hero-in">
+    <div class="th-hero-tx">
+      {model.eyebrow && <p class="th-hero-ey">{model.eyebrow}</p>}
+      <h1 class="th-hero-h">{model.heading}</h1>
+      {model.subheading && <p class="th-hero-p">{model.subheading}</p>}
+      {
+        model.buttonLabel && model.buttonHref && (
+          <div>
+            <a href={model.buttonHref} class="th-btn">{model.buttonLabel}</a>
+          </div>
+        )
+      }
+    </div>
+    <div class="th-hero-ph">
+      {model.image && <StoreImage image={model.image} class="th-hero-img" />}
+    </div>
+  </div>
+</section>

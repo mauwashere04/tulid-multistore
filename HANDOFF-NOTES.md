@@ -1,5 +1,10 @@
 # Handoff notes (newest first, keep 3, max 60 lines)
 
+## 2026-12-08 — M8B part D scrollbars and file drop
+- Commit 4b3e3b99939782a72acd26d0158b97fd988c7e50. Admin and operator scrollbars are thin. The dark sidebar thumb is translucent white, the track is transparent, and there are no arrow buttons.
+- A deflate zip is read by starting the stream read before the write. A zip that takes longer than 15 seconds shows an error and leaves the prompt up. The chosen-file line starts with the file name. The redirects drop zone is one row, 88px on desktop.
+- test:changed 47 passed. check 0 errors. build passed. Not deployed. Queue name storepier-import, binding IMPORT_QUEUE. Studio Manager must run wrangler queues create storepier-import (from C:\dev), then deploy.
+
 ## 2026-12-08 — M8B domain screens and one-click import
 - Commits ba94327105b04b439f7cd469b6fefe2d7b9f9590 and 36817f117c0485a7766574dc21cc8e5f941add7d. Domain screens use the shared layout. Import and redirects take a dropped file. One Import click finishes the job.
 - Queue name storepier-import, binding IMPORT_QUEUE. Migration 0017 adds import_jobs. If IMPORT_QUEUE is missing, the page keeps posting batches while the tab is open. Dev and e2e use that fallback.

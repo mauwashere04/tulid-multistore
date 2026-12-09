@@ -113,6 +113,7 @@ function heroModel(values: Record<string, ThemeSettingValue>, ctx: SectionContex
   return {
     heading,
     subheading: str(values.subheading),
+    eyebrow: str(values.eyebrow),
     image: key ? buildStorefrontImage(key, heading, { baseUrl: ctx.imageBaseUrl, priority: true }) : null,
     buttonLabel: str(values.button_label),
     buttonHref: safeHref(str(values.button_href)),

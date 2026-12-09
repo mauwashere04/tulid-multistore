@@ -1,0 +1,47 @@
+---
+import Badge from './Badge.astro';
+import Button from './Button.astro';
+import { adminApiPath } from '../../config/addressing';
+
+interface Props {
+  id: string;
+  name: string;
+  description: string;
+  fontPair: string;
+  current: boolean;
+  previewHref: string;
+}
+
+const { id, name, description, fontPair, current, previewHref } = Astro.props;
+const wire = id === 'sari' || id === 'court' || id === 'bloom' ? id : 'plain';
+---
+
+<article class="card tp-card">
+  <div class="tp-card-prev">
+    <div class={`tp-wire tp-wire-${wire}`} aria-hidden="true">
+      <span class="tp-wire-label">Preview</span>
+    </div>
+    <span class="tp-sample">Sample products</span>
+  </div>
+  <div class="card-b tp-card-body">
+    <h3 class="tp-card-name">
+      {name}
+      {current && <Badge tone="ok">Current</Badge>}
+    </h3>
+    {description && <p class="tp-card-desc">{description}</p>}
+    {fontPair && <p class="tp-card-fonts">{fontPair}</p>}
+    <div class="tp-card-foot">
+      <Button href={previewHref} variant="secondary" size="sm" target="_blank" rel="noopener">Preview</Button>
+      {
+        !current && (
+          <form method="POST" action={adminApiPath('/theme')}>
+            <input type="hidden" name="_action" value="create_draft" />
+            <input type="hidden" name="return_to" value="/theme/editor" />
+            <input type="hidden" name="theme_id" value={id} />
+            <Button type="submit" variant="secondary" size="sm">Use as draft</Button>
+          </form>
+        )
+      }
+    </div>
+  </div>
+</article>

@@ -1,0 +1,43 @@
+---
+import type { CatalogPageModel } from '../../features/storefront/models';
+import ProductCard from './ProductCard.astro';
+import CatalogSort from '../../features/storefront/controls/CatalogSort.astro';
+import CatalogPagination from '../../features/storefront/controls/CatalogPagination.astro';
+
+interface Props {
+  model: CatalogPageModel;
+}
+
+const { model } = Astro.props;
+---
+
+<div class="th-cat">
+  <p class="th-cat-ey">{model.eyebrow}</p>
+  <h1 class="th-display th-cat-h">{model.heading}</h1>
+</div>
+
+{
+  model.categories.length > 0 && (
+    <div class="th-chips">
+      {model.categories.map((category) => (
+        <a href={category.href}>{category.text}</a>
+      ))}
+    </div>
+  )
+}
+
+<CatalogSort model={model.sort} />
+
+{
+  model.products.length === 0 && (
+    <p role="status" class="th-hero-p">
+      No products yet.
+    </p>
+  )
+}
+
+<ul class="th-grid">
+  {model.products.map((card, i) => <ProductCard card={card} index={i} />)}
+</ul>
+
+<CatalogPagination model={model.pagination} />

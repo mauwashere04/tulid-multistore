@@ -5,15 +5,25 @@ import { UPLOAD_MESSAGES } from '../../features/import/uploadPicker';
 interface Props {
   id: string;
   target: string;
-  kind?: 'shopify' | 'lines';
+  kind?: 'shopify' | 'lines' | 'theme';
   label: string;
   compact?: boolean;
   accept?: string;
 }
 const { id, target, kind = 'shopify', label, compact = false, accept } = Astro.props;
 const fileAccept = accept ?? (compact ? '.csv,.txt,text/csv,text/plain' : '.csv,.zip,text/csv,application/zip');
-const title = compact || kind === 'lines' ? UPLOAD_MESSAGES.zoneLines : UPLOAD_MESSAGES.zoneShopify;
-const hint = compact || kind === 'lines' ? UPLOAD_MESSAGES.hintLines : UPLOAD_MESSAGES.hintShopify;
+const title =
+  kind === 'theme'
+    ? 'Drag a StorePier theme-data .zip or .json here, or browse'
+    : compact || kind === 'lines'
+      ? UPLOAD_MESSAGES.zoneLines
+      : UPLOAD_MESSAGES.zoneShopify;
+const hint =
+  kind === 'theme'
+    ? 'Up to 2 MB. The file is read in your browser.'
+    : compact || kind === 'lines'
+      ? UPLOAD_MESSAGES.hintLines
+      : UPLOAD_MESSAGES.hintShopify;
 ---
 <div
   id={id}
@@ -50,6 +60,8 @@ const hint = compact || kind === 'lines' ? UPLOAD_MESSAGES.hintLines : UPLOAD_ME
     readZipCsv,
     tooBigMessage,
   } from '../../features/import/uploadPicker';
+  import { THEME_PACKAGE_MESSAGES, THEME_ZIP_LIMITS } from '../../features/theme/package';
+  import { readZipEntry } from '../../features/theme/zipEntry';
 
   function syncNeeds() {
     document.querySelectorAll<HTMLButtonElement>('[data-needs-input]').forEach((button) => {
@@ -118,13 +130,77 @@ const hint = compact || kind === 'lines' ? UPLOAD_MESSAGES.hintLines : UPLOAD_ME
     function fill(text: string, file: File, innerName: string) {
       field.value = text;
       field.dispatchEvent(new Event('input', { bubbles: true }));
-      fileEl.textContent = summary(file, innerName, text, kind);
+      fileEl.textContent = kind === 'theme' ? `${file.name}, ${formatBytes(file.size)}` : summary(file, innerName, text, kind);
       promptEl.hidden = true;
       resultEl.hidden = false;
       clearError();
     }
 
+    async function takeTheme(file: File) {
+      const lower = file.name.toLowerCase();
+      const jsonFile = lower.endsWith('.json') || file.type === 'application/json';
+      const zipFile =
+        lower.endsWith('.zip') || file.type === 'application/zip' || file.type === 'application/x-zip-compressed';
+      if (!jsonFile && !zipFile) {
+        showError('That file type is not supported. Drop a .zip or a .json theme-data file.');
+        return;
+      }
+      if (file.size > THEME_ZIP_LIMITS.file) {
+        showError(THEME_PACKAGE_MESSAGES.tooBig);
+        return;
+      }
+      let gen = readGen;
+      try {
+        if (zipFile) {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          window.clearTimeout(readTimer);
+          gen = ++readGen;
+          readTimer = window.setTimeout(() => {
+            if (gen !== readGen) return;
+            readGen += 1;
+            showPrompt();
+            showError(UPLOAD_MESSAGES.readTimeout);
+          }, 15000);
+          const read = await readZipEntry(bytes, 'storepier-theme.json', inflateOrFail);
+          window.clearTimeout(readTimer);
+          if (gen !== readGen) return;
+          if (!read.ok) {
+            if (read.code === 'code') showError(THEME_PACKAGE_MESSAGES.code);
+            else if (read.code === 'too_big') showError(THEME_PACKAGE_MESSAGES.tooBig);
+            else if (read.code === 'unsupported') showError(THEME_PACKAGE_MESSAGES.encrypted);
+            else if (read.code === 'missing') showError(THEME_PACKAGE_MESSAGES.missing);
+            else if (read.code === 'empty') showError(THEME_PACKAGE_MESSAGES.empty);
+            else showError(THEME_PACKAGE_MESSAGES.notZip);
+            return;
+          }
+          fill(read.text, file, read.name);
+          return;
+        }
+        window.clearTimeout(readTimer);
+        gen = ++readGen;
+        const text = (await file.text()).replace(/^\uFEFF/, '');
+        if (gen !== readGen) return;
+        if (text.length === 0) {
+          showError(THEME_PACKAGE_MESSAGES.empty);
+          return;
+        }
+        if (text.length > THEME_ZIP_LIMITS.json) {
+          showError(THEME_PACKAGE_MESSAGES.tooBig);
+          return;
+        }
+        fill(text, file, '');
+      } catch {
+        window.clearTimeout(readTimer);
+        if (gen !== readGen) return;
+        showError(THEME_PACKAGE_MESSAGES.encrypted);
+      }
+    }
+
     async function take(file: File) {
+      if (kind === 'theme') {
+        await takeTheme(file);
+        return;
+      }
       const classified = classifyFile(file.name, file.type);
       if (kind === 'lines' && classified !== 'csv' && classified !== 'text') {
         showError(UPLOAD_MESSAGES.wrongType);

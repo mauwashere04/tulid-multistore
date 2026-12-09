@@ -1,0 +1,40 @@
+/*
+ * Bloom. Warm paper and a serif display. System stacks stand in for Instrument Serif and Instrument Sans.
+ */
+@theme {
+  --color-paper: #FFF8F5;
+  --color-surface: #F6E4DD;
+  --color-ink: #2B1D1A;
+  --color-muted: #6B5651;
+  --color-faint: #7A635D;
+  --color-line: #EAD6CE;
+  --color-brand: #2B1D1A;
+  --color-brand-hover: #46302B;
+  --color-on-brand: #FFF8F5;
+  --color-accent: #B5523B;
+  --font-sans: 'Instrument Sans', system-ui, 'Segoe UI', sans-serif;
+  --font-serif: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+}
+
+:root {
+  --color-star: #8E3F2C;
+  --color-sale: #A3361F;
+  --color-bar: #2B1D1A;
+  --color-on-accent: #FFFFFF;
+  --color-on-bar: #FFF8F5;
+  --display-weight: 400;
+  --display-case: none;
+  --display-track: -0.01em;
+  --page-max: 1240px;
+  --page-pad-x: clamp(16px, 4vw, 32px);
+  --page-pad-y: 72px;
+  --prose-measure: 48rem;
+  --prose-leading: 1.75;
+  --prose-h1-size: 2.25rem;
+  --prose-h1-tracking: -0.02em;
+  --prose-h2-size: 1.5rem;
+  --prose-h2-tracking: -0.01em;
+  --prose-h3-size: 1.125rem;
+}

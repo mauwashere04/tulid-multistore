@@ -1,0 +1,74 @@
+---
+import type { ProductDetailModel, ProductPurchaseModel } from '../../features/storefront/models';
+import ProductCard from './ProductCard.astro';
+import ProductGallery from '../../features/storefront/controls/ProductGallery.astro';
+import ProductPurchaseForm from '../../features/storefront/controls/ProductPurchaseForm.astro';
+
+interface Props {
+  model: ProductDetailModel;
+  purchase: ProductPurchaseModel;
+}
+
+const { model, purchase } = Astro.props;
+---
+
+<a href={model.backHref} class="th-back">&larr; Back to shop</a>
+
+{
+  model.error && (
+    <p class="mt-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+      {model.error}
+    </p>
+  )
+}
+
+<div class="th-detail">
+  <ProductGallery images={model.images} hero={model.heroImage} soldOut={model.soldOut} class="reveal" />
+
+  <div class="reveal" style="animation-delay:90ms">
+    {
+      model.categories.length > 0 && (
+        <div class="th-chips">
+          {model.categories.map((category) => (
+            <a href={category.href}>{category.text}</a>
+          ))}
+        </div>
+      )
+    }
+
+    <h1 class="th-display th-cat-h">{model.name}</h1>
+    {model.digitalDelivery && <p class="th-cat-ey">Digital download</p>}
+    <p class="th-price" data-price-display data-base={model.priceCents} data-currency={model.currency}>
+      {model.priceVaries && <span>from </span>}
+      {model.formattedPrice}
+    </p>
+    {model.lowStock && (
+      <p data-low-stock class="mt-2 text-sm text-amber-700">
+        Low stock
+      </p>
+    )}
+    {model.descriptionHtml && <div class="markdown-content mt-6 max-w-prose" set:html={model.descriptionHtml} />}
+    <ProductPurchaseForm model={purchase} />
+    <button
+      type="button"
+      data-share
+      data-share-title={model.name}
+      class="mt-6 hidden w-fit items-center gap-2 text-xs uppercase tracking-widest text-faint transition hover:text-brand"
+    >
+      <span data-share-label>Share</span>
+    </button>
+  </div>
+</div>
+
+{
+  model.related.length > 0 && (
+    <section class="th-related">
+      <h2>You may also like</h2>
+      <ul class="th-grid">
+        {model.related.map((card, i) => (
+          <ProductCard card={card} index={i} headingLevel="h3" />
+        ))}
+      </ul>
+    </section>
+  )
+}

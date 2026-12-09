@@ -4,11 +4,13 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
 import Alert from '../../components/sp/Alert.astro';
 import Badge from '../../components/sp/Badge.astro';
 import Button from '../../components/sp/Button.astro';
+import ThemeTemplateCard from '../../components/sp/ThemeTemplateCard.astro';
+import ThemeUpload from '../../components/sp/ThemeUpload.astro';
 import { formatDate, getConfig } from '../../config';
 import { tenantDb } from '../../features/tenant/context';
 import { listInstalls } from '../../features/theme/db';
-import { pickerThemes } from '../../themes/picker';
-import { adminApiPath, adminPath } from '../../config/addressing';
+import { THEME_CARD_COPY, pickerThemes } from '../../themes/picker';
+import { adminPath } from '../../config/addressing';
 
 const installs = await listInstalls(tenantDb());
 const live = installs.find((install) => install.role === 'live') ?? null;
@@ -17,6 +19,9 @@ const notice = Astro.url.searchParams.get('notice');
 const error = Astro.url.searchParams.get('error');
 const storeName = Astro.locals.settings?.storeName ?? getConfig().storeName;
 const editorHref = draft ? adminPath(`/theme/editor?install=${encodeURIComponent(draft.id)}`) : adminPath('/theme/editor');
+const settingsHref = adminPath('/theme/editor?tab=settings');
+const wireId = (themeId: string | undefined) =>
+  themeId === 'sari' || themeId === 'court' || themeId === 'bloom' ? themeId : 'plain';
 ---
 
 <AdminLayout title="Theme" active="theme">
@@ -30,58 +35,66 @@ const editorHref = draft ? adminPath(`/theme/editor?install=${encodeURIComponent
     {notice && <Alert tone="success">{notice}</Alert>}
     {error && <Alert tone="error">{error}</Alert>}
 
-    <section class="card">
-      <div class="card-b stack">
+    <section class="card tp-live-card">
+      <div class="tp-live">
         {
-          live ? (
-            <>
-              <p>
-                <Badge tone="ok">Live</Badge>
-                <span class="s2"> published {formatDate(live.updatedAt)}</span>
-              </p>
-              <h2 style="font:700 var(--sp-size-xl)/1.15 var(--sp-font-display);margin:0">{live.name}</h2>
-            </>
-          ) : (
-            <p>This store has no live theme yet. It is using its default theme.</p>
+          live && (
+            <div class="tp-live-thumb">
+              <div class={`tp-wire tp-wire-${wireId(live.themeId)}`} aria-hidden="true">
+                <span class="tp-wire-label">Preview</span>
+              </div>
+            </div>
           )
         }
-        {draft && <p>Draft saved {formatDate(draft.updatedAt)}</p>}
-        <div class="acts" style="display:flex;gap:8px;flex-wrap:wrap">
-          <Button href={editorHref}>Customize</Button>
-          <Button href={adminPath('/theme/preview')} variant="secondary">Preview draft</Button>
-          <Button href={adminPath('/theme/versions')} variant="secondary">Versions</Button>
+        <div class="tp-live-body stack">
+          {
+            live ? (
+              <>
+                <p>
+                  <Badge tone="ok">Live</Badge>
+                  <span class="s2"> Version {live.themeVersion} · published {formatDate(live.updatedAt)}</span>
+                </p>
+                <h2 class="tp-live-name">{live.name}</h2>
+              </>
+            ) : (
+              <p>This store has no live theme yet. It is using its default theme.</p>
+            )
+          }
+          {draft && <p>Draft saved {formatDate(draft.updatedAt)}</p>}
+          <div class="acts tp-live-acts">
+            <Button href={editorHref}>Customize</Button>
+            <Button href={settingsHref} variant="secondary">Theme settings</Button>
+            <Button href={adminPath('/theme/preview')} variant="secondary">Preview draft</Button>
+            <Button href={adminPath('/theme/versions')} variant="secondary">Versions</Button>
+          </div>
         </div>
       </div>
     </section>
 
-    <div class="stack">
-      <h2>Templates</h2>
-      <p class="sub">Choose a starting layout for your store</p>
+    <div class="stack tp-templates">
+      <div class="tp-templates-h">
+        <h2>Templates</h2>
+        <p class="sub tp-templates-note">Previews use sample products, not your catalogue.</p>
+      </div>
       <div class="sp-themes">
         {
           pickerThemes(live?.themeId).map((theme) => {
+            const copy = THEME_CARD_COPY[theme.id];
             const fonts = theme.manifest.fonts.map((font) => font.family).filter(Boolean);
-            const current = live?.themeId === theme.id;
             return (
-              <section class="card">
-                <div class="card-b stack">
-                  <p>
-                    <b>{theme.manifest.name}</b>
-                    {current && <> <Badge tone="ok">Current</Badge></>}
-                  </p>
-                  {fonts.length > 0 && <p class="s2">{fonts.join(' · ')}</p>}
-                  <form method="POST" action={adminApiPath('/theme')}>
-                    <input type="hidden" name="_action" value="create_draft" />
-                    <input type="hidden" name="return_to" value="/theme/editor" />
-                    <input type="hidden" name="theme_id" value={theme.id} />
-                    <Button type="submit" variant="secondary" size="sm">Use as draft</Button>
-                  </form>
-                </div>
-              </section>
+              <ThemeTemplateCard
+                id={theme.id}
+                name={theme.manifest.name}
+                description={copy?.description ?? ''}
+                fontPair={copy?.fontPair ?? fonts.join(' + ')}
+                current={live?.themeId === theme.id}
+                previewHref={adminPath(`/preview/?preview_theme=${encodeURIComponent(theme.id)}`)}
+              />
             );
           })
         }
       </div>
+      <ThemeUpload />
     </div>
   </div>
 </AdminLayout>

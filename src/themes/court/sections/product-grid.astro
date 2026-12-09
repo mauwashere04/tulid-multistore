@@ -1,0 +1,26 @@
+---
+import type { ProductGridSectionModel } from '../../../features/storefront/models';
+import ProductCard from '../ProductCard.astro';
+import SectionHeading from '../snippets/SectionHeading.astro';
+
+interface Props {
+  model: ProductGridSectionModel;
+}
+
+const { model } = Astro.props;
+---
+
+<section data-section="product-grid">
+  <SectionHeading eyebrow={model.eyebrow} title={model.heading} />
+  {
+    model.products.length > 0 ? (
+      <ul class="th-grid">
+        {model.products.map((card, i) => (
+          <ProductCard card={card} index={i} headingLevel="h3" />
+        ))}
+      </ul>
+    ) : (
+      <p class="th-hero-p">Nothing here yet.</p>
+    )
+  }
+</section>

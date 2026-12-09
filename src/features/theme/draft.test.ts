@@ -5,7 +5,6 @@ import type { ThemeInstall } from './installs';
 import { pickerThemes } from '../../themes/picker';
 import { getTheme } from '../../themes/resolve';
 
-const ESSENTIALS = getTheme('essentials').manifest;
 const FORK = getTheme('essentials-fork').manifest;
 
 function install(themeId: string, name: string): ThemeInstall {
@@ -41,11 +40,18 @@ describe('draftContent', () => {
   });
 
   it('starts a picked theme other than the live one from its defaults', () => {
-    const content = draftContent(install('essentials-fork', 'Fork look'), 'essentials', null);
-    expect(content?.themeId).toBe('essentials');
-    expect(content?.name).toBe(`${ESSENTIALS.name} (draft)`);
-    expect(types(content?.sections ?? [])).toEqual(types(defaultSectionsFor(ESSENTIALS)));
-    expect(content?.settings).toEqual(defaultsFor(ESSENTIALS.settings_schema));
+    const sari = getTheme('sari').manifest;
+    const content = draftContent(install('essentials', 'Shop look'), 'sari', null);
+    expect(content?.themeId).toBe('sari');
+    expect(content?.name).toBe(`${sari.name} (draft)`);
+    expect(types(content?.sections ?? [])).toEqual(types(defaultSectionsFor(sari)));
+    expect(content?.settings).toEqual(defaultsFor(sari.settings_schema));
+  });
+
+  it('refuses Essentials unless it is the store current theme', () => {
+    expect(draftContent(install('essentials-fork', 'Fork look'), 'essentials', null)).toBeNull();
+    const live = install('essentials', 'Shop look');
+    expect(draftContent(live, 'essentials', null)?.name).toBe('Shop look (draft)');
   });
 
   it('refuses a hidden theme the store is not on', () => {
@@ -68,8 +74,14 @@ describe('draftContent', () => {
 });
 
 describe('pickerThemes', () => {
-  it('hides Essentials Fork unless it is the current theme', () => {
-    expect(pickerThemes().map((theme) => theme.id)).not.toContain('essentials-fork');
-    expect(pickerThemes('essentials-fork').map((theme) => theme.id)).toContain('essentials-fork');
+  it('lists Sari, Court and Bloom, and a hidden current theme after them', () => {
+    expect(pickerThemes().map((theme) => theme.id)).toEqual(['sari', 'court', 'bloom']);
+    expect(pickerThemes('essentials').map((theme) => theme.id)).toEqual(['sari', 'court', 'bloom', 'essentials']);
+    expect(pickerThemes('essentials-fork').map((theme) => theme.id)).toEqual([
+      'sari',
+      'court',
+      'bloom',
+      'essentials-fork',
+    ]);
   });
 });

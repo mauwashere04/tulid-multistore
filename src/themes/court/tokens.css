@@ -1,0 +1,40 @@
+/*
+ * Court. Dark paper, lime brand. System stacks stand in for Anton and Barlow.
+ */
+@theme {
+  --color-paper: #0B0B0B;
+  --color-surface: #171717;
+  --color-ink: #FFFFFF;
+  --color-muted: #A3A3A3;
+  --color-faint: #8F8F8F;
+  --color-line: #2A2A2A;
+  --color-brand: #C8F03C;
+  --color-brand-hover: #B5DD2A;
+  --color-on-brand: #0B0B0B;
+  --color-accent: #C8F03C;
+  --font-sans: 'Barlow', 'Segoe UI', Roboto, Arial, sans-serif;
+  --font-serif: 'Anton', 'Arial Narrow', Impact, Haettenschweiler, sans-serif;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+}
+
+:root {
+  --color-star: #C8F03C;
+  --color-sale: #FF7A66;
+  --color-bar: #C8F03C;
+  --color-on-accent: #0B0B0B;
+  --color-on-bar: #0B0B0B;
+  --display-weight: 400;
+  --display-case: uppercase;
+  --display-track: 0.01em;
+  --page-max: 1240px;
+  --page-pad-x: clamp(16px, 4vw, 32px);
+  --page-pad-y: 72px;
+  --prose-measure: 48rem;
+  --prose-leading: 1.75;
+  --prose-h1-size: 2.25rem;
+  --prose-h1-tracking: -0.02em;
+  --prose-h2-size: 1.5rem;
+  --prose-h2-tracking: -0.01em;
+  --prose-h3-size: 1.125rem;
+}

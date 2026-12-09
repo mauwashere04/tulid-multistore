@@ -1,0 +1,66 @@
+{
+  "id": "bloom",
+  "name": "Bloom",
+  "version": "1.0.0",
+  "contract": "storefront-1",
+  "settings_schema": [
+    { "id": "color_brand", "type": "color", "label": "Brand colour", "default": "#2B1D1A", "cssVar": "--color-brand" },
+    { "id": "color_brand_hover", "type": "color", "label": "Brand hover colour", "default": "#46302B", "cssVar": "--color-brand-hover" },
+    { "id": "color_accent", "type": "color", "label": "Link colour", "default": "#B5523B", "cssVar": "--color-accent" },
+    { "id": "color_ink", "type": "color", "label": "Text colour", "default": "#2B1D1A", "cssVar": "--color-ink" },
+    { "id": "color_paper", "type": "color", "label": "Page background", "default": "#FFF8F5", "cssVar": "--color-paper" },
+    { "id": "color_surface", "type": "color", "label": "Panel background", "default": "#F6E4DD", "cssVar": "--color-surface" },
+    { "id": "font_body", "type": "font", "label": "Body font", "default": "instrument-sans-fallback", "cssVar": "--font-sans" },
+    { "id": "font_heading", "type": "font", "label": "Heading font", "default": "instrument-serif-fallback", "cssVar": "--font-serif" },
+    { "id": "radius", "type": "range", "label": "Corner radius", "default": 12, "min": 0, "max": 16, "step": 1, "unit": "px", "cssVar": "--radius-md" },
+    { "id": "logo", "type": "image", "label": "Logo", "default": null }
+  ],
+  "sections": {
+    "hero": {
+      "label": "Hero banner",
+      "schema": [
+        { "id": "eyebrow", "type": "text", "label": "Eyebrow", "default": "" },
+        { "id": "heading", "type": "text", "label": "Heading", "default": "Welcome" },
+        { "id": "subheading", "type": "text", "label": "Subheading", "default": "" },
+        { "id": "image", "type": "image", "label": "Image", "default": null },
+        { "id": "button_label", "type": "text", "label": "Button label", "default": "Shop now" },
+        { "id": "button_href", "type": "text", "label": "Button link", "default": "/products" }
+      ]
+    },
+    "product-grid": {
+      "label": "Product grid",
+      "schema": [
+        { "id": "eyebrow", "type": "text", "label": "Small label", "default": "Shop" },
+        { "id": "heading", "type": "text", "label": "Heading", "default": "Featured products" },
+        { "id": "collection", "type": "select", "label": "Collection", "default": "", "source": "collections" },
+        { "id": "limit", "type": "range", "label": "How many products", "default": 6, "min": 2, "max": 12, "step": 1 }
+      ]
+    },
+    "rich-text": {
+      "label": "Text block",
+      "schema": [
+        { "id": "heading", "type": "text", "label": "Heading", "default": "About us" },
+        { "id": "body", "type": "richtext", "label": "Text (Markdown)", "default": "Tell your story here." }
+      ]
+    }
+  },
+  "templates": {
+    "index": ["hero", "product-grid"]
+  },
+  "fonts": [
+    {
+      "id": "instrument-serif-fallback",
+      "family": "Instrument Serif",
+      "stack": "'Instrument Serif', Georgia, 'Times New Roman', serif",
+      "files": [],
+      "license": "System stack. Instrument Serif is not bundled."
+    },
+    {
+      "id": "instrument-sans-fallback",
+      "family": "Instrument Sans",
+      "stack": "'Instrument Sans', system-ui, 'Segoe UI', sans-serif",
+      "files": [],
+      "license": "System stack. Instrument Sans is not bundled."
+    }
+  ]
+}

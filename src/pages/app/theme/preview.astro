@@ -13,9 +13,10 @@ const wanted = Astro.url.searchParams.get('install');
 const drafts = installs.filter((install) => install.role === 'draft');
 const draft = installs.find((install) => install.id === wanted && install.role === 'draft') ?? drafts[0] ?? null;
 const entry = draft ? getTheme(draft.themeId) : null;
+const previewingLive = !draft;
 const src = draft
   ? adminPath(`/preview/?preview_install=${encodeURIComponent(draft.id)}&t=${Date.now()}`)
-  : '';
+  : adminPath(`/preview/?t=${Date.now()}`);
 const back = draft
   ? adminPath(`/theme/editor?install=${encodeURIComponent(draft.id)}`)
   : adminPath('/theme/editor');
@@ -26,8 +27,8 @@ const back = draft
     <header class="sp-preview-bar">
       <div class="sp-preview-left">
         <a class="sp-preview-back" href={back} aria-label="Back to editor"><span class="sp-preview-back-long">← Back to editor</span><span class="sp-preview-back-short" aria-hidden="true">←</span></a>
-        <h1 class="sp-preview-title">Previewing draft</h1>
-        <span class="sp-preview-note">Shoppers still see the live theme</span>
+        <h1 class="sp-preview-title">{previewingLive ? 'Previewing live theme' : 'Previewing draft'}</h1>
+        <span class="sp-preview-note">{previewingLive ? 'This is what shoppers see' : 'Shoppers still see the live theme'}</span>
       </div>
       <div class="sp-segmented" role="group" aria-label="Preview size">
           <button type="button" aria-pressed="true" data-frame="1440">Desktop</button>
@@ -74,11 +75,12 @@ const back = draft
     </header>
     <div class="sp-preview-stage">
       {
-        draft ? (
-          <iframe class="sp-preview-frame" title="Draft preview" src={src} style="width:1440px;max-width:100%"></iframe>
-        ) : (
-          <p>No draft to preview yet.</p>
-        )
+        <iframe
+          class="sp-preview-frame"
+          title={previewingLive ? 'Live preview' : 'Draft preview'}
+          src={src}
+          style="width:1440px;max-width:100%"
+        ></iframe>
       }
     </div>
   </div>

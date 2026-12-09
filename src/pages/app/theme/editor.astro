@@ -8,7 +8,10 @@ import Button from '../../../components/sp/Button.astro';
 import { formatDate, getConfig } from '../../../config';
 import { tenantDb } from '../../../features/tenant/context';
 import { listCategories } from '../../../features/categories/db';
-import { listInstalls } from '../../../features/theme/db';
+import { audit, type Actor } from '../../../features/auth/audit';
+import { createDraft, listInstalls, newInstallId } from '../../../features/theme/db';
+import { draftContent } from '../../../features/theme/draft';
+import { ensureDraft } from '../../../features/theme/ensureDraft';
 import { displayValue, sectionFieldName, settingName } from '../../../features/theme/editor';
 import { MAX_SECTIONS } from '../../../features/theme/installs';
 import { pickerThemes } from '../../../themes/picker';
@@ -16,11 +19,35 @@ import { getTheme } from '../../../themes/resolve';
 import { adminApiPath, adminPath } from '../../../config/addressing';
 
 const db = tenantDb();
-const installs = await listInstalls(db);
-const live = installs.find((install) => install.role === 'live');
-const drafts = installs.filter((install) => install.role === 'draft');
+let installs = await listInstalls(db);
 const wanted = Astro.url.searchParams.get('install');
-const selected = installs.find((install) => install.id === wanted) ?? drafts[0] ?? null;
+let createError = '';
+const wantedRow = wanted ? (installs.find((install) => install.id === wanted) ?? null) : null;
+
+if (!wanted && ensureDraft(installs).kind === 'create') {
+  const liveInstall = installs.find((install) => install.role === 'live') ?? null;
+  const content = draftContent(liveInstall, '', Astro.locals.tenant?.themeId);
+  if (!content) {
+    createError = 'That theme is not available.';
+  } else {
+    const id = newInstallId();
+    const created = await createDraft(db, id, content);
+    if (!created) {
+      createError = 'Delete a draft first: a store keeps at most 5.';
+    } else {
+      const actor: Actor | null = Astro.locals.admin
+        ? { id: Astro.locals.admin.id, email: Astro.locals.admin.email, role: Astro.locals.admin.role }
+        : null;
+      await audit(actor, 'theme_draft_created', id, { auto: true, from: liveInstall?.id ?? null }, Astro.request);
+      installs = await listInstalls(db);
+    }
+  }
+}
+
+const live = installs.find((install) => install.role === 'live');
+const choice = ensureDraft(installs);
+const newest = choice.kind === 'existing' ? (installs.find((install) => install.id === choice.id) ?? null) : null;
+const selected = wantedRow?.role === 'draft' ? wantedRow : newest;
 const editing = selected?.role === 'draft' ? selected : null;
 const entry = editing ? getTheme(editing.themeId) : null;
 const manifest = entry?.manifest ?? null;
@@ -54,6 +81,7 @@ const paneHref = (next: 'sections' | 'settings') => {
         </div>
         {notice && <Alert tone="success">{notice}</Alert>}
         {error && <Alert tone="error">{error}</Alert>}
+        {createError && <Alert tone="error">{createError}</Alert>}
         <section class="card">
           <div class="card-b">
             <p>Create a draft from {live ? 'the live theme' : 'the default theme'} before editing.</p>

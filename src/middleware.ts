@@ -43,6 +43,8 @@ import { readSession } from './features/auth/store';
 import { PLATFORM_HOST_DEV_PATHS } from './dev-routes/paths';
 import { THEME_LIVE_SQL, toThemeInstall, type ThemeInstallRow } from './features/theme/installs';
 import { getInstall } from './features/theme/db';
+import { defaultSectionsFor, defaultsFor } from './features/theme/editor';
+import { THEMES } from './themes/registry';
 import { getFlags } from './config/flags';
 import { redirectFor } from './features/redirects/redirects';
 import { meterRequest } from './features/usage/meter';
@@ -155,6 +157,31 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
           context.locals.theme = draft;
           context.locals.themePreview = true;
         }
+      }
+    }
+    // Template preview. ?preview_theme=<id> renders that bundled theme's defaults. Same gate as preview_install:
+    // a signed-in admin who may edit themes. Unknown ids are ignored. Nothing is written to the database.
+    const previewTheme = context.url.searchParams.get('preview_theme');
+    if (
+      !context.locals.themePreview &&
+      previewTheme &&
+      /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(previewTheme) &&
+      Object.hasOwn(THEMES, previewTheme)
+    ) {
+      const previewer = await resolveAdmin(adminSessionCookie(context));
+      if (previewer && can(previewer.role, 'theme')) {
+        const entry = THEMES[previewTheme];
+        context.locals.theme = {
+          id: `pv_${entry.id}`,
+          themeId: entry.id,
+          themeVersion: entry.manifest.version,
+          name: entry.manifest.name,
+          role: 'live',
+          settings: defaultsFor(entry.manifest.settings_schema),
+          sections: defaultSectionsFor(entry.manifest),
+          updatedAt: '1970-01-01T00:00:00.000Z',
+        };
+        context.locals.themePreview = true;
       }
     }
   }

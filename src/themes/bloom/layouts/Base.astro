@@ -1,0 +1,13 @@
+---
+interface Props {
+  cssHref: string;
+  varsCss?: string;
+  fontPreloads?: string[];
+}
+
+const { cssHref, varsCss = '', fontPreloads = [] } = Astro.props;
+---
+
+{fontPreloads.map((href) => <link rel="preload" as="font" type="font/woff2" href={href} crossorigin />)}
+<link rel="stylesheet" href={cssHref} />
+{varsCss && <style is:inline set:html={varsCss} />}

@@ -1,0 +1,66 @@
+{
+  "id": "sari",
+  "name": "Sari",
+  "version": "1.0.0",
+  "contract": "storefront-1",
+  "settings_schema": [
+    { "id": "color_brand", "type": "color", "label": "Brand colour", "default": "#12352B", "cssVar": "--color-brand" },
+    { "id": "color_brand_hover", "type": "color", "label": "Brand hover colour", "default": "#1E4C3E", "cssVar": "--color-brand-hover" },
+    { "id": "color_accent", "type": "color", "label": "Link colour", "default": "#F2B23A", "cssVar": "--color-accent" },
+    { "id": "color_ink", "type": "color", "label": "Text colour", "default": "#16201B", "cssVar": "--color-ink" },
+    { "id": "color_paper", "type": "color", "label": "Page background", "default": "#FFFFFF", "cssVar": "--color-paper" },
+    { "id": "color_surface", "type": "color", "label": "Panel background", "default": "#FFF4D9", "cssVar": "--color-surface" },
+    { "id": "font_body", "type": "font", "label": "Body font", "default": "figtree", "cssVar": "--font-sans" },
+    { "id": "font_heading", "type": "font", "label": "Heading font", "default": "bricolage", "cssVar": "--font-serif" },
+    { "id": "radius", "type": "range", "label": "Corner radius", "default": 10, "min": 0, "max": 16, "step": 1, "unit": "px", "cssVar": "--radius-md" },
+    { "id": "logo", "type": "image", "label": "Logo", "default": null }
+  ],
+  "sections": {
+    "hero": {
+      "label": "Hero banner",
+      "schema": [
+        { "id": "eyebrow", "type": "text", "label": "Eyebrow", "default": "" },
+        { "id": "heading", "type": "text", "label": "Heading", "default": "Welcome" },
+        { "id": "subheading", "type": "text", "label": "Subheading", "default": "" },
+        { "id": "image", "type": "image", "label": "Image", "default": null },
+        { "id": "button_label", "type": "text", "label": "Button label", "default": "Shop now" },
+        { "id": "button_href", "type": "text", "label": "Button link", "default": "/products" }
+      ]
+    },
+    "product-grid": {
+      "label": "Product grid",
+      "schema": [
+        { "id": "eyebrow", "type": "text", "label": "Small label", "default": "Shop" },
+        { "id": "heading", "type": "text", "label": "Heading", "default": "Featured products" },
+        { "id": "collection", "type": "select", "label": "Collection", "default": "", "source": "collections" },
+        { "id": "limit", "type": "range", "label": "How many products", "default": 6, "min": 2, "max": 12, "step": 1 }
+      ]
+    },
+    "rich-text": {
+      "label": "Text block",
+      "schema": [
+        { "id": "heading", "type": "text", "label": "Heading", "default": "About us" },
+        { "id": "body", "type": "richtext", "label": "Text (Markdown)", "default": "Tell your story here." }
+      ]
+    }
+  },
+  "templates": {
+    "index": ["hero", "product-grid"]
+  },
+  "fonts": [
+    {
+      "id": "bricolage",
+      "family": "Bricolage Grotesque",
+      "stack": "'Bricolage Grotesque', 'Figtree', system-ui, sans-serif",
+      "files": [],
+      "license": "OFL-1.1. Bundled in public/fonts."
+    },
+    {
+      "id": "figtree",
+      "family": "Figtree",
+      "stack": "'Figtree', system-ui, sans-serif",
+      "files": [],
+      "license": "OFL-1.1. Bundled in public/fonts."
+    }
+  ]
+}

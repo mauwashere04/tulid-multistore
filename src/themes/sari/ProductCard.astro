@@ -1,0 +1,24 @@
+---
+import type { ProductCardModel } from '../../features/storefront/models';
+import StoreImage from '../../features/storefront/controls/StoreImage.astro';
+
+interface Props {
+  card: ProductCardModel;
+  index?: number;
+  headingLevel?: 'h2' | 'h3';
+}
+
+const { card, index = 0, headingLevel = 'h2' } = Astro.props;
+const Heading = headingLevel;
+---
+
+<li class="th-pc reveal" style={`animation-delay:${Math.min(index, 8) * 60}ms`}>
+  <a href={card.href}>
+    <div class="th-pc-im">
+      <StoreImage image={card.image} fade class={card.inStock ? 'th-pc-img' : 'th-pc-img th-pc-img-dim'} />
+      {!card.inStock && <span class="th-pc-sold">Sold out</span>}
+    </div>
+    <Heading class="th-pc-name">{card.name}</Heading>
+    <p class="th-pc-price">{card.formattedPrice}</p>
+  </a>
+</li>

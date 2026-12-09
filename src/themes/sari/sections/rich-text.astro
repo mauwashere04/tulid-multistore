@@ -1,0 +1,16 @@
+---
+import type { RichTextSectionModel } from '../../../features/storefront/models';
+
+interface Props {
+  model: RichTextSectionModel;
+}
+
+const { model } = Astro.props;
+---
+
+<section data-section="rich-text">
+  <div class="markdown-content">
+    {model.heading && <h2>{model.heading}</h2>}
+    <Fragment set:html={model.html} />
+  </div>
+</section>

@@ -1,0 +1,26 @@
+---
+import Button from './Button.astro';
+import FileDrop from './FileDrop.astro';
+import { adminApiPath } from '../../config/addressing';
+---
+
+<section class="card tp-upload">
+  <div class="card-b stack">
+    <h2 class="tp-upload-title">Upload a theme</h2>
+    <p class="tp-upload-line">Upload a StorePier theme-data .zip or .json. It becomes a draft you can preview before publishing.</p>
+    <form method="POST" action={adminApiPath('/theme')} class="tp-upload-form">
+      <input type="hidden" name="_action" value="upload_theme" />
+      <textarea id="theme-package" name="theme_package" hidden></textarea>
+      <FileDrop
+        id="theme-upload"
+        target="theme-package"
+        kind="theme"
+        label="Upload a theme"
+        accept=".zip,.json,application/zip,application/json"
+      />
+      <div class="tp-upload-act">
+        <Button type="submit" dataNeeds="theme-package" disabled>Upload as draft</Button>
+      </div>
+    </form>
+  </div>
+</section>

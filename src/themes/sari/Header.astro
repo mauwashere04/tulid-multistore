@@ -1,0 +1,37 @@
+---
+import type { StorefrontShellModel } from '../../features/storefront/models';
+import StoreAnnouncement from '../../features/storefront/controls/StoreAnnouncement.astro';
+import StoreNav from '../../features/storefront/controls/StoreNav.astro';
+import StoreSearch from '../../features/storefront/controls/StoreSearch.astro';
+import StoreCartControl from '../../features/storefront/controls/StoreCartControl.astro';
+import StoreAccountControl from '../../features/storefront/controls/StoreAccountControl.astro';
+
+interface Props {
+  model: StorefrontShellModel;
+}
+
+const { model } = Astro.props;
+---
+
+<StoreAnnouncement announcement={model.announcement} />
+
+<header class="th-hdr">
+  <div class="th-hdr-in">
+    <a href="/" aria-label={model.storeName} class="th-logo">
+      {
+        model.logo ? (
+          <img src={model.logo.src} alt={model.logo.alt} class="th-logo-img" />
+        ) : (
+          <span>{model.storeName}</span>
+        )
+      }
+    </a>
+    <StoreSearch action={model.search.action} query={model.search.query} class="th-search" />
+    <nav aria-label="Primary" class="th-nav">
+      <StoreNav links={model.headerLinks} />
+      <a href={model.search.action} class="th-search-link">Search</a>
+      {model.cart.enabled && <StoreCartControl href={model.cart.href} />}
+      {model.account.enabled && <StoreAccountControl href={model.account.href} />}
+    </nav>
+  </div>
+</header>

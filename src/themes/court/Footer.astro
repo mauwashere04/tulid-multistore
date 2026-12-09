@@ -1,0 +1,31 @@
+---
+import type { StorefrontShellModel } from '../../features/storefront/models';
+import StoreFooterInfo from '../../features/storefront/controls/StoreFooterInfo.astro';
+
+interface Props {
+  model: StorefrontShellModel;
+}
+
+const { model } = Astro.props;
+---
+
+<footer class="th-ftr">
+  <div class="th-ftr-in">
+    {
+      model.footerInfo ? (
+        <StoreFooterInfo info={model.footerInfo} />
+      ) : (
+        <span>&copy; {model.storeName}</span>
+      )
+    }
+    {
+      model.footerLinks.length > 0 && (
+        <nav aria-label="Footer" class="th-ftr-nav">
+          {model.footerLinks.map((link) => (
+            <a href={link.href}>{link.text}</a>
+          ))}
+        </nav>
+      )
+    }
+  </div>
+</footer>
