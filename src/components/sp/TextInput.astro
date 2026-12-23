@@ -18,6 +18,8 @@ interface Props {
   pattern?: string;
   inputmode?: 'text' | 'numeric' | 'email';
   hideLabel?: boolean;
+  /** API keys / non-login fields: stop browsers and password managers from autofilling the saved login email. */
+  noAutofill?: boolean;
 }
 const {
   id,
@@ -38,6 +40,7 @@ const {
   pattern,
   inputmode,
   hideLabel = false,
+  noAutofill = false,
 } = Astro.props;
 const errId = `${id}-err`;
 const hintId = `${id}-hint`;
@@ -53,7 +56,10 @@ const described = [error ? errId : '', hint ? hintId : ''].filter(Boolean).join(
     value={value}
     placeholder={placeholder}
     disabled={disabled}
-    autocomplete={autocomplete}
+    autocomplete={noAutofill ? 'off' : autocomplete}
+    data-1p-ignore={noAutofill ? '' : undefined}
+    data-lpignore={noAutofill ? 'true' : undefined}
+    data-form-type={noAutofill ? 'other' : undefined}
     required={required}
     autofocus={autofocus}
     maxlength={maxlength}

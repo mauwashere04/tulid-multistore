@@ -2571,7 +2571,8 @@ html.sp:has(.sp-shell) .content { padding: 0; }
    picker and search fields are shown and hidden by base.css (display), so only the plain labels get display here. */
 .sp .nav-field { flex-direction: column; gap: 6px; }
 .sp label.nav-field:not([data-target-picker]) { display: flex; }
-.sp .nav-menu-h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-space-3); margin-top: var(--sp-space-2); }
+.sp .nav-menus { margin-top: 1.5rem; } /* 24px under the "Add an item" card; on the wrapper so the stacked mobile columns do not gain it twice */
+.sp .nav-menu-h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-space-3); }
 .sp .nav-menu-h h2 { margin: 0; font: 700 var(--sp-size-lg) / 1.25 var(--sp-font-display); }
 .sp .nav-count { font-size: var(--sp-size-xs); font-weight: 600; color: var(--sp-text-2); }
 .sp .nav-menu-note { margin: var(--sp-space-1) 0 var(--sp-space-4); font-size: var(--sp-size-sm); color: var(--sp-text-2); }

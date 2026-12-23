@@ -50,7 +50,11 @@ function addStyle(): void {
     '[data-ve-section]{cursor:pointer}' +
     '[data-ve-section]:hover{outline:2px solid #5b9a7c;outline-offset:-2px}' +
     '[data-ve-section][data-ve-selected]{outline:2px solid #14532d;outline-offset:-2px}' +
-    '[data-ve-section][data-ve-empty]{display:flex;align-items:center;justify-content:center;min-height:88px;margin:12px 16px;' +
+    // A theme may pull its LAST band into the footer with a negative bottom margin (GFG: .gfg-benefits:last-child). In the
+    // editor every section sits in its own wrapper, so each band is "last" and that pull drags the empty placeholder up
+    // over it. Cancel the pull only on the section directly above a placeholder; other spacing is left as the theme has it.
+    '[data-ve-section]:has(+[data-ve-section][data-ve-empty])>:last-child{margin-bottom:0!important}' +
+    '[data-ve-section][data-ve-empty]{position:relative;clear:both;display:flex;align-items:center;justify-content:center;min-height:88px;margin:24px 16px;' +
     'border:1px dashed #9aa5a0;border-radius:8px;background:#f4f6f5;color:#55605b;font:500 13px/1.4 system-ui,sans-serif;text-align:center}' +
     '[data-ve-section][data-ve-empty]::before{content:attr(data-ve-label) " \\2014  nothing to show yet"}';
   document.head.appendChild(style);

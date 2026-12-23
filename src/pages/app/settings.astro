@@ -726,12 +726,14 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
                 type="email"
                 value={email.from}
                 placeholder={email.fromPlaceholder}
+                noAutofill
               />
               <TextInput
                 id="email_from_name"
                 label="From name"
                 value={email.fromName}
                 placeholder={storeName}
+                noAutofill
               />
               <TextInput
                 id="email_notify_to"
@@ -740,6 +742,7 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
                 value={email.notifyTo}
                 placeholder={email.notifyPlaceholder}
                 hint="Owner gets a new order email here. Blank = off."
+                noAutofill
               />
             </div>
             <div data-email-when="resend" hidden={email.provider !== 'resend'}>
@@ -784,7 +787,7 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
         <div class="stack">
           <p class="hint">
             Cloudflare Turnstile challenge on admin login and customer account sign-in. Off by default. Needs a{' '}
-            <a href="https://dash.cloudflare.com/?to=/:account/turnstile">Turnstile widget</a>
+            <a href="https://dash.cloudflare.com/?to=/:account/turnstile">Turnstile widget</a>{' '}
             (sitekey + secret). Cloudflare's always-pass test keys work for local trials.
           </p>
           <form method="POST" class="stack">
@@ -800,7 +803,7 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
               />
               {!vault ? <Badge>Unavailable</Badge> : !turnstileReady ? <Badge tone="wa">Add both keys before enabling</Badge> : null}
             </div>
-            <TextInput id="turnstile_site_key" label="Site key (public)" value={turnstile.siteKey} placeholder="0x4AAAAAAA…" />
+            <TextInput id="turnstile_site_key" label="Site key (public)" value={turnstile.siteKey} placeholder="0x4AAAAAAA…" noAutofill />
             <SecretField
               name="turnstile_secret_key"
               label="Secret key"
