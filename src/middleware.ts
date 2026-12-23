@@ -36,7 +36,7 @@ import { STYLEGUIDE_PATH, styleguideStatus } from './features/design/styleguide'
 import { devPlatformAlias, devRootRedirect, platformNotFoundHtml } from './features/http/devEntry';
 import { hstsHeader } from './features/http/hsts';
 import { postedToken, resolveAddress, type Address } from './features/tenant/addressing';
-import { ADDRESSING, getBaseOrigin, toPublicPath, toPublicSrcset, type LinkContext } from './config/addressing';
+import { ADDRESSING, getBaseOrigin, previewCarry, toPublicPath, toPublicSrcset, type LinkContext } from './config/addressing';
 import { platformDb, runWithTenant, tenantDb } from './features/tenant/context';
 import { resolveOperator } from './features/platform/platformAuth';
 import { readSession } from './features/auth/store';
@@ -704,10 +704,12 @@ const addressing = defineMiddleware(async (context, next) => {
     inner === context.url.pathname
       ? await next()
       : await next(new Request(new URL(inner + context.url.search, context.url), context.request));
-  const { links } = address;
+  // Inside a theme preview every storefront link keeps the previewed theme (see LinkContext.carry).
+  const links =
+    address.kind === 'tenant' && address.preview ? { ...address.links, carry: previewCarry(context.url.searchParams) } : address.links;
   const rewriteHtml =
     (address.kind === 'tenant' && address.preview) || (links.storeBase !== null && links.storeBase !== '');
-  return withPublicLinks(response, address.links, origin, rewriteHtml);
+  return withPublicLinks(response, links, origin, rewriteHtml);
 });
 
 /** Third middleware: serve the request the first one resolved. `context.url` is now the page-tree path. */

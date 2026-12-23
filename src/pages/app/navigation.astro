@@ -68,15 +68,6 @@ const initialDefaultLabel = isSingletonType
   ? SINGLETON_LABELS[pickerType]
   : (choices[pickerType].options[0]?.name ?? '');
 
-// Home and Catalog both resolve to '/' until the home page is pointed elsewhere,
-// so a store in that state can end up with two identical links. Warn rather than
-// suppress one at render time: silently dropping it would make this list disagree
-// with the storefront, which is worse than a duplicate.
-const bothRootLinks = (loc: MenuLocation) =>
-  !homePage &&
-  menus[loc].some((i) => i.targetType === 'home') &&
-  menus[loc].some((i) => i.targetType === 'catalog');
-
 const locations: { key: MenuLocation; title: string; note: string }[] = [
   {
     key: 'header',
@@ -265,13 +256,6 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
             </span>
           </div>
           <p class="nav-menu-note">{loc.note}</p>
-
-          {bothRootLinks(loc.key) && (
-            <p class="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              Home and Catalog both point at <code>/</code> right now. They will differ once you
-              set a custom home page in Settings.
-            </p>
-          )}
 
           {menus[loc.key].length === 0 ? (
             <p class="rounded-md border border-dashed border-line py-8 text-center text-sm text-gray-500">

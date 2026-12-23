@@ -1,6 +1,6 @@
 import type { D1PreparedStatement } from '@cloudflare/workers-types';
 import type { TenantDb } from '../tenant/tenantDb.ts';
-import { catalogPath, resolveHomePath } from '../settings/home.ts';
+import { resolveHomePath } from '../settings/home.ts';
 import { withPublicId } from '../ids/publicId.ts';
 
 export type MenuLocation = 'header' | 'footer';
@@ -150,20 +150,21 @@ LEFT JOIN categories c  ON mi.target_type = 'category' AND c.id  = mi.target_id 
 ORDER BY mi.location, mi.position, mi.id`;
 
 /**
- * Where an item points. Resolved in code, not SQL, because 'catalog' depends on
- * a store setting: the catalog lives at `/` normally and at `/products` once the
- * home page has been pointed elsewhere.
+ * Where an item points. Resolved in code, not SQL, because the slug comes from the joined target.
  */
 export function resolveMenuHref(
   targetType: MenuTargetType,
   slug: string | null,
-  homePage: string | null | undefined,
+  _homePage?: string | null,
 ): string {
   switch (targetType) {
     case 'home':
       return '/';
     case 'catalog':
-      return catalogPath(homePage);
+      // Always the product list. This used to follow catalogPath() and resolve to '/', but with a theme whose home page
+      // is built from sections '/' is the home page, so a "Catalog" link silently pointed at it. `homePage` stays in the
+      // signature for the callers that pass it.
+      return '/products';
     case 'page':
       return `/pages/${slug}`;
     case 'product':

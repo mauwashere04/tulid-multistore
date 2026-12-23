@@ -8,6 +8,8 @@ import EditorTopBar from './EditorTopBar.astro';
 import EditorSectionList from './EditorSectionList.astro';
 import EditorSettingsPanel from './EditorSettingsPanel.astro';
 import EditorAddSection from './EditorAddSection.astro';
+import { currentTenant } from '../../features/tenant/context';
+import { storeBasePath } from '../../features/tenant/storeUrl';
 
 /**
  * The shared visual editor shell (M8C part B): top bar, a 320px left panel and the live preview. It is generic over an
@@ -48,7 +50,7 @@ interface Props {
 
 const { adapter, doc, manifest, installId, formAction, exitHref, previewHref, savedText, categories, imageBase, tab, tabHrefs, atMaxSections, notice, error, warning, published = false, publishConfirm, maxRichText } = Astro.props;
 
-const boot = JSON.stringify({ adapter, installId, doc, imageBase }).replace(/</g, '\\u003c');
+const boot = JSON.stringify({ adapter, installId, doc, imageBase, storeBase: storeBasePath(currentTenant()) }).replace(/</g, '\\u003c');
 // A page or blog post (M8C part C): one bar with the Published switch, no tabs, no publish dialog, no hidden theme fields.
 const content = adapter.kind !== 'theme';
 const noun = adapter.kind === 'post' ? 'post' : 'page';

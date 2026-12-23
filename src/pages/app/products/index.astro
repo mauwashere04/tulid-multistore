@@ -20,6 +20,7 @@ import Button from '../../../components/sp/Button.astro';
 import Dialog from '../../../components/sp/Dialog.astro';
 import EmptyState from '../../../components/sp/EmptyState.astro';
 import Select from '../../../components/sp/Select.astro';
+import Alert from '../../../components/sp/Alert.astro';
 
 const sort = Astro.url.searchParams.get('sort');
 const dir = Astro.url.searchParams.get('dir');
@@ -77,6 +78,13 @@ const tabs = [
 const from = matchCount === 0 ? 0 : offset + 1;
 const to = offset + products.length;
 const empty = totalProducts === 0 && !filtered;
+// Set by the product save/delete routes' redirect, so a save is confirmed rather than silent.
+const SAVED_NOTICES: Record<string, string> = {
+  created: 'Product created.',
+  updated: 'Changes saved.',
+  deleted: 'Product deleted.',
+};
+const savedNotice = SAVED_NOTICES[Astro.url.searchParams.get('saved') ?? ''] ?? null;
 ---
 
 <AdminLayout title="Products" active="products">
@@ -92,6 +100,8 @@ const empty = totalProducts === 0 && !filtered;
         <Button href={adminPath('/products/new')}>Add product</Button>
       </div>
     </div>
+
+    {savedNotice && <Alert tone="success">{savedNotice}</Alert>}
 
     {
       empty ? (

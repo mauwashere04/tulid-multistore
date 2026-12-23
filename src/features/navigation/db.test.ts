@@ -34,11 +34,11 @@ describe('resolveMenuHref', () => {
     expect(resolveMenuHref('home', null, 'page:3')).toBe('/');
   });
 
-  // The catalog moves when / is taken over; reusing catalogPath keeps this rule
-  // in one place rather than restating it here.
-  it('follows the catalog as the home page changes', () => {
-    expect(resolveMenuHref('catalog', null, null)).toBe('/');
+  // Regression: Catalog used to resolve to '/' (the home page) whenever no custom home page was set.
+  it('always sends Catalog to the product list, never to the home page', () => {
+    expect(resolveMenuHref('catalog', null, null)).toBe('/products');
     expect(resolveMenuHref('catalog', null, 'page:3')).toBe('/products');
+    expect(resolveMenuHref('catalog', null, undefined)).not.toBe(resolveMenuHref('home', null, null));
   });
 
   it('builds plural object routes from the slug', () => {

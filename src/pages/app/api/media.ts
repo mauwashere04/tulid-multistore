@@ -1,4 +1,4 @@
-import { tenantDb } from '../../../features/tenant/context';
+import { tenantDb, currentTenant } from '../../../features/tenant/context';
 import type { APIRoute } from 'astro';
 import { getConfig } from '../../../config';
 import {
@@ -9,6 +9,7 @@ import {
 } from '../../../features/media/db';
 import { mediaUsageForIds, isUnused } from '../../../features/media/usage';
 import { mediaUrl } from '../../../features/media/url';
+import { storeBasePath } from '../../../features/tenant/storeUrl';
 import { uploadMedia, validateUpload } from '../../../features/media/upload';
 import { optimizeUpload } from '../../../features/products/imageOptimize';
 import { prewarmImageTransforms } from '../../../features/products/image';
@@ -64,10 +65,11 @@ export async function loadMediaPage(limit: number, offset: number) {
 }
 
 function serialize(media: Media, inUse: boolean, baseUrl: string): MediaListItem {
+  // JSON is not run through the middleware's link rewriter, so the store prefix has to be in the URL itself.
   return {
     id: media.public_id,
     imageKey: media.image_key,
-    url: mediaUrl(media.image_key, baseUrl),
+    url: mediaUrl(media.image_key, baseUrl, storeBasePath(currentTenant())),
     originalName: media.original_name,
     mimeType: media.mime_type,
     sizeBytes: media.size_bytes,
@@ -133,7 +135,7 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
       // med_ public ID — never the row id.
       id: media.public_id,
       imageKey: media.image_key,
-      url: mediaUrl(media.image_key, baseUrl),
+      url: mediaUrl(media.image_key, baseUrl, storeBasePath(currentTenant())),
       originalName: media.original_name,
     });
   }

@@ -178,6 +178,12 @@ export async function deleteMediaRecord(
              WHERE pages.tenant_id = :tenant AND pages.share_image_key = media.image_key
           )
           AND NOT EXISTS (
+            SELECT 1 FROM theme_installs
+             WHERE theme_installs.tenant_id = :tenant
+               AND (instr(theme_installs.settings_json, '"' || media.image_key || '"') > 0
+                    OR instr(theme_installs.sections_json, '"' || media.image_key || '"') > 0)
+          )
+          AND NOT EXISTS (
             SELECT 1 FROM post_media
              WHERE post_media.tenant_id = :tenant AND post_media.media_id = media.id
           )

@@ -66,55 +66,47 @@ const {
   <dialog data-picker-dialog aria-label="Choose an image" class="dialog mp-dialog">
     <div class="card-h">
       <h2>Choose an image</h2>
-      <button type="button" data-picker-close aria-label="Close" class="sp-x">
+      <button type="button" data-picker-close aria-label="Close" class="sp-x mp-close">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
       </button>
     </div>
 
     {
       allowUpload && (
-        <div class="mp-bar">
-          <input
-            type="file"
-            data-picker-file
-            form="media-picker-files"
-            accept="image/jpeg,image/png,image/webp,image/gif"
-            class="mp-file"
-          />
-          <button
-            type="button"
-            data-picker-upload
-            class="btn btn-p btn-sm"
-          >
-            Upload
-          </button>
+        <div class="mp-up">
+          {/* One full-width dashed dropzone: click anywhere on it (or drop a file) to choose, then press Upload. The real
+              file input is stretched invisibly over the zone, so click-to-browse, keyboard focus and dropping all work
+              natively; the Upload button sits above it and stays disabled until a file is chosen. The input stays bound
+              to the empty form in AdminLayout (see the top comment) so it can never join a host form. */}
+          <div class="mp-drop" data-picker-drop data-state="idle">
+            <input
+              type="file"
+              data-picker-file
+              form="media-picker-files"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              class="mp-file"
+              aria-label="Choose an image to upload"
+            />
+            <svg class="mp-drop-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V5"></path><path d="m7 9 5-5 5 5"></path><path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"></path></svg>
+            <span class="mp-drop-text" data-picker-drop-text aria-live="polite">Drop an image here, or click to browse</span>
+            <button type="button" class="btn btn-p btn-sm mp-upload" data-picker-upload disabled>Upload</button>
+          </div>
         </div>
       )
     }
 
-    <p data-picker-error class="hidden px-5 pt-3 text-sm text-red-700"></p>
+    <p data-picker-error class="mp-err hidden" role="alert"></p>
 
-    <div data-picker-grid class="grid max-h-[60vh] grid-cols-3 gap-4 overflow-y-auto p-5 sm:grid-cols-4">
-      <p class="col-span-full py-8 text-center text-sm text-muted">Loading…</p>
+    <div data-picker-grid class="mp-grid">
+      <p class="mp-empty col-span-full">Loading…</p>
     </div>
 
-    <div class="card-f mp-foot">
+    {/* Paging only exists when there is more than one page. Shown by the script, hidden for 0 images or one page. */}
+    <div class="card-f mp-foot" data-picker-foot hidden>
       <span data-picker-count class="hint"></span>
       <span class="mp-pager">
-        <button
-          type="button"
-          data-picker-prev
-          class="btn btn-s btn-sm"
-        >
-          Previous
-        </button>
-        <button
-          type="button"
-          data-picker-next
-          class="btn btn-s btn-sm"
-        >
-          Next
-        </button>
+        <button type="button" data-picker-prev class="btn btn-s btn-sm">Previous</button>
+        <button type="button" data-picker-next class="btn btn-s btn-sm">Next</button>
       </span>
     </div>
   </dialog>
@@ -146,6 +138,7 @@ const {
     const countEl = root.querySelector<HTMLElement>('[data-picker-count]')!;
     const prev = root.querySelector<HTMLButtonElement>('[data-picker-prev]')!;
     const next = root.querySelector<HTMLButtonElement>('[data-picker-next]')!;
+    const foot = root.querySelector<HTMLElement>('[data-picker-foot]')!;
     const openBtn = root.querySelector<HTMLButtonElement>('[data-picker-open]')!;
     const fallback = root.querySelector<HTMLElement>('[data-picker-fallback]')!;
     // The endpoint is written by the server (adminApiPath), so this script holds no path of its own.
@@ -168,7 +161,7 @@ const {
 
     async function load() {
       clearError();
-      grid.innerHTML = '<p class="col-span-full py-8 text-center text-sm text-muted">Loading…</p>';
+      grid.innerHTML = '<p class="mp-empty col-span-full">Loading…</p>';
       let payload: PickerPage;
       try {
         const res = await fetch(`${mediaApi}?limit=${PAGE_SIZE}&offset=${offset}`, {
@@ -185,22 +178,18 @@ const {
       total = payload.total;
       grid.innerHTML = '';
       if (payload.media.length === 0) {
-        grid.innerHTML =
-          '<p class="col-span-full py-8 text-center text-sm text-muted">No images yet.</p>';
+        grid.innerHTML = '<p class="mp-empty col-span-full">No images yet.</p>';
       }
       for (const item of payload.media) {
         const button = document.createElement('button');
         button.type = 'button';
-        button.className =
-          'group flex flex-col gap-1 rounded-md border border-line p-2 text-left hover:border-brand';
+        button.className = 'mp-tile';
         button.innerHTML = `
-          <span class="block aspect-square overflow-hidden rounded bg-surface">
-            <img src="${item.url}" alt="" loading="lazy" decoding="async"
-                 class="h-full w-full object-contain" />
-          </span>
-          <span class="truncate text-xs"></span>`;
-        // Filenames are user-supplied: set as text, never interpolated as HTML.
-        button.querySelector('span:last-child')!.textContent = item.originalName;
+          <span class="mp-thumb"><img alt="" loading="lazy" decoding="async" /></span>
+          <span class="mp-name"></span>`;
+        // The URL and the filename are data, not markup: set as properties, never interpolated as HTML.
+        button.querySelector('img')!.src = item.url;
+        button.querySelector('.mp-name')!.textContent = item.originalName;
         button.addEventListener('click', () => {
           dialog.dispatchEvent(
             new CustomEvent('media:selected', { detail: item, bubbles: true }),
@@ -210,10 +199,14 @@ const {
         grid.appendChild(button);
       }
 
-      const from = total === 0 ? 0 : offset + 1;
-      countEl.textContent = `${from}–${offset + payload.media.length} of ${total}`;
-      prev.disabled = offset === 0;
-      next.disabled = offset + PAGE_SIZE >= total;
+      // No paging chrome at all unless there is a second page to reach.
+      foot.hidden = total <= PAGE_SIZE;
+      if (!foot.hidden) {
+        const from = total === 0 ? 0 : offset + 1;
+        countEl.textContent = `${from}–${offset + payload.media.length} of ${total}`;
+        prev.disabled = offset === 0;
+        next.disabled = offset + PAGE_SIZE >= total;
+      }
     }
 
     openBtn.addEventListener('click', () => {
@@ -231,31 +224,75 @@ const {
       load();
     });
 
+    // Dropzone: a chosen or dropped file shows its name and enables Upload. The input sits invisibly over the zone, so
+    // the browser handles click-to-browse and dropping; this adds the drag highlight, the filename and the upload.
+    const drop = root.querySelector<HTMLElement>('[data-picker-drop]');
+    const input = root.querySelector<HTMLInputElement>('[data-picker-file]');
+    const dropText = root.querySelector<HTMLElement>('[data-picker-drop-text]');
     const uploadBtn = root.querySelector<HTMLButtonElement>('[data-picker-upload]');
-    uploadBtn?.addEventListener('click', async () => {
-      const input = root.querySelector<HTMLInputElement>('[data-picker-file]')!;
-      const file = input.files?.[0];
-      if (!file) return showError('Choose a file first.');
-      clearError();
-      uploadBtn.disabled = true;
-      try {
-        const body = new FormData();
-        body.append('files', file);
-        const res = await fetch(mediaApi, {
-          method: 'POST',
-          headers: { accept: 'application/json' },
-          body,
-        });
-        const payload = (await res.json()) as { error?: string };
-        if (!res.ok) throw new Error(payload.error ?? 'Upload failed.');
-        input.value = '';
-        offset = 0; // newest first, so the upload lands on page one
-        await load();
-      } catch (err) {
-        showError(err instanceof Error ? err.message : 'Upload failed.');
-      } finally {
-        uploadBtn.disabled = false;
+    if (drop && input && dropText && uploadBtn) {
+      const idleText = dropText.textContent ?? '';
+      const allowed = (input.accept || '').split(',');
+      let chosen: File | null = null;
+      const setState = (state: 'idle' | 'drag' | 'ready' | 'busy', text = idleText) => {
+        drop.dataset.state = state;
+        dropText.textContent = text;
+        input.disabled = state === 'busy';
+        uploadBtn.disabled = state !== 'ready';
+      };
+      const reset = () => {
+        chosen = null;
+        input.value = ''; // so choosing the same file again still fires change
+        setState('idle');
+      };
+
+      async function upload(file: File) {
+        clearError();
+        setState('busy', `Uploading ${file.name}…`);
+        try {
+          const body = new FormData();
+          body.append('files', file);
+          const res = await fetch(mediaApi, {
+            method: 'POST',
+            headers: { accept: 'application/json' },
+            body,
+          });
+          const payload = (await res.json()) as { error?: string };
+          if (!res.ok) throw new Error(payload.error ?? 'Upload failed.');
+          offset = 0; // newest first, so the upload lands on page one
+          await load();
+        } catch (err) {
+          showError(err instanceof Error ? err.message : 'Upload failed.');
+        } finally {
+          reset();
+        }
       }
-    });
+
+      input.addEventListener('change', () => {
+        const file = input.files?.[0];
+        if (!file) return reset();
+        if (!allowed.includes(file.type)) {
+          showError('Choose a JPG, PNG, WebP or GIF image.');
+          return reset();
+        }
+        clearError();
+        chosen = file;
+        setState('ready', file.name);
+      });
+      uploadBtn.addEventListener('click', () => {
+        if (chosen) void upload(chosen);
+      });
+      drop.addEventListener('dragenter', () => { if (drop.dataset.state === 'idle') setState('drag'); });
+      drop.addEventListener('dragover', (e) => e.preventDefault());
+      drop.addEventListener('dragleave', (e) => {
+        if (drop.dataset.state === 'drag' && !drop.contains(e.relatedTarget as Node | null)) setState('idle');
+      });
+      drop.addEventListener('drop', () => {
+        // The browser puts the file in the input and fires change, which moves to "ready"; only drop the highlight.
+        if (drop.dataset.state === 'drag') setState('idle');
+      });
+      // A fresh open starts from an empty zone, never a leftover file name.
+      dialog.addEventListener('close', reset);
+    }
   });
 </script>

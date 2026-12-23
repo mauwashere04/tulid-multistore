@@ -247,6 +247,33 @@ export interface LinkContext {
   storeBase: string | null;
   /** True while a signed-in admin previews a draft theme: storefront links stay inside /app/preview. */
   preview?: boolean;
+  /**
+   * The query pair that selects the previewed theme (`preview_install=<id>` or `preview_theme=<id>`), carried onto
+   * every storefront link inside a preview. Without it the first click (Products, a category) drops the parameter
+   * and the page renders in the LIVE theme.
+   */
+  carry?: string;
+}
+
+/**
+ * The preview selector a request carries, in the one shape that is safe to copy onto links, or undefined. Same
+ * character rules as the middleware applies before it honours either parameter, so nothing else can ride along.
+ */
+export function previewCarry(searchParams: URLSearchParams): string | undefined {
+  const install = searchParams.get('preview_install');
+  if (install && /^[A-Za-z0-9_-]{1,40}$/.test(install)) return `preview_install=${install}`;
+  const theme = searchParams.get('preview_theme');
+  if (theme && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(theme)) return `preview_theme=${theme}`;
+  return undefined;
+}
+
+/** `tail` is '', '?q=1', '#x' or '?q=1#x'; add the carried pair unless the link already names a previewed theme. */
+function carryPreview(tail: string, carry: string): string {
+  const hash = tail.indexOf('#');
+  const fragment = hash === -1 ? '' : tail.slice(hash);
+  const query = hash === -1 ? tail : tail.slice(0, hash);
+  if (/[?&](?:preview_install|preview_theme)=/.test(query)) return tail;
+  return (query === '' || query === '?' ? `?${carry}` : `${query}&${carry}`) + fragment;
 }
 
 /**
@@ -272,7 +299,9 @@ export function toPublicPath(link: string, ctx: LinkContext): string {
   if (ctx.storeBase === null) return link;
   // A draft-theme preview (`?preview_install=`), or any storefront link inside one, goes through the admin so the
   // session cookie (scoped to /app) is sent with it. Draft pages and posts use /app/preview/page|post/<id> directly.
-  if (ctx.preview || /[?&]preview_install=/.test(tail)) return `${A.adminPrefix}/preview${path}${tail}`;
+  if (ctx.preview || /[?&]preview_install=/.test(tail)) {
+    return `${A.adminPrefix}/preview${path}${ctx.preview && ctx.carry && !under(path, '/images') ? carryPreview(tail, ctx.carry) : tail}`;
+  }
   return ctx.storeBase + link;
 }
 

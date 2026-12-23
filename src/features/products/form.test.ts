@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { parseProductForm } from './form';
-import { toGrams } from '../shipping/weight';
+import { formatWeightValue, toGrams } from '../shipping/weight';
 import { validateVariantWeights } from './variants';
 
 function form(data: Record<string, string>): FormData {
@@ -79,6 +79,40 @@ describe('parseProductForm', () => {
     }
   });
 
+  // Regression: the product POST routes used to parse in grams while the form showed lb, so "1.25" was refused
+  // ("too many decimal places for g") and "2" saved as 2 g. The routes now pass the store unit; these protect the
+  // conversion itself, which has to accept decimal lb and survive a create → edit-render → save round trip.
+  describe('weight in lb', () => {
+    const fields = { name: 'X', price: '5', stock: '1', requires_shipping: 'on' };
+    const grams = (weight: string, unit: 'lb' | 'g' = 'lb') => {
+      const r = parseProductForm(form({ ...fields, weight }), { unit });
+      return 'data' in r ? r.data.weight_grams : r.error;
+    };
+
+    it('accepts decimal lb on create and stores integer grams', () => {
+      expect(grams('1.25')).toBe(567); // 1.25 × 453.59237 = 566.99 → 567
+      expect(grams('2')).toBe(907); // not 2 g
+      expect(grams('0.004')).toBe(2);
+    });
+
+    it('still refuses decimals when the store unit really is grams', () => {
+      expect(grams('1.25', 'g')).toMatch(/too many decimal places for g/);
+    });
+
+    it('refuses more precision than the unit can hold (4 decimals of lb)', () => {
+      expect(grams('1.2345')).toMatch(/too many decimal places for lb/);
+    });
+
+    it('round-trips: the value the edit form renders saves back to the same grams', () => {
+      for (const typed of ['1.25', '2', '0.5', '10.125']) {
+        const stored = grams(typed) as number;
+        const rendered = formatWeightValue(stored, 'lb');
+        expect(grams(rendered)).toBe(stored);
+      }
+      expect(formatWeightValue(567, 'lb')).toBe('1.25');
+    });
+  });
+
   it('keeps an explicit zero weight distinct from blank', () => {
     const zero = parseProductForm(form({ name: 'X', price: '5', stock: '1', weight: '0' }));
     if ('data' in zero) expect(zero.data.weight_grams).toBe(0);
@@ -122,6 +156,10 @@ describe('validateVariantWeights', () => {
   it('accepts blank (inherit), zero, and ordinary values', () => {
     expect(validateVariantWeights(withWeights('', '0', '250'), 'g')).toBeNull();
     expect(validateVariantWeights(new FormData(), 'g')).toBeNull();
+  });
+  it('accepts decimal lb variant weights', () => {
+    expect(validateVariantWeights(withWeights('1.25', '2'), 'lb')).toBeNull();
+    expect(validateVariantWeights(withWeights('1.25'), 'g')).toMatch(/decimal places/);
   });
   it('parses with the same rules as toGrams', () => {
     expect(toGrams('', 'g')).toEqual({ status: 'blank' });

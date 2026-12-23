@@ -7,6 +7,7 @@ import {
   isStaticPath,
   operatorPath,
   parseBaseOrigin,
+  previewCarry,
   toPublicPath,
   toPublicSrcset,
   validateSlug,
@@ -192,6 +193,39 @@ describe('adminPath, adminApiPath, operatorPath', () => {
     expect(classify(adminPath('/orders'), 'store')).toMatchObject({ kind: 'admin', inner: '/app/orders' });
     expect(classify(adminApiPath('/orders/ord_1'), 'store')).toMatchObject({ kind: 'admin', inner: '/app/api/orders/ord_1' });
     expect(classify(operatorPath('/login'), 'platform')).toEqual({ kind: 'operator', inner: '/op/login' });
+  });
+});
+
+describe('preview links keep the previewed theme', () => {
+  const preview = (carry?: string) => ({ storeBase: '/s/acme', preview: true, carry });
+
+  it('reads the selector from a request, only in a safe shape', () => {
+    expect(previewCarry(new URLSearchParams('preview_theme=essentials&t=1'))).toBe('preview_theme=essentials');
+    expect(previewCarry(new URLSearchParams('preview_install=inst_1-a'))).toBe('preview_install=inst_1-a');
+    expect(previewCarry(new URLSearchParams('preview_theme=a&preview_install=b'))).toBe('preview_install=b');
+    expect(previewCarry(new URLSearchParams('preview_theme=Bad%20Value'))).toBeUndefined();
+    expect(previewCarry(new URLSearchParams('x=1'))).toBeUndefined();
+  });
+
+  it('adds it to storefront links so clicking Products stays in the previewed theme', () => {
+    const ctx = preview('preview_theme=essentials');
+    expect(toPublicPath('/products', ctx)).toBe('/app/preview/products?preview_theme=essentials');
+    expect(toPublicPath('/products?page=2', ctx)).toBe('/app/preview/products?page=2&preview_theme=essentials');
+    expect(toPublicPath('/products#top', ctx)).toBe('/app/preview/products?preview_theme=essentials#top');
+    expect(toPublicPath('/', ctx)).toBe('/app/preview/?preview_theme=essentials');
+  });
+
+  it('does not duplicate it, does not tag image URLs, and is safe to apply twice', () => {
+    const ctx = preview('preview_theme=essentials');
+    expect(toPublicPath('/products?preview_theme=essentials', ctx)).toBe('/app/preview/products?preview_theme=essentials');
+    expect(toPublicPath('/images/media/a.webp', ctx)).toBe('/app/preview/images/media/a.webp');
+    const once = toPublicPath('/products', ctx);
+    expect(toPublicPath(once, ctx)).toBe(once);
+  });
+
+  it('adds nothing outside a preview or when no theme is selected', () => {
+    expect(toPublicPath('/products', { storeBase: '/s/acme', carry: 'preview_theme=essentials' })).toBe('/s/acme/products');
+    expect(toPublicPath('/products', preview())).toBe('/app/preview/products');
   });
 });
 

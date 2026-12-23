@@ -6,6 +6,7 @@ import { MAX_PUBLIC_PAGE, paginate, queryHref } from '../../pagination';
 import { addCacheTags, productCacheTags } from '../cache/tags';
 import type { ImageDelivery } from '../products/image';
 import { buildProductCard } from './productCard';
+import { loadCardExtras } from './cardExtras';
 import type {
   CatalogPageModel,
   StorefrontPaginationItem,
@@ -135,6 +136,7 @@ export async function loadCatalogPage(
     MAX_PUBLIC_PAGE,
   );
   const products = await listProducts(db, PAGE_SIZE, offset, order);
+  const extras = await loadCardExtras(db, products.map((p) => p.id));
 
   addCacheTags(
     options.responseHeaders,
@@ -156,7 +158,7 @@ export async function loadCatalogPage(
         sizes: CARD_SIZES,
         // Only the first card is the page's likely LCP image.
         priority: index === 0,
-      }),
+      }, extras.get(product.id)),
     ),
     sort: buildSortModel(options.base, sort, dir),
     pagination: buildPaginationModel(options.base, page, totalPages, sort, dir),

@@ -13,12 +13,17 @@ import { tenantDb } from '../../features/tenant/context';
 import { listInstalls } from '../../features/theme/db';
 import { THEME_CARD_COPY, pickerThemes } from '../../themes/picker';
 import { adminPath } from '../../config/addressing';
+import { getTheme } from '../../themes/resolve';
 
 const installs = await listInstalls(tenantDb());
 const live = installs.find((install) => install.role === 'live') ?? null;
 const draft = installs.find((install) => install.role === 'draft') ?? null;
 const notice = Astro.url.searchParams.get('notice');
 const error = Astro.url.searchParams.get('error');
+// The Live card names the theme the storefront actually renders (the install's theme id), the same id its thumbnail
+// draws, so the artwork and the title cannot disagree. The install's own name shows beside it when the merchant changed it.
+const liveTheme = live ? getTheme(live.themeId) : null;
+const liveThemeName = liveTheme?.manifest.name ?? live?.name ?? '';
 const storeName = Astro.locals.settings?.storeName ?? getConfig().storeName;
 const editorHref = draft ? adminPath(`/theme/editor?install=${encodeURIComponent(draft.id)}`) : adminPath('/theme/editor');
 const settingsHref = adminPath('/theme/editor?tab=settings');
@@ -58,7 +63,8 @@ const settingsHref = adminPath('/theme/editor?tab=settings');
                   <Badge tone="ok">Live</Badge>
                   <span class="s2"> Version {live.themeVersion} · published {formatDate(live.updatedAt)}</span>
                 </p>
-                <h2 class="tp-live-name">{live.name}</h2>
+                <h2 class="tp-live-name">{liveThemeName}</h2>
+                {live.name !== liveThemeName && <p class="s2">Saved as “{live.name}”</p>}
               </>
             ) : (
               <p>This store has no live theme yet. It is using its default theme.</p>

@@ -195,6 +195,19 @@ const shell = buildShellModel({
       };
       document.addEventListener('load', finishImageFade, true);
       document.addEventListener('error', finishImageFade, true);
+      // A card image that fails to load tries the product's next gallery image (data-fallbacks, space separated)
+      // before giving up. The srcset is dropped so the browser cannot keep preferring the broken candidates.
+      document.addEventListener('error', (event) => {
+        const image = event.target;
+        if (!(image instanceof HTMLImageElement) || !image.dataset.fallbacks) return;
+        const [next, ...rest] = image.dataset.fallbacks.split(' ');
+        if (rest.length) image.dataset.fallbacks = rest.join(' ');
+        else delete image.dataset.fallbacks;
+        image.removeAttribute('srcset');
+        // A data attribute is not run through the middleware's link rewriter, so add the path-mode store prefix here.
+        const base = document.documentElement.dataset.storeBase || '';
+        image.src = base && next.startsWith('/images/') ? base + next : next;
+      }, true);
     </script>
   </head>
   <body class="flex min-h-screen flex-col bg-paper text-ink antialiased">

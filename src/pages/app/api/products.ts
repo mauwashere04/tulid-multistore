@@ -13,6 +13,7 @@ import { indexProduct } from '../../../features/search';
 import { parseProductForm } from '../../../features/products/form';
 import { zonesRequireWeight } from '../../../features/shipping/calculator';
 import { shippingFor } from '../../../features/shipping/effective';
+import { getStoreSettings } from '../../../features/settings/db';
 import { uniqueSlug } from '../../../features/products/slug';
 import { validateImage } from '../../../features/products/image';
 import { optimizeUpload } from '../../../features/products/imageOptimize';
@@ -36,10 +37,13 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
   // The store's display unit, plus whether a blank weight would make this product
   // unsellable (every enabled zone prices by weight). Both come from settings the
   // request already loaded.
-  const weightUnit = locals.settings?.weightUnit ?? 'g';
+  // /app/api/* is not a "document" request, so the middleware does NOT load locals.settings here. Falling back to
+  // 'g' silently parsed a form shown in lb as grams ("2" lb saved as 2 g, "1.25" lb refused for decimal places).
+  const settings = locals.settings ?? (await getStoreSettings(tenantDb()));
+  const weightUnit = settings.weightUnit;
   const parsed = parseProductForm(form, {
     unit: weightUnit,
-    requireWeight: zonesRequireWeight(shippingFor(locals.settings).config),
+    requireWeight: zonesRequireWeight(shippingFor(settings).config),
   });
   if ('error' in parsed) return redirect(fail(parsed.error), 303);
 
@@ -106,5 +110,5 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
     CACHE_TAG.catalog,
     ...(created?.public_id ? [CACHE_TAG.product(created.public_id)] : []),
   ]);
-  return redirect(adminPath('/products'), 303);
+  return redirect(adminPath('/products?saved=created'), 303);
 };

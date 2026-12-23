@@ -272,7 +272,9 @@ const canSaveDefault = pmRows.some((row) => row.enabled);
         </span>
         <div>
           <h3>Demo checkout</h3>
-          <p class="d">Always available — reserves stock and places a real, demo-tagged order (no charge).</p>
+          <p class="d">{pmMap.demo.enabled
+            ? 'Reserves stock and places a real, demo-tagged order (no charge).'
+            : 'Off — turn on to test checkout without live payment keys'}</p>
         </div>
         <MethodToggle method="demo" enabled={pmMap.demo.enabled} label="Demo checkout" />
       </article>

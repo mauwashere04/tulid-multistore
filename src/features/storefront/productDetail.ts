@@ -12,6 +12,7 @@ import { catalogPath } from '../settings/home';
 import { formatMoney, toMajorUnits, currencyDecimals } from '../../money';
 import { requirePublicId } from '../catalog/serialize';
 import { buildProductCard } from './productCard';
+import { loadCardExtras } from './cardExtras';
 import { buildOptionAxes } from './variantOptions';
 import type {
   ProductDetailModel,
@@ -93,7 +94,10 @@ export async function loadProductDetail(
   db: TenantDb,
   options: ProductDetailOptions,
 ): Promise<LoadedProductDetail> {
-  const product = options.slug ? await getProductBySlug(db, options.slug) : null;
+  const found = options.slug ? await getProductBySlug(db, options.slug) : null;
+  // A hidden product (products.active = 0: the "Hidden" visibility, which also covers draft and archived) is not for
+  // the public. /products and /api/products already leave it out; a known slug must not serve it either.
+  const product = found && found.active === 1 ? found : null;
   if (!product) return { status: 'not_found' };
 
   // Independent once the product is known. Run together so an uncached render
@@ -113,6 +117,8 @@ export async function loadProductDetail(
     const byCategory = await relatedProducts(db, product.id, RELATED_TARGET + semantic.length);
     related = [...related, ...byCategory.filter((p) => !seen.has(p.id))].slice(0, RELATED_TARGET);
   }
+
+  const relatedExtras = await loadCardExtras(db, related.map((p) => p.id));
 
   const hasVariants = variants.length > 0;
   const state = stockState(product.stock);
@@ -243,7 +249,7 @@ export async function loadProductDetail(
           delivery: options.delivery,
           currency: options.currency,
           sizes: RELATED_CARD_SIZES,
-        }),
+        }, relatedExtras.get(candidate.id)),
       ),
       backHref: catalogPath(options.settings?.homePage, options.homeHasSections),
       error: options.searchParams.get('error'),

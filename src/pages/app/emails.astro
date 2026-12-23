@@ -68,11 +68,11 @@ const tagExample = '{{order_number}}';
     )
   }
 
-  <nav aria-label="Emails" class="mb-6 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-    {EMAIL_KINDS.map((kind) => <a class="text-gray-600 underline underline-offset-2 hover:text-brand" href={`#${kind}`}>{EMAIL_SPECS[kind].label}</a>)}
+  <nav aria-label="Emails" class="em-tabs" data-em-tabs>
+    {EMAIL_KINDS.map((kind, index) => <a class="em-tab" href={`#${kind}`} aria-current={index === 0 ? 'true' : undefined}>{EMAIL_SPECS[kind].label}</a>)}
   </nav>
 
-  <div class="space-y-8">
+  <div class="em-list">
     {
       EMAIL_KINDS.map((kind) => (
         <EmailWordingForm
@@ -86,3 +86,34 @@ const tagExample = '{{order_number}}';
     }
   </div>
 </AdminLayout>
+
+<script>
+  // The tabs jump to a section; this only marks which one you are on (the hash, else the section nearest the top).
+  const tabs = [...document.querySelectorAll<HTMLAnchorElement>('[data-em-tabs] .em-tab')];
+  const mark = (id: string) => {
+    for (const tab of tabs) {
+      if (tab.hash === `#${id}`) tab.setAttribute('aria-current', 'true');
+      else tab.removeAttribute('aria-current');
+    }
+  };
+  if (tabs.length > 0) {
+    if (location.hash) mark(location.hash.slice(1));
+    addEventListener('hashchange', () => mark(location.hash.slice(1)));
+    const sections = tabs.map((tab) => document.getElementById(tab.hash.slice(1))).filter((el): el is HTMLElement => el !== null);
+    if ('IntersectionObserver' in window) {
+      const seen = new Set<string>();
+      const observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) seen.add(entry.target.id);
+            else seen.delete(entry.target.id);
+          }
+          const first = sections.find((el) => seen.has(el.id));
+          if (first) mark(first.id);
+        },
+        { rootMargin: '-20% 0px -60% 0px' },
+      );
+      for (const el of sections) observer.observe(el);
+    }
+  }
+</script>

@@ -12,7 +12,15 @@ export interface MediaUsage {
   /** Search and sharing (Admin → SEO, and the "Search & sharing" block of a product, category or page): the store's
    *  default share image, its favicon, and items that use this file as their share image. */
   seo: SeoUsage[];
+  /** Theme installs, LIVE and DRAFT, whose settings or sections hold this file (a hero banner, a logo, a section image). */
+  themes: ThemeUsage[];
   logo: boolean;
+}
+
+export interface ThemeUsage {
+  id: string;
+  name: string;
+  role: 'live' | 'draft';
 }
 
 export interface SeoUsage {
@@ -24,7 +32,7 @@ export interface SeoUsage {
 }
 
 export function emptyUsage(): MediaUsage {
-  return { products: [], pages: [], popups: [], categories: [], seo: [], logo: false };
+  return { products: [], pages: [], popups: [], categories: [], seo: [], themes: [], logo: false };
 }
 
 export function isUnused(usage: MediaUsage): boolean {
@@ -34,6 +42,7 @@ export function isUnused(usage: MediaUsage): boolean {
     usage.popups.length === 0 &&
     usage.categories.length === 0 &&
     usage.seo.length === 0 &&
+    usage.themes.length === 0 &&
     !usage.logo
   );
 }
@@ -110,6 +119,19 @@ const SEO_PAGE_USAGE_SQL = `
    ORDER BY pg.title`;
 
 /**
+ * Theme images are stored as the key inside JSON (`"media/<file>"`), in the settings and in every section. Matching the
+ * QUOTED key keeps `media/a.png` from matching `media/ba.png`; instr() is a plain substring test, so a key's `_`, `%`
+ * or `.` need no LIKE escaping. A DRAFT counts: publishing it would otherwise point the live store at a deleted file.
+ */
+const THEME_USAGE_SQL = `
+  SELECT m.id AS media_id, t.id AS install_id, t.name AS install_name, t.role AS install_role
+    FROM media m
+    JOIN theme_installs t ON t.tenant_id = :tenant
+     AND (instr(t.settings_json, '"' || m.image_key || '"') > 0 OR instr(t.sections_json, '"' || m.image_key || '"') > 0)
+   WHERE m.tenant_id = :tenant AND m.id IN (%IDS%)
+   ORDER BY t.role, t.name`;
+
+/**
  * Usage for a whole grid page in a bounded number of statements — never one
  * query per row. Ids are bound once per statement (48 parameters for a full
  * page) by joining through `media` rather than also binding a derived key list.
@@ -123,7 +145,7 @@ export async function mediaUsageForIds(
   if (ids.length === 0) return usage;
 
   const placeholders = ids.map(() => '?').join(', ');
-  const [products, pages, popups, categories, seoStore, seoProducts, seoCategories, seoPages, logo] = await db.batch<
+  const [products, pages, popups, categories, seoStore, seoProducts, seoCategories, seoPages, themes, logo] = await db.batch<
     Record<string, unknown>
   >([
     db.prepare(PRODUCT_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
@@ -134,6 +156,7 @@ export async function mediaUsageForIds(
     db.prepare(SEO_PRODUCT_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
     db.prepare(SEO_CATEGORY_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
     db.prepare(SEO_PAGE_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
+    db.prepare(THEME_USAGE_SQL.replace('%IDS%', placeholders)).bind(...ids),
     db.prepare("SELECT value FROM settings WHERE tenant_id = :tenant AND key = 'logo_image_key'"),
   ]);
 
@@ -198,6 +221,15 @@ export async function mediaUsageForIds(
     }
   }
 
+  for (const row of (themes.results ?? []) as Array<{
+    media_id: number;
+    install_id: string;
+    install_name: string;
+    install_role: 'live' | 'draft';
+  }>) {
+    usage.get(row.media_id)?.themes.push({ id: row.install_id, name: row.install_name, role: row.install_role });
+  }
+
   const logoKey = ((logo.results ?? []) as Array<{ value: string }>)[0]?.value;
   if (logoKey) {
     // One extra lookup for the single logo key, not one per row.
@@ -221,7 +253,7 @@ export async function mediaUsage(db: TenantDb, id: number): Promise<MediaUsage> 
 export interface UsageLink {
   href: string;
   label: string;
-  kind: 'product' | 'page' | 'popup' | 'category' | 'seo' | 'logo';
+  kind: 'product' | 'page' | 'popup' | 'category' | 'seo' | 'theme' | 'logo';
   /** Tooltip. Per-kind rather than templated: "the logo that uses this image"
    *  reads wrong, because the logo IS the use rather than a thing having one. */
   title: string;
@@ -263,6 +295,12 @@ export function usageLinks(usage: MediaUsage): UsageLink[] {
       label: s.kind === 'product' || s.kind === 'category' || s.kind === 'page' ? `${s.label} (share image)` : s.label,
       kind: 'seo' as const,
       title: s.public_id ? `Edit ${s.label}` : 'Change this in SEO settings',
+    })),
+    ...usage.themes.map((t) => ({
+      href: adminPath(t.role === 'draft' ? `/theme/editor?install=${encodeURIComponent(t.id)}` : '/theme'),
+      label: t.role === 'draft' ? `${t.name} (draft theme)` : `${t.name} (live theme)`,
+      kind: 'theme' as const,
+      title: t.role === 'draft' ? `Edit the ${t.name} draft` : 'Open the theme',
     })),
     // The logo is a setting, not a row, so it links to where it is chosen.
     ...(usage.logo
@@ -319,6 +357,9 @@ export function describeUsage(usage: MediaUsage): string {
   }
   if (usage.seo.length > 0) {
     parts.push(`search and sharing settings (${usage.seo.map((s) => s.label).join(', ')})`);
+  }
+  if (usage.themes.length > 0) {
+    parts.push(`theme${usage.themes.length === 1 ? '' : 's'} (${usage.themes.map((t) => `${t.name}, ${t.role}`).join('; ')})`);
   }
   if (usage.logo) parts.push('the store logo');
   return parts.join(' and ');

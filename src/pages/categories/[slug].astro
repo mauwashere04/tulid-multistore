@@ -11,6 +11,7 @@ import {
 } from '../../features/categories/db';
 import { themeFor } from '../../themes/resolve';
 import { buildProductCard } from '../../features/storefront/productCard';
+import { loadCardExtras } from '../../features/storefront/cardExtras';
 import { getConfig } from '../../config';
 import { orderByClause, parseStoreSortQuery } from '../../features/products/sort';
 import {
@@ -93,6 +94,7 @@ const products = await productsInCategory(tenantDb(), category.id, PAGE_SIZE, of
 addCacheTags(Astro.response.headers, productCacheTags(products.map((product) => product.public_id)));
 // Presentation models are built here, where the store's image settings are
 // known; only the first card is the LCP image.
+const cardExtras = await loadCardExtras(tenantDb(), products.map((p) => p.id));
 const cards = products.map((product, i) =>
   buildProductCard(product, {
     baseUrl: getConfig().images.baseUrl,
@@ -101,7 +103,7 @@ const cards = products.map((product, i) =>
     sizes: '(min-width: 1024px) 352px, calc(50vw - 36px)',
     // The banner, when there is one, is the page's likely largest image, so the first card is no longer.
     priority: i === 0 && !intro?.banner,
-  }),
+  }, cardExtras.get(product.id)),
 );
 const base = `/categories/${category.slug}`;
 const hrefFor = (p: number) =>

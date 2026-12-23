@@ -5,6 +5,7 @@ import { getSearchProvider } from '../features/search';
 import { productsInSharedCategories } from '../features/categories/db';
 import { themeFor } from '../themes/resolve';
 import { buildProductCard } from '../features/storefront/productCard';
+import { loadCardExtras } from '../features/storefront/cardExtras';
 import { getConfig } from '../config';
 import { MAX_PUBLIC_PAGE, paginate, queryHref, requestedPage } from '../pagination';
 import Pagination from '../components/Pagination.astro';
@@ -58,10 +59,11 @@ const cardOptions = {
   delivery: Astro.locals.settings?.imageDelivery,
   sizes: '(min-width: 1024px) 352px, calc(50vw - 36px)',
 };
+const cardExtras = await loadCardExtras(tenantDb(), [...products, ...fillers].map((p) => p.id));
 const cards = products.map((product, i) =>
-  buildProductCard(product, { ...cardOptions, priority: i === 0 }),
+  buildProductCard(product, { ...cardOptions, priority: i === 0 }, cardExtras.get(product.id)),
 );
-const fillerCards = fillers.map((product) => buildProductCard(product, cardOptions));
+const fillerCards = fillers.map((product) => buildProductCard(product, cardOptions, cardExtras.get(product.id)));
 ---
 
 <Layout title={q ? `Search: ${q}` : 'Search'}>

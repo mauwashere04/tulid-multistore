@@ -8,8 +8,12 @@ import { mediaUrl } from '../../../features/media/url';
 import { loadMediaPage } from '../api/media';
 import { paginate, queryHref } from '../../../pagination';
 import { adminApiPath, adminPath } from '../../../config/addressing';
+import { currentTenant } from '../../../features/tenant/context';
+import { storeBasePath } from '../../../features/tenant/storeUrl';
 
 const error = Astro.url.searchParams.get('error');
+// Copy URL lives in a data attribute, which the middleware's link rewriter does not touch: give it the store prefix.
+const storeBase = storeBasePath(currentTenant());
 
 // Count first so paginate() clamps an out-of-range ?page= to the last real page
 // instead of querying past the end and rendering an empty grid.
@@ -53,18 +57,28 @@ function formatSize(bytes: number | null): string | null {
     method="post"
     action={adminApiPath('/media')}
     enctype="multipart/form-data"
-    class="card af-card mb-8 flex flex-wrap items-center gap-3 p-4"
+    class="card af-card media-up"
+    data-media-upload
   >
-    <input
-      type="file"
-      name="files"
-      accept="image/jpeg,image/png,image/webp,image/gif"
-      multiple
-      required
-      class="block w-full text-sm text-gray-600 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-brand file:px-4 file:py-2.5 file:text-sm file:font-semibold file:text-white hover:file:bg-brand-hover sm:w-auto"
-    />
-    <button type="submit" class="btn btn-p">Upload</button>
-    <span class="text-xs text-gray-500">JPEG, PNG, WebP, or GIF. Max 5 MB each.</span>
+    {/* The same dashed dropzone as the picker dialog: click or drop to choose, the name shows on the left, Upload sits
+        on the right. The real input is stretched invisibly over the zone; the script disables Upload until a file is
+        chosen (without scripting the button simply stays enabled and the form still posts). */}
+    <div class="mp-drop" data-state="idle" data-upload-drop>
+      <input
+        type="file"
+        name="files"
+        accept="image/jpeg,image/png,image/webp,image/gif"
+        multiple
+        required
+        class="mp-file"
+        aria-label="Choose images to upload"
+        data-upload-input
+      />
+      <svg class="mp-drop-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V5"></path><path d="m7 9 5-5 5 5"></path><path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"></path></svg>
+      <span class="mp-drop-text" data-upload-text aria-live="polite">Drop images here, or click to browse</span>
+      <button type="submit" class="btn btn-p btn-sm mp-upload" data-upload-submit>Upload</button>
+    </div>
+    <p class="mp-hint">JPEG, PNG, WebP, or GIF. Max 5 MB each.</p>
   </form>
 
   {
@@ -73,7 +87,7 @@ function formatSize(bytes: number | null): string | null {
         No files yet. Upload one above, or add a product image — every upload lands here.
       </p>
     ) : (
-      <ul class="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-4">
+      <ul class="media-grid grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-4">
         {items.map((m) => {
           const entry = usage.get(m.id);
           const unused = !!entry && isUnused(entry);
@@ -81,7 +95,7 @@ function formatSize(bytes: number | null): string | null {
           // Recorded at upload since migration 0029; NULL for anything older, so
           // the line simply omits it rather than showing a placeholder.
           const dimensions = m.width && m.height ? `${m.width} × ${m.height}` : null;
-          const url = mediaUrl(m.image_key, baseUrl);
+          const url = mediaUrl(m.image_key, baseUrl, storeBase);
           return (
             <li class="flex flex-col gap-2">
               <div class="aspect-square overflow-hidden rounded-md border border-line bg-gray-50">
@@ -154,6 +168,29 @@ function formatSize(bytes: number | null): string | null {
 </AdminLayout>
 
 <script>
+  // Upload dropzone: show what was chosen and keep Upload disabled until something is.
+  for (const form of document.querySelectorAll<HTMLFormElement>('[data-media-upload]')) {
+    const input = form.querySelector<HTMLInputElement>('[data-upload-input]');
+    const text = form.querySelector<HTMLElement>('[data-upload-text]');
+    const submit = form.querySelector<HTMLButtonElement>('[data-upload-submit]');
+    const drop = form.querySelector<HTMLElement>('[data-upload-drop]');
+    if (!input || !text || !submit || !drop) continue;
+    const idle = text.textContent ?? '';
+    const sync = () => {
+      const files = input.files ? [...input.files] : [];
+      text.textContent = files.length === 0 ? idle : files.length === 1 ? files[0]!.name : `${files.length} images chosen`;
+      drop.dataset.state = files.length === 0 ? 'idle' : 'ready';
+      submit.disabled = files.length === 0;
+    };
+    input.addEventListener('change', sync);
+    drop.addEventListener('dragenter', () => { if (drop.dataset.state === 'idle') drop.dataset.state = 'drag'; });
+    drop.addEventListener('dragleave', (e) => {
+      if (drop.dataset.state === 'drag' && !drop.contains(e.relatedTarget as Node | null)) drop.dataset.state = 'idle';
+    });
+    drop.addEventListener('drop', () => { if (drop.dataset.state === 'drag') drop.dataset.state = 'idle'; });
+    sync();
+  }
+
   // Copy-to-clipboard needs JS by nature; everything else on this page is plain
   // forms, so the grid still works with scripting off.
   document.addEventListener('click', async (event) => {

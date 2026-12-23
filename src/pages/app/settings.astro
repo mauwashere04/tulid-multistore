@@ -1,5 +1,6 @@
 ---
-import { tenantDb } from '../../features/tenant/context';
+import { tenantDb, currentTenant } from '../../features/tenant/context';
+import { storeBasePath } from '../../features/tenant/storeUrl';
 import { env } from 'cloudflare:workers';
 import AdminLayout from '../../layouts/AdminLayout.astro';
 import MediaPicker from '../../features/media/MediaPicker.astro';
@@ -58,7 +59,7 @@ const msg = validationError || flash || Astro.url.searchParams.get('msg');
 
 const settings = await getStoreSettings(tenantDb());
 const storeName = settings.storeName ?? cfg.storeName;
-const logoUrl = settings.logoImageKey ? mediaUrl(settings.logoImageKey, cfg.images.baseUrl) : null;
+const logoUrl = settings.logoImageKey ? mediaUrl(settings.logoImageKey, cfg.images.baseUrl, storeBasePath(currentTenant())) : null;
 const HOME_PRODUCT_CHOICES = 100;
 const homePages = await listPublishedPageOptions(tenantDb());
 const homeProducts = await listProducts(tenantDb(), HOME_PRODUCT_CHOICES, 0, 'name COLLATE NOCASE');

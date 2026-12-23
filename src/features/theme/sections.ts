@@ -10,6 +10,7 @@ import type {
   RichTextSectionModel,
 } from '../storefront/models';
 import { buildProductCard, buildStorefrontImage } from '../storefront/productCard';
+import { loadCardExtras } from '../storefront/cardExtras';
 import { buildCategoryTile } from '../storefront/categoryTile';
 import { getMediaByKey } from '../media/db';
 import { getCategoryBySlug, listCategories, productsInCategory } from '../categories/db';
@@ -143,6 +144,7 @@ async function productGridModel(
     ? await productsInCategory(ctx.db, category.id, limit, 0, order)
     : await listProducts(ctx.db, limit, 0, order);
   addCacheTags(ctx.responseHeaders, productCacheTags(products.map((product) => product.public_id), ctx.db.tenantId));
+  const extras = await loadCardExtras(ctx.db, products.map((p) => p.id));
   return {
     eyebrow: str(values.eyebrow),
     heading: str(values.heading),
@@ -153,7 +155,7 @@ async function productGridModel(
         currency: ctx.currency,
         sizes: CARD_SIZES,
         priority: false,
-      }),
+      }, extras.get(product.id)),
     ),
     buttonLabel: str(values.button_label),
     buttonHref: safeHref(str(values.button_href)),

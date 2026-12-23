@@ -178,6 +178,38 @@
   border-color: var(--sp-focus);
   box-shadow: 0 0 0 3px var(--sp-focus-halo);
 }
+/* File inputs: a quiet dashed field with a real button, not the browser's grey default. (.mp-file is the invisible
+   overlay of the media dropzone and is exempt.) */
+.sp input[type="file"]:not(.mp-file) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--sp-field-max, 36rem);
+  padding: 6px;
+  border: 1.5px dashed var(--sp-border-input);
+  border-radius: var(--sp-radius-btn);
+  background: var(--sp-canvas);
+  color: var(--sp-text-2);
+  font: 500 var(--sp-size-sm) / 1.4 var(--sp-font-sans);
+  cursor: pointer;
+}
+.sp input[type="file"]:not(.mp-file):hover { border-color: var(--sp-focus); }
+.sp input[type="file"]:not(.mp-file)::file-selector-button {
+  height: 32px;
+  margin-right: 12px;
+  padding: 0 12px;
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius-btn);
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  font: 600 var(--sp-size-sm) / 1 var(--sp-font-sans);
+  cursor: pointer;
+}
+.sp input[type="file"]:not(.mp-file)::file-selector-button:hover { background: var(--sp-sunken); }
+/* One width for every text input, secret input, textarea and select inside an admin card: fill the card up to a readable
+   measure. Never a mix of 100% and ~55% in the same card (SecretField used to cap itself at 480px while the selects
+   stretched). Narrower containers (a 2-column grid cell, the 320px side column) still win, because max-width only caps. */
+.sp .card-b :is(.in, .sel) { width: 100%; max-width: var(--sp-field-max, 36rem); }
+.sp .card-b :is(.in, .sel).in-fit { max-width: none; }
 .sp .in:disabled,
 .sp .sel:disabled { background: var(--sp-sunken); color: var(--sp-text-disabled); }
 .sp .in[aria-invalid="true"],
@@ -363,6 +395,8 @@
 .sp .tbl .cb-row { min-height: 0; }
 .sp .tbl a.rl { color: var(--sp-text); font-weight: 600; text-decoration: none; }
 .sp .s2 { color: var(--sp-text-2); font-size: var(--sp-size-sm); }
+.sp td.k > .nm { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.sp td.k > .nm .s2 { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--sp-sunken, rgba(0,0,0,.05)); font-family: var(--sp-font-mono, ui-monospace, monospace); font-size: var(--sp-size-xs, .75rem); line-height: 1.5; }
 .sp .thumb {
   width: 36px;
   height: 36px;
@@ -1308,7 +1342,7 @@
 .sp .editor {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 16px;
+  gap: 12px 16px;
   align-items: start;
 }
 .sp .editor form.contents { display: contents; }
@@ -1379,16 +1413,14 @@
 .sp .more-options summary::marker { color: var(--sp-text-2); }
 .sp .seo-prev .ttl { color: var(--sp-link); font-weight: 600; margin: 2px 0; }
 .sp .form-errors {
-  position: fixed;
-  z-index: 30;
-  top: calc(var(--sp-layout-topbar-h) + 12px);
-  left: calc(var(--sp-layout-side-w) + 24px);
-  right: 24px;
-  max-width: 640px;
+  /* In the page flow, above the first card. It used to be position: fixed, which floated over the very inputs it was
+     asking the merchant to fix. */
+  grid-column: 1 / -1;
+  order: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 0;
+  margin: 0 0 var(--sp-space-4);
   padding: 12px 14px;
   border-radius: var(--sp-radius-btn);
   background: var(--sp-danger-bg);
@@ -1432,12 +1464,10 @@
   .sp .o-seo { order: 10; }
   .sp .o-danger { order: 11; }
   .sp .cats { grid-template-columns: minmax(0, 1fr); }
-  .sp .form-errors { left: 16px; right: 16px; }
 }
 @media (max-width: 767px) {
   .sp .pre-in { min-height: var(--sp-input-h-touch); }
   .sp .pre-in .in { height: 46px; }
-  .sp .form-errors { left: 16px; right: 16px; }
   .sp .panel {
     position: fixed;
     inset: 0;
@@ -2198,10 +2228,11 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 .sp .tp-card { overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
 .sp .tp-card-prev { position: relative; background: #E3E9E4; padding: 16px; min-width: 0; }
 .sp .tp-card-prev .tp-wire { height: 140px; min-height: 140px; border-radius: 8px; }
+.sp .tp-card-prev { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.sp .tp-card-prev .tp-wire { flex: none; }
+/* A caption UNDER the thumbnail, never an overlay: it used to sit over the top-left corner, where a theme's logo is. */
 .sp .tp-sample {
-  position: absolute;
-  left: 24px;
-  top: 24px;
+  position: static;
   font-size: 12px;
   font-weight: 600;
   color: var(--sp-warning);
@@ -2373,32 +2404,125 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 
 /* Images and rich text */
 .sp .ve-image-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.sp .ve-thumb { height: 48px; width: auto; max-width: 96px; border: 1px solid var(--sp-border); border-radius: 6px; object-fit: contain; background: var(--sp-surface); }
+.sp .ve-thumb { flex: none; display: block; height: 48px; width: 72px; border: 1px solid var(--sp-border); border-radius: 6px; object-fit: contain; background: var(--sp-sunken); }
+.sp .ve-thumb[hidden] { display: none; }
 .sp .ve-rt { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .sp .ve-rt-bar { display: flex; flex-wrap: wrap; gap: 4px; }
 .sp .ve-rt-bar button { min-width: 32px; height: 30px; padding: 0 8px; border: 1px solid var(--sp-border); border-radius: 6px; background: var(--sp-surface); color: var(--sp-text); font: 600 var(--sp-size-sm) / 1 var(--sp-font-sans); cursor: pointer; }
 .sp .ve-rt-bar button:hover { background: var(--sp-sunken); }
 .sp .ve-rt-text { box-sizing: border-box; display: block; width: 100%; min-height: 140px; margin: 0; padding: 10px 12px; font: 400 var(--sp-size-base) / 1.5 var(--sp-font-sans); resize: vertical; }
 
-/* Media picker dialog (shared by the editors and the settings forms). The look is the admin .dialog; this only sizes it. */
+/* Media picker dialog (shared by the editors and the settings forms). The look is the admin .dialog; this sizes it and
+   gives it ONE calm surface: no rules between the header, the dropzone and the grid, only 20px 24px padding. The footer
+   (and its single divider) is shown by the script only when there is more than one page. */
 .sp .mp-bare { display: contents; }
 .sp dialog.mp-dialog { width: min(56rem, calc(100% - 32px)); }
-.sp .mp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px var(--sp-space-5); border-bottom: 1px solid var(--sp-border); }
-.sp .mp-file { min-width: 0; max-width: 100%; font: 400 var(--sp-size-sm) / 1.3 var(--sp-font-sans); color: var(--sp-text-2); }
-.sp .mp-file::file-selector-button {
-  height: 32px;
-  margin-right: 12px;
-  padding: 0 10px;
-  border: 1px solid var(--sp-border-input);
-  border-radius: var(--sp-radius-btn);
-  background: var(--sp-surface);
-  color: var(--sp-text);
-  font: 600 var(--sp-size-sm) / 1 var(--sp-font-sans);
-  cursor: pointer;
+.sp dialog.mp-dialog .card-h { border-bottom: 0; padding: 20px 24px 12px; }
+/* The close button is a ghost icon: no box, a soft tint on hover. */
+.sp dialog.mp-dialog .mp-close { border: 0; background: transparent; color: var(--sp-text-2); width: 32px; height: 32px; }
+.sp dialog.mp-dialog .mp-close:hover { background: var(--sp-sunken); color: var(--sp-text); }
+.sp .mp-up { padding: 0 24px 16px; }
+/* One full-width dashed zone: icon + name on the left, Upload on the right. Also used by the /app/media upload card. */
+.sp .mp-drop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-space-3);
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 16px;
+  box-sizing: border-box;
+  border: 1.5px dashed var(--sp-border-input);
+  border-radius: var(--sp-radius-card);
+  background: var(--sp-canvas);
+  color: var(--sp-text-2);
+  font: 500 var(--sp-size-sm) / 1.4 var(--sp-font-sans);
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
-.sp .mp-file::file-selector-button:hover { background: var(--sp-canvas); }
-.sp .mp-foot { justify-content: space-between; align-items: center; }
+.sp .mp-drop:hover, .sp .mp-drop:focus-within, .sp .mp-drop[data-state="drag"] {
+  border-color: var(--sp-focus);
+  background: var(--sp-sunken);
+  color: var(--sp-text);
+}
+.sp .mp-drop:focus-within { outline: 2px solid var(--sp-focus); outline-offset: 2px; }
+.sp .mp-drop[data-state="ready"] { color: var(--sp-text); border-style: solid; }
+.sp .mp-drop[data-state="busy"] { border-style: solid; cursor: progress; }
+.sp .mp-drop-ic { flex: none; opacity: 0.7; }
+.sp .mp-drop-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.sp .mp-upload { position: relative; z-index: 1; flex: none; margin-left: auto; }
+/* The input covers the whole zone, invisible: that is what makes click and drop native. The button sits above it. */
+.sp .mp-file { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; font-size: 0; }
+.sp .mp-drop[data-state="busy"] .mp-file { cursor: progress; }
+.sp .mp-err { margin: 0; padding: 0 24px 12px; font-size: var(--sp-size-sm); color: var(--sp-danger); }
+.sp .mp-err.hidden { display: none; }
+.sp .mp-hint { margin: 8px 0 0; font-size: var(--sp-size-xs); color: var(--sp-text-2); }
+.sp .mp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 16px;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 0 24px 24px;
+}
+/* One border per tile (the tile's own); the image frame inside is a tint, not a second outline. */
+.sp .mp-tile {
+  display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px; margin: 0;
+  border: 1px solid var(--sp-border); border-radius: 10px; background: var(--sp-surface);
+  text-align: left; cursor: pointer; font: inherit; color: var(--sp-text);
+}
+.sp .mp-tile:hover, .sp .mp-tile:focus-visible { border-color: var(--sp-focus); outline: none; }
+.sp .mp-thumb { display: block; aspect-ratio: 1; overflow: hidden; border-radius: 6px; background: var(--sp-sunken); }
+.sp .mp-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.sp .mp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--sp-size-xs); }
+.sp .mp-empty { grid-column: 1 / -1; margin: 0; padding: var(--sp-space-4) 0; text-align: center; font-size: var(--sp-size-sm); color: var(--sp-text-2); }
+.sp .mp-foot { justify-content: space-between; align-items: center; border-top: 0; padding: 12px 24px 20px; }
+.sp .mp-foot[hidden] { display: none; }
 .sp .mp-pager { display: flex; gap: var(--sp-space-2); }
+/* /app/media: the upload card, then a clear gap before the grid. */
+.sp .af-card.media-up { margin: 0 0 1.5rem; padding: 16px; }
+.sp .media-grid { margin-top: 1.5rem; }
+.sp .af-card.media-up .mp-hint { margin-top: 10px; }
+
+/* Admin → Emails. Pill tabs for the jump links, a tag reference bar per email, and real spacing between label, field and
+   helper text (the old markup stacked them with 4px margins). */
+.sp .em-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 24px; padding: 0; }
+.sp .em-tab {
+  display: inline-flex; align-items: center; height: 34px; padding: 0 14px; box-sizing: border-box;
+  border: 1px solid var(--sp-border); border-radius: 999px; background: var(--sp-surface);
+  color: var(--sp-text-2); font: 600 var(--sp-size-sm) / 1 var(--sp-font-sans); text-decoration: none;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.sp .em-tab:hover { background: var(--sp-sunken); color: var(--sp-text); border-color: var(--sp-border-strong); }
+.sp .em-tab:focus-visible { outline: 2px solid var(--sp-focus); outline-offset: 2px; }
+.sp .em-tab[aria-current="true"] { background: var(--sp-forest-50); color: var(--sp-forest-600); border-color: var(--sp-forest-600); }
+.sp .em-list { display: flex; flex-direction: column; gap: 24px; }
+.sp .em-card { padding: 24px; scroll-margin-top: calc(var(--sp-layout-topbar-h) + 16px); }
+.sp .em-title { margin: 0; font: 700 var(--sp-size-lg, 18px) / 1.3 var(--sp-font-sans); }
+.sp .em-when { margin: 4px 0 0; font-size: var(--sp-size-sm); color: var(--sp-text-2); }
+.sp .em-tags {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 16px 0 20px; padding: 10px 12px;
+  border-radius: var(--sp-radius-btn); background: var(--sp-sunken); font-size: var(--sp-size-xs); color: var(--sp-text-2);
+}
+.sp .em-tags-lb { font-weight: 700; margin-right: 4px; }
+.sp .em-tag {
+  padding: 2px 8px; border: 1px solid var(--sp-border); border-radius: 999px; background: var(--sp-surface);
+  color: var(--sp-text); font: 500 12px / 1.5 var(--sp-font-mono, ui-monospace, monospace);
+}
+.sp .em-tag[role="button"] { cursor: pointer; }
+.sp .em-tag[role="button"]:hover { border-color: var(--sp-focus); }
+.sp .em-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+@media (min-width: 1024px) { .sp .em-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.sp .em-fields { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.sp .em-field { display: flex; flex-direction: column; gap: 8px; }
+.sp .em-label-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sp .em-reset { padding: 0; border: 0; background: none; font: 500 var(--sp-size-xs) / 1.3 var(--sp-font-sans); color: var(--sp-text-2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.sp .em-reset:hover { color: var(--sp-link); }
+.sp .em-field .in { max-width: none; }
+.sp .em-help { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: var(--sp-size-xs); line-height: 1.45; color: var(--sp-text-2); }
+.sp .em-err { margin: 0; font-size: var(--sp-size-xs); font-weight: 600; color: var(--sp-danger); }
+.sp .em-err[hidden] { display: none; }
+.sp .em-note { margin: 0; font-size: var(--sp-size-xs); color: var(--sp-text-2); }
+.sp .em-preview { align-self: start; padding: 16px; border-radius: var(--sp-radius-card); background: var(--sp-sunken); }
 
 @media (max-width: 767px) {
   .sp .ve-bar { padding: 0 8px; gap: 4px; }
@@ -2592,6 +2716,6 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 .sp .in.af-w-32, .sp .sel.af-w-32 { width: 8rem; }
 .sp .in.af-w-40, .sp .sel.af-w-40 { width: 10rem; }
 .sp .in.af-w-56, .sp .sel.af-w-56 { width: 14rem; }
-.sp .sel.af-multi { height: auto; min-height: var(--sp-control-h); padding: 6px 8px; }
+.sp :is(.sel, .in).af-multi { height: 180px; min-height: 180px; padding: 6px 8px; }
 .sp .af-field :is(.text-red-700, .text-red-600) { color: var(--sp-danger); font-weight: 600; }
 .sp .af-field[hidden], .sp .af-card [hidden], .sp .af-bar [hidden] { display: none !important; }

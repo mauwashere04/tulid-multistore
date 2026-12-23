@@ -41,4 +41,5 @@ const { image, class: className = '', fade = false } = Astro.props;
   decoding="async"
   sizes={image.sizes}
   data-image-fade={fade && !image.priority ? '' : undefined}
+  data-fallbacks={image.fallbacks?.length ? image.fallbacks.join(' ') : undefined}
 />

@@ -40,9 +40,18 @@ const defaultLine = (field: keyof WordingValues) =>
   spec.defaults[field] === '' ? 'None of its own.' : spec.defaults[field];
 ---
 
-<section id={spec.kind} class="card af-card p-4 sm:p-6">
-  <h2 class="text-lg font-semibold tracking-tight">{spec.label}</h2>
-  <p class="mb-4 text-sm text-gray-500">{spec.when}</p>
+<section id={spec.kind} class="card af-card em-card">
+  <h2 class="em-title">{spec.label}</h2>
+  <p class="em-when">{spec.when}</p>
+
+  {/* The tags this email can use, listed ONCE here instead of under every input. Click one to put it in the part you
+      were last editing (the script keeps track; without scripting they are just a reference). */}
+  <p class="em-tags" role="group" aria-label="Tags available in this email">
+    <span class="em-tags-lb">Tags</span>
+    {spec.tags.map((tag) => (
+      <code data-tag={tagText(tag.name)} title={tag.description} class="em-tag">{tagText(tag.name)}</code>
+    ))}
+  </p>
 
   <form
     method="POST"
@@ -51,13 +60,13 @@ const defaultLine = (field: keyof WordingValues) =>
     data-email-form
     data-kind={spec.kind}
     data-store-name={storeName}
-    class="grid gap-6 lg:grid-cols-2"
+    class="em-grid"
   >
     <input type="hidden" name="kind" value={spec.kind} />
     {/* Pressing Enter in a field submits the FIRST submit button in the form. That must be Save, never a reset. */}
     <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>
 
-    <div class="space-y-5">
+    <div class="em-fields">
       {
         WORDING_FIELDS.map((field) => {
           const rule = FIELD_RULES[field];
@@ -65,8 +74,8 @@ const defaultLine = (field: keyof WordingValues) =>
           const id = `${spec.kind}-${name}`;
           const value = values[field];
           return (
-            <div data-field-block={field}>
-              <div class="flex items-center justify-between gap-3">
+            <div data-field-block={field} class="em-field">
+              <div class="em-label-row">
                 <label for={id} class={labelClass}>{rule.label}</label>
                 <button
                   type="submit"
@@ -74,7 +83,7 @@ const defaultLine = (field: keyof WordingValues) =>
                   value={field}
                   formnovalidate
                   data-reset={field}
-                  class="text-xs text-gray-500 underline underline-offset-2 hover:text-brand"
+                  class="em-reset"
                 >
                   Reset to default
                 </button>
@@ -88,7 +97,7 @@ const defaultLine = (field: keyof WordingValues) =>
                   placeholder={spec.defaults[field]}
                   aria-invalid={errors[field] ? 'true' : undefined}
                   aria-describedby={`${id}-help`}
-                  class={`${input} ${border(field)} mt-1`}>{value}</textarea>
+                  class={`${input} ${border(field)}`}>{value}</textarea>
               ) : (
                 <input
                   id={id}
@@ -100,34 +109,28 @@ const defaultLine = (field: keyof WordingValues) =>
                   autocomplete="off"
                   aria-invalid={errors[field] ? 'true' : undefined}
                   aria-describedby={`${id}-help`}
-                  class={`${input} ${border(field)} mt-1`}
+                  class={`${input} ${border(field)}`}
                 />
               )}
-              <p id={`${id}-help`} class="mt-1 flex justify-between gap-3 text-xs text-gray-400">
+              <p id={`${id}-help`} class="em-help">
                 <span>
                   Built-in: <span class="font-mono">{defaultLine(field)}</span>
                   {spec.notes[field] && <span> {spec.notes[field]}</span>}
                 </span>
                 <span data-count={field} class="shrink-0">{value.length}/{rule.max}</span>
               </p>
-              <p data-error-for={field} role="alert" class="mt-1 text-xs text-red-700" hidden={!errors[field]}>{errors[field] ?? ''}</p>
-              <p class="mt-1 text-xs text-gray-400">
-                Tags:
-                {spec.tags.map((tag) => (
-                  <code data-tag={tagText(tag.name)} title={tag.description} class="mr-1 rounded bg-gray-100 px-1 py-0.5 text-gray-600">{tagText(tag.name)}</code>
-                ))}
-              </p>
+              <p data-error-for={field} role="alert" class="em-err" hidden={!errors[field]}>{errors[field] ?? ''}</p>
             </div>
           );
         })
       }
-      <p class="text-xs text-gray-400">
+      <p class="em-note">
         Plain text; line breaks are kept in the intro and the note. A tag that is not in this list is shown as you typed it.
       </p>
       <button type="submit" aria-label={`Save the ${spec.label} wording`} class="btn btn-p">Save</button>
     </div>
 
-    <aside aria-label={`Preview of the ${spec.label} email`} class="self-start rounded-md bg-gray-100 p-3">
+    <aside aria-label={`Preview of the ${spec.label} email`} class="em-preview">
       <h3 class="af-eyebrow mb-2">Preview, with sample values</h3>
       <p class="text-xs text-gray-500">Subject</p>
       <p data-preview="subject" class="mb-3 text-sm font-medium text-gray-900">{preview.subject}</p>
@@ -184,9 +187,13 @@ const defaultLine = (field: keyof WordingValues) =>
 
     form.addEventListener('input', render);
 
-    // A tag is inserted where the cursor is in the part it was clicked under.
+    // A tag is inserted where the cursor was in the part last edited (the first part until one is focused).
+    let lastField = field(WORDING_FIELDS[0]);
+    form.addEventListener('focusin', (event) => {
+      if (WORDING_FIELDS.some((name) => field(name) === event.target)) lastField = event.target;
+    });
     const insert = (tagEl) => {
-      const target = field(tagEl.closest('[data-field-block]').dataset.fieldBlock);
+      const target = lastField;
       const start = target.selectionStart ?? target.value.length;
       const end = target.selectionEnd ?? target.value.length;
       target.setRangeText(tagEl.dataset.tag, start, end, 'end');

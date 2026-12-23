@@ -96,7 +96,7 @@ const searchTitle = (() => {
 const searchDescription = seoFields?.description.trim() || seoFields?.fallbackDescription || '';
 ---
 
-<form method="POST" action={action} enctype="multipart/form-data" id={formId} class="contents" data-submit={submitLabel}>
+<form method="POST" action={action} enctype="multipart/form-data" id={formId} class="contents" data-submit={submitLabel} data-keep-draft={action}>
   <FormErrors items={issues} />
 
   <section class="card col-main o-details">
@@ -337,6 +337,66 @@ const searchDescription = seoFields?.description.trim() || seoFields?.fallbackDe
 
 </form>
 <script>
+  // Keep what was typed when the server refuses a save. The refusal is a 303 back to this page with ?error=, which
+  // re-renders from the database and would wipe every edit. So: on submit, remember the text fields (per form action,
+  // in this tab only); on arriving with ?error=, put them back; on any other arrival, forget them. Files cannot be
+  // restored by script and are the one thing the merchant picks again. Fields that appear only after JS ran (rows
+  // added in the variants editor) are matched by position and are skipped when the row no longer exists.
+  const draftForm = document.querySelector<HTMLFormElement>('form[data-keep-draft]');
+  if (draftForm) {
+    const key = `sp-draft:${draftForm.dataset.keepDraft}`;
+    type Saved = { name: string; value: string; checked: boolean };
+    type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+    const fields = (): Field[] => {
+      const out: Field[] = [];
+      for (const el of Array.from(draftForm.elements)) {
+        if (el instanceof HTMLInputElement) {
+          if (['file', 'hidden', 'submit', 'button', 'password'].includes(el.type)) continue;
+        } else if (!(el instanceof HTMLSelectElement) && !(el instanceof HTMLTextAreaElement)) {
+          continue;
+        }
+        if (el.name !== '') out.push(el);
+      }
+      return out;
+    };
+
+    try {
+      const raw = sessionStorage.getItem(key);
+      sessionStorage.removeItem(key);
+      if (raw && new URLSearchParams(location.search).has('error')) {
+        const saved = JSON.parse(raw) as Saved[];
+        // Per name, in order: the n-th saved value goes to the n-th field of that name.
+        const used = new Map<string, number>();
+        for (const el of fields()) {
+          const same = saved.filter((s) => s.name === el.name);
+          const n = used.get(el.name) ?? 0;
+          used.set(el.name, n + 1);
+          const entry = el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')
+            ? same.find((s) => s.value === el.value)
+            : same[n];
+          if (!entry) continue;
+          if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) el.checked = entry.checked;
+          else el.value = entry.value;
+        }
+      }
+    } catch {
+      // Storage blocked or unreadable: the page simply shows the saved values, as it always did.
+    }
+
+    draftForm.addEventListener('submit', () => {
+      try {
+        const saved: Saved[] = fields().map((el) => ({
+          name: el.name,
+          value: el.value,
+          checked: el instanceof HTMLInputElement ? el.checked : false,
+        }));
+        sessionStorage.setItem(key, JSON.stringify(saved));
+      } catch {
+        // Over quota or blocked: nothing to restore later, nothing else lost.
+      }
+    });
+  }
+
   document.querySelector('[data-seo-edit]')?.addEventListener('click', () => {
     const block = document.getElementById('product-seo');
     if (!block) return;

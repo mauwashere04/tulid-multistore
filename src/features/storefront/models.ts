@@ -35,6 +35,11 @@ export interface StorefrontImage {
    * to silently regress LCP.
    */
   priority: boolean;
+  /**
+   * Other URLs for the same product, tried in order if `src` fails to load (the first gallery image was deleted from
+   * storage, say). Optional, so a template that ignores it still renders `src`.
+   */
+  fallbacks?: string[];
 }
 
 /** A product as a catalog/search/recommendation card. */

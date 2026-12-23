@@ -50,6 +50,8 @@ export interface EditorBoot {
   installId: string;
   doc: EditorDoc;
   imageBase: string;
+  /** The store's path prefix ('/s/<slug>' in path mode). Thumbnails set from script are not rewritten by the middleware. */
+  storeBase?: string;
 }
 
 type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
@@ -84,7 +86,7 @@ const controlsIn = (scope: Pick<Element, 'querySelectorAll'>, selector = 'input,
 };
 
 export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
-  const { adapter, installId, imageBase } = boot;
+  const { adapter, installId, imageBase, storeBase = '' } = boot;
   const foundSide = root.querySelector<HTMLElement>('[data-ve-side]');
   const foundList = root.querySelector<HTMLElement>('[data-ve-list]');
   const foundFrame = root.querySelector<HTMLIFrameElement>('iframe');
@@ -389,8 +391,15 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
     const key = box.querySelector<HTMLInputElement>('[data-ve-key]')?.value ?? '';
     const thumb = box.querySelector<HTMLImageElement>('[data-ve-thumb]');
     if (thumb) {
-      if (key) thumb.src = urls.get(key) ?? mediaUrl(key, imageBase);
+      // A thumbnail that cannot load is hidden rather than left as an empty frame beside the button.
+      if (!thumb.dataset.errorBound) {
+        thumb.dataset.errorBound = '1';
+        thumb.addEventListener('error', () => { thumb.hidden = true; });
+      }
+      if (key) thumb.src = urls.get(key) ?? mediaUrl(key, imageBase, storeBase);
       thumb.hidden = key === '';
+      // Already failed before this script bound its listener (the server-rendered thumbnail 404'd).
+      if (key && thumb.complete && thumb.naturalWidth === 0 && thumb.getAttribute('src')) thumb.hidden = true;
     }
     const pick = box.querySelector<HTMLElement>('[data-ve-pick]');
     const unpick = box.querySelector<HTMLElement>('[data-ve-unpick]');

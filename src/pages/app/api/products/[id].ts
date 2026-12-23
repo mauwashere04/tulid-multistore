@@ -13,6 +13,7 @@ import { parseProductForm } from '../../../../features/products/form';
 import { audit } from '../../../../features/auth/audit';
 import { zonesRequireWeight } from '../../../../features/shipping/calculator';
 import { shippingFor } from '../../../../features/shipping/effective';
+import { getStoreSettings } from '../../../../features/settings/db';
 import { uniqueSlug } from '../../../../features/products/slug';
 import {
   setProductCategories,
@@ -126,7 +127,7 @@ export const POST: APIRoute = async ({ request, params, redirect, locals, cookie
     }
     await audit(locals.admin, 'product_deleted', publicId, { name: existing.name }, request);
     await purgeCacheTags([CACHE_TAG.catalog, CACHE_TAG.product(publicId)]);
-    return redirect(adminPath('/products'), 303);
+    return redirect(adminPath('/products?saved=deleted'), 303);
   }
 
   const fail = (msg: string) =>
@@ -135,10 +136,12 @@ export const POST: APIRoute = async ({ request, params, redirect, locals, cookie
   // The store's display unit, plus whether a blank weight would make this product
   // unsellable (every enabled zone prices by weight). Both come from settings the
   // request already loaded.
-  const weightUnit = locals.settings?.weightUnit ?? 'g';
+  // /app/api/* is not a "document" request, so the middleware does NOT load locals.settings here (see products.ts).
+  const settings = locals.settings ?? (await getStoreSettings(tenantDb()));
+  const weightUnit = settings.weightUnit;
   const parsed = parseProductForm(form, {
     unit: weightUnit,
-    requireWeight: zonesRequireWeight(shippingFor(locals.settings).config),
+    requireWeight: zonesRequireWeight(shippingFor(settings).config),
   });
   if ('error' in parsed) return fail(parsed.error);
 
@@ -252,5 +255,5 @@ export const POST: APIRoute = async ({ request, params, redirect, locals, cookie
   }
 
   await purgeCacheTags([CACHE_TAG.catalog, CACHE_TAG.product(publicId)]);
-  return redirect(adminPath('/products'), 303);
+  return redirect(adminPath('/products?saved=updated'), 303);
 };

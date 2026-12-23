@@ -2,6 +2,8 @@
 import type { SettingField, ThemeManifest } from '../themes/types';
 import type { ThemeSettingValue } from '../features/theme/installs';
 import { mediaUrl } from '../features/media/url';
+import { currentTenant } from '../features/tenant/context';
+import { storeBasePath } from '../features/tenant/storeUrl';
 import { pickedName, removeName } from '../features/theme/editor';
 import EditorRichText from './editor/EditorRichText.astro';
 
@@ -28,6 +30,7 @@ interface Props {
 }
 
 const { field, name, value, manifest, categories, imageBase, maxRichText = 5000, compact = false, hideLabel = false, visual = false } = Astro.props;
+const storeBase = storeBasePath(currentTenant());
 const imageKey = typeof value === 'string' && value !== '' ? value : '';
 const control = 'in';
 const text = typeof value === 'string' ? value : '';
@@ -51,7 +54,7 @@ const collectionOptions = [{ value: '', label: 'All products' }, ...categories.m
     <div class="f ve-image" data-ve-image>
       {!hideLabel && <span class="lb">{field.label}</span>}
       <div class="ve-image-row">
-        <img class="ve-thumb" data-ve-thumb src={imageKey ? mediaUrl(imageKey, imageBase) : undefined} alt="" hidden={imageKey === ''} />
+        <img class="ve-thumb" data-ve-thumb src={imageKey ? mediaUrl(imageKey, imageBase, storeBase) : undefined} alt="" hidden={imageKey === ''} />
         <button type="button" class="btn btn-s btn-sm" data-ve-pick={name} hidden>Choose from Media</button>
         <button type="button" class="btn btn-s btn-sm" data-ve-unpick={name} hidden>Remove</button>
       </div>
@@ -75,7 +78,7 @@ const collectionOptions = [{ value: '', label: 'All products' }, ...categories.m
       {!hideLabel && <span class="lb">{field.label}</span>}
       {typeof value === 'string' && value !== '' && (
         <div class="flex items-center gap-3 normal-case tracking-normal">
-          <img src={mediaUrl(value, imageBase)} alt="" class="h-12 w-auto max-w-40 rounded border border-line object-contain" />
+          <img src={mediaUrl(value, imageBase, storeBase)} alt="" class="h-12 w-auto max-w-40 rounded border border-line object-contain" />
           <label class="flex items-center gap-2 text-xs text-gray-600">
             <input type="checkbox" name={removeName(name)} /> Remove
           </label>
