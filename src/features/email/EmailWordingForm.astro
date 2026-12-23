@@ -33,15 +33,15 @@ const { spec, values, errors = {}, storeName, action } = Astro.props;
 // Tag and template text contains braces, which Astro would read as an expression: build it here.
 const tagText = (name: string) => '{{' + name + '}}';
 const preview = previewWording(spec, values, sampleTags(spec, storeName));
-const input = 'w-full rounded-md border px-3 py-2 text-sm text-gray-900 focus:border-brand focus:outline-none';
-const border = (field: keyof WordingValues) => (errors[field] ? 'border-red-400' : 'border-gray-300');
-const labelClass = 'text-xs uppercase tracking-widest text-gray-400';
+const input = 'in';
+const border = (field: keyof WordingValues) => (errors[field] ? 'af-bad' : '');
+const labelClass = 'af-cap';
 const defaultLine = (field: keyof WordingValues) =>
   spec.defaults[field] === '' ? 'None of its own.' : spec.defaults[field];
 ---
 
-<section id={spec.kind} class="rounded-lg border border-gray-200 bg-white p-4 sm:p-6">
-  <h2 class="font-serif text-xl tracking-tight">{spec.label}</h2>
+<section id={spec.kind} class="card af-card p-4 sm:p-6">
+  <h2 class="text-lg font-semibold tracking-tight">{spec.label}</h2>
   <p class="mb-4 text-sm text-gray-500">{spec.when}</p>
 
   <form
@@ -124,17 +124,11 @@ const defaultLine = (field: keyof WordingValues) =>
       <p class="text-xs text-gray-400">
         Plain text; line breaks are kept in the intro and the note. A tag that is not in this list is shown as you typed it.
       </p>
-      <button
-        type="submit"
-        aria-label={`Save the ${spec.label} wording`}
-        class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover"
-      >
-        Save
-      </button>
+      <button type="submit" aria-label={`Save the ${spec.label} wording`} class="btn btn-p">Save</button>
     </div>
 
     <aside aria-label={`Preview of the ${spec.label} email`} class="self-start rounded-md bg-gray-100 p-3">
-      <h3 class="mb-2 text-xs uppercase tracking-widest text-gray-400">Preview, with sample values</h3>
+      <h3 class="af-eyebrow mb-2">Preview, with sample values</h3>
       <p class="text-xs text-gray-500">Subject</p>
       <p data-preview="subject" class="mb-3 text-sm font-medium text-gray-900">{preview.subject}</p>
       <div class="rounded border border-gray-300 bg-white p-4">

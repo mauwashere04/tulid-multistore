@@ -2,6 +2,9 @@
 import { tenantDb } from '../../features/tenant/context';
 export const prerender = false;
 import AdminLayout from '../../layouts/AdminLayout.astro';
+import FormCard from '../../components/sp/FormCard.astro';
+import FieldGrid from '../../components/sp/FieldGrid.astro';
+import ActionBar from '../../components/sp/ActionBar.astro';
 import { getConfig } from '../../config';
 import { setSetting, getStoreSettings } from '../../features/settings/db';
 import { normalizeTimeZone, allTimeZones } from '../../features/settings/timeZone';
@@ -55,27 +58,29 @@ const catalogEmpty = await catalogIsEmpty(tenantDb());
 
 <AdminLayout title="Setup" active="dashboard">
   <div class="mx-auto max-w-2xl">
-    <h1 class="text-2xl font-bold">Set up your store</h1>
-    <p class="mt-1 text-sm text-gray-500">
-      A few first-run settings — you can change them any time in Settings. This just gets
-      you running.
-    </p>
+    <div class="ph">
+      <div>
+        <h1>Set up your store</h1>
+        <p class="sub">
+          A few first-run settings — you can change them any time in Settings. This just gets
+          you running.
+        </p>
+      </div>
+    </div>
 
-    <form method="POST" class="mt-8 space-y-6">
+    <form method="POST" class="af-stack mt-8">
       {/* ── Store basics ─────────────────────────────────────────────────────── */}
-      <section class="rounded-lg border border-line bg-white p-5">
-        <h2 class="text-sm font-semibold uppercase tracking-widest text-gray-500">Store basics</h2>
-        <div class="mt-4 flex flex-wrap items-end gap-3">
-          <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">
+      <FormCard title="Store basics">
+        <FieldGrid>
+          <label class="af-field">
             Store name
             <input
               type="text"
               name="store_name"
               value={storeName}
-              class="w-64 rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal focus:border-brand focus:outline-none"
             />
           </label>
-          <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">
+          <label class="af-field">
             Store time zone
             <input
               type="text"
@@ -87,62 +92,50 @@ const catalogEmpty = await catalogIsEmpty(tenantDb());
               data-time-zone
               data-auto-detect={settings.timeZone ? 'false' : 'true'}
               placeholder="Search e.g. America/New_York"
-              class="w-64 rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal focus:border-brand focus:outline-none"
             />
             <datalist id="tz-list">
               {timeZones.map((z) => <option value={z} />)}
             </datalist>
           </label>
-        </div>
-        {timeZoneError && <p class="mt-2 text-xs text-red-600">{timeZoneError}</p>}
-        <p class="mt-3 text-xs text-gray-400">
+        </FieldGrid>
+        {timeZoneError && <p class="af-help af-err">{timeZoneError}</p>}
+        <p class="af-help">
           Currency stays a build-time setting (it's wired through every price) — set
           <code class="rounded bg-gray-100 px-1">currency</code> in
           <code class="rounded bg-gray-100 px-1">src/config.ts</code>. Current:
           {' '}{cfg.currency.toUpperCase()}.
         </p>
-      </section>
+      </FormCard>
 
       {/* ── Sign-in ──────────────────────────────────────────────────────────── */}
-      <section class="rounded-lg border border-line bg-white p-5">
-        <h2 class="text-sm font-semibold uppercase tracking-widest text-gray-500">Sign-in</h2>
-        <p class="mt-1 text-sm text-gray-500">
+      <FormCard title="Sign-in">
+        <p class="af-desc">
           There is no admin password. You signed in with an invitation link; next time, request a
           sign-in link at <code class="rounded bg-gray-100 px-1">{adminPath('/login')}</code> and it will be
           emailed to you.
         </p>
-      </section>
+      </FormCard>
 
       {/* ── Payments (configured later in Settings — not needed to get running) ─ */}
-      <section class="rounded-lg border border-line bg-white p-5">
-        <h2 class="text-sm font-semibold uppercase tracking-widest text-gray-500">Payments</h2>
-        <p class="mt-2 text-sm text-gray-500">
+      <FormCard title="Payments">
+        <p class="af-desc">
           <strong>Demo</strong> checkout works right away. Set up real payment methods (card via
           Stripe, Bitcoin Lightning, or OpenNode) whenever you're ready in
           {' '}<strong>Settings → Payments</strong> — no need to do it now.
         </p>
-      </section>
+      </FormCard>
 
       {/* ── Optional demo catalog + single finish button ─────────────────────── */}
       {catalogEmpty && (
-        <label class="flex items-start gap-2 text-sm text-gray-600">
-          <input
-            type="checkbox"
-            name="seed_demo"
-            class="mt-0.5 rounded border-gray-300 text-brand focus:ring-brand"
-          />
+        <label class="af-check">
+          <input type="checkbox" name="seed_demo" />
           <span>
             Load the <strong>demo catalog</strong> — 30 sample products across 6 categories,
             to explore the storefront. Leave unchecked to start empty and add your own.
           </span>
         </label>
       )}
-      <button
-        type="submit"
-        class="w-fit rounded-md bg-brand px-5 py-2.5 text-sm font-medium text-white hover:bg-brand-hover"
-      >
-        Finish setup
-      </button>
+      <ActionBar saveLabel="Finish setup" savePrimary />
     </form>
   </div>
 

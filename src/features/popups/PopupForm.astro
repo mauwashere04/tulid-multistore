@@ -1,5 +1,8 @@
 ---
 import MediaPicker from '../media/MediaPicker.astro';
+import FormCard from '../../components/sp/FormCard.astro';
+import FieldGrid from '../../components/sp/FieldGrid.astro';
+import ActionBar from '../../components/sp/ActionBar.astro';
 import PopupCard from '../storefront/controls/PopupCard.astro';
 import { POPUP_CSS } from '../storefront/controls/popupStyles';
 import type { StorefrontPopup } from '../storefront/models';
@@ -51,12 +54,11 @@ const fg = HEX6.test(values.text_color ?? '') ? values.text_color : DEFAULT_POPU
 const contrast = contrastWarning(bg, fg);
 const type = values.type || 'newsletter';
 
-const input = 'w-full rounded-md border px-3 py-2 text-sm text-gray-900 focus:border-brand focus:outline-none';
-const border = (field: PopupField) => (errors[field] ? 'border-red-400' : 'border-gray-300');
-const labelClass = 'flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400';
-const plain = 'normal-case tracking-normal';
-const legend = 'mb-1 text-xs uppercase tracking-widest text-gray-400';
-const hint = 'text-xs text-gray-500';
+const input = 'in';
+const border = (field: PopupField) => (errors[field] ? 'af-bad' : '');
+const labelClass = 'af-field';
+const plain = 'normal-case';
+const hint = 'af-help';
 
 const types = [
   { value: 'newsletter', label: 'Newsletter', help: 'Asks for an email address.' },
@@ -79,24 +81,21 @@ const layouts = [
   data-default-fg={DEFAULT_POPUP.textColor}
   data-heading-max={HEADING_MAX}
   data-body-max={BODY_MAX}
-  class="space-y-6 rounded-lg border border-gray-200 bg-white p-4 sm:p-6"
+  class="af-stack"
 >
   {
     hasErrors && (
-      <p role="alert" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+      <p role="alert" class="af-warn">
         Nothing was saved. Fix the highlighted fields and save again.
       </p>
     )
   }
 
   {/* Live preview: the storefront's own markup, inert, drawn at desktop or phone width. */}
-  <section aria-labelledby="popup-preview-title">
-    <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-      <h2 id="popup-preview-title" class="text-xs uppercase tracking-widest text-gray-400">Preview</h2>
-      <div role="group" aria-label="Preview size" class="inline-flex overflow-hidden rounded-md border border-gray-300 text-xs uppercase tracking-wider">
-        <button type="button" data-device="desktop" aria-pressed="true" class="px-3 py-2 aria-pressed:bg-brand aria-pressed:text-white">Desktop</button>
-        <button type="button" data-device="mobile" aria-pressed="false" class="border-l border-gray-300 px-3 py-2 aria-pressed:bg-brand aria-pressed:text-white">Mobile</button>
-      </div>
+  <FormCard title="Preview" headingId="popup-preview-title">
+    <div slot="actions" role="group" aria-label="Preview size" class="sp-segmented">
+      <button type="button" data-device="desktop" aria-pressed="true">Desktop</button>
+      <button type="button" data-device="mobile" aria-pressed="false">Mobile</button>
     </div>
     <div class="sp-preview rounded-md bg-gray-100 p-3">
       <div
@@ -114,21 +113,22 @@ const layouts = [
         <PopupCard popup={preview} preview />
       </div>
     </div>
-    <p data-contrast-warning role="status" class="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" hidden={!contrast}>
+    <p data-contrast-warning role="status" class="af-warn mt-2" hidden={!contrast}>
       {contrast}
     </p>
-  </section>
+  </FormCard>
 
-  <label class="flex items-start gap-3">
-    <input type="checkbox" name="enabled" value="1" checked={checked('enabled')} class="mt-1 size-4" />
-    <span>
-      <span class="block font-medium">Show this popup</span>
-      <span class="block text-xs text-gray-500">Turn this off to keep the popup and its sign-ups without showing it.</span>
-    </span>
-  </label>
+  <FormCard title="Visibility">
+    <label class="af-check">
+      <input type="checkbox" name="enabled" value="1" checked={checked('enabled')} />
+      <span>
+        <span class="block font-medium">Show this popup</span>
+        <span class="af-help block">Turn this off to keep the popup and its sign-ups without showing it.</span>
+      </span>
+    </label>
+  </FormCard>
 
-  <fieldset class="space-y-2">
-    <legend class={legend}>Type</legend>
+  <FormCard title="Type">
     <div class="grid gap-3 sm:grid-cols-3">
       {
         types.map((t) => (
@@ -142,11 +142,11 @@ const layouts = [
         ))
       }
     </div>
-    {errors.type && <p class="text-xs text-red-700">{errors.type}</p>}
-  </fieldset>
+    {errors.type && <p class="af-err">{errors.type}</p>}
+  </FormCard>
 
-  <fieldset class="space-y-4">
-    <legend class={legend}>Content</legend>
+  <FormCard title="Content">
+    <div class="af-stack">
 
     <label class={labelClass}>
       Heading
@@ -168,22 +168,22 @@ const layouts = [
       </span>
     </label>
 
-    <div class="space-y-2">
-      <p class={labelClass}>Image (optional)</p>
+    <div class="af-field-block">
+      <p class="af-lbl">Image <span class="af-opt">(optional)</span></p>
       <input type="hidden" name="image_key" value={values.image_key ?? ''} data-url={imageUrl ?? ''} />
-      <div class="flex flex-wrap items-center gap-3">
-        <img data-image-thumb src={imageUrl ?? undefined} alt="" class="h-16 w-16 rounded border border-gray-200 object-cover" hidden={!imageUrl} />
+      <div class="af-image-row">
+        <img data-image-thumb src={imageUrl ?? undefined} alt="" class="af-thumb" hidden={!imageUrl} />
         <MediaPicker id="popup-image" label="Choose from Media" />
-        <button type="button" data-image-remove class="rounded-md border border-gray-300 px-3 py-2 text-xs uppercase tracking-wider text-gray-600 hover:border-brand hover:text-brand" hidden={!imageUrl}>
+        <button type="button" data-image-remove class="btn btn-s btn-sm" hidden={!imageUrl}>
           Remove image
         </button>
       </div>
-      <p class={errors.imageKey ? 'text-xs text-red-700' : hint}>
+      <p class={errors.imageKey ? 'af-err' : hint}>
         {errors.imageKey ?? 'From your media library (JPEG, PNG, WebP or GIF, up to 5 MB). Loaded only when the popup opens.'}
       </p>
     </div>
 
-    <div class="grid gap-4 sm:grid-cols-2">
+    <FieldGrid>
       <label class={labelClass} data-types="promo newsletter">
         <span data-button-label-for="promo">Button text</span>
         <span data-button-label-for="newsletter" hidden>Subscribe button text (optional)</span>
@@ -201,7 +201,7 @@ const layouts = [
           {errors.buttonHref ?? 'A path on your store, or a full http(s) URL.'}
         </span>
       </label>
-    </div>
+    </FieldGrid>
 
     <label class={labelClass} data-types="newsletter">
       Success message (optional)
@@ -211,11 +211,12 @@ const layouts = [
         {errors.successMessage ?? `Shown after someone signs up. Up to ${SUCCESS_MAX} characters.`}
       </span>
     </label>
-  </fieldset>
+    </div>
+  </FormCard>
 
-  <fieldset class="space-y-4">
-    <legend class={legend}>When it appears</legend>
-    <div class="grid gap-4 sm:grid-cols-2">
+  <FormCard title="When it appears">
+    <div class="af-stack">
+    <FieldGrid>
       <label class={labelClass}>
         Trigger
         <select name="trigger_type" class={`${input} ${border('triggerType')} ${plain}`}>
@@ -233,12 +234,12 @@ const layouts = [
           aria-invalid={errors.triggerValue ? 'true' : undefined} class={`${input} ${border('triggerValue')} ${plain}`} />
         {errors.triggerValue && <span class={`${plain} text-red-700`}>{errors.triggerValue}</span>}
       </label>
-    </div>
+    </FieldGrid>
     <p class={hint} data-trigger-note="exit" hidden>
       Exit intent needs a mouse, so phones and tablets show the popup after the seconds above instead.
     </p>
 
-    <div class="grid gap-4 sm:grid-cols-2">
+    <FieldGrid>
       <label class={labelClass}>
         How often
         <select name="frequency_type" class={`${input} ${border('frequencyType')} ${plain}`}>
@@ -255,15 +256,16 @@ const layouts = [
           aria-invalid={errors.frequencyDays ? 'true' : undefined} class={`${input} ${border('frequencyDays')} ${plain}`} />
         {errors.frequencyDays && <span class={`${plain} text-red-700`}>{errors.frequencyDays}</span>}
       </label>
-    </div>
+    </FieldGrid>
     <p class={hint}>
       Remembered in the visitor's browser. Editing the heading, text, image or link shows it again to people who already
       saw the old one; changing colours, timing or pages does not. Someone who signs up never sees that popup again.
     </p>
-  </fieldset>
+    </div>
+  </FormCard>
 
-  <fieldset class="space-y-4">
-    <legend class={legend}>Where it appears</legend>
+  <FormCard title="Where it appears">
+    <div class="af-stack">
     <label class={labelClass}>
       Pages
       <select name="pages_mode" class={`${input} ${border('pagesMode')} ${plain}`}>
@@ -282,11 +284,12 @@ const layouts = [
       </span>
     </label>
     <p class={hint}>Popups never appear on the cart, checkout, account or admin pages.</p>
-  </fieldset>
+    </div>
+  </FormCard>
 
-  <fieldset class="space-y-3">
-    <legend class={legend}>Schedule (optional)</legend>
-    <div class="grid gap-4 sm:grid-cols-2">
+  <FormCard title="Schedule (optional)">
+    <div class="af-stack">
+    <FieldGrid>
       <label class={labelClass}>
         Show from
         <input type="datetime-local" name="starts_at" value={values.starts_at ?? ''}
@@ -299,8 +302,8 @@ const layouts = [
           aria-invalid={errors.endsAt ? 'true' : undefined} class={`${input} ${border('endsAt')}`} />
         {errors.endsAt && <span class={`${plain} text-red-700`}>{errors.endsAt}</span>}
       </label>
-    </div>
-    <p class="text-xs text-gray-500">
+    </FieldGrid>
+    <p class={hint}>
       Times are in <strong class="font-medium text-gray-700">{timeZone}</strong>
       {
         storeZone ? (
@@ -316,10 +319,11 @@ const layouts = [
       }
       Outside this window the popup is hidden. A scheduled start can take up to 10 minutes to appear on cached pages.
     </p>
-  </fieldset>
+    </div>
+  </FormCard>
 
-  <fieldset class="space-y-4">
-    <legend class={legend}>Style</legend>
+  <FormCard title="Style">
+    <div class="af-stack">
     <div class="grid gap-3 sm:grid-cols-2">
       {
         layouts.map((l) => (
@@ -333,36 +337,34 @@ const layouts = [
         ))
       }
     </div>
-    {errors.layout && <p class="text-xs text-red-700">{errors.layout}</p>}
-    <div class="grid gap-4 sm:grid-cols-2">
+    {errors.layout && <p class="af-err">{errors.layout}</p>}
+    <FieldGrid>
       {
         [
           { name: 'bg_color', field: 'bgColor' as const, label: 'Background', fallback: DEFAULT_POPUP.bgColor },
           { name: 'text_color', field: 'textColor' as const, label: 'Text', fallback: DEFAULT_POPUP.textColor },
         ].map((c) => (
-          <div class="flex flex-col gap-1">
-            <label for={`popup-${c.name}`} class="text-xs uppercase tracking-widest text-gray-400">{c.label}</label>
-            <div class="flex items-center gap-2">
+          <div class="af-field-block">
+            <label for={`popup-${c.name}`} class="af-lbl">{c.label}</label>
+            <div class="af-image-row">
               <input type="color" value={HEX6.test(values[c.name] ?? '') ? values[c.name] : c.fallback}
                 aria-label={`${c.label} colour picker`} data-picker={c.name}
-                class="h-10 w-12 shrink-0 cursor-pointer rounded-md border border-gray-300 bg-white p-1" />
+                class="h-10 w-12 shrink-0 cursor-pointer rounded-md border border-line bg-white p-1" />
               <input id={`popup-${c.name}`} type="text" name={c.name} value={values[c.name] ?? c.fallback} spellcheck="false" autocomplete="off"
                 aria-invalid={errors[c.field] ? 'true' : undefined} class={`${input} ${border(c.field)} font-mono`} />
             </div>
-            {errors[c.field] && <span class="text-xs text-red-700">{errors[c.field]}</span>}
+            {errors[c.field] && <span class="af-err">{errors[c.field]}</span>}
           </div>
         ))
       }
-    </div>
+    </FieldGrid>
     <p class={hint}>Six-digit hex colours. A low-contrast pair is allowed, but you will see a warning.</p>
-  </fieldset>
+    </div>
+  </FormCard>
 
-  <div class="flex flex-wrap items-center gap-3">
-    <button type="submit" class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">
-      {submitLabel}
-    </button>
-    <a href={cancelHref} class="text-xs uppercase tracking-widest text-gray-500 hover:text-brand">Cancel</a>
-  </div>
+  <ActionBar saveLabel={submitLabel} savePrimary>
+    <a href={cancelHref} class="af-link">Cancel</a>
+  </ActionBar>
 </form>
 
 <script>

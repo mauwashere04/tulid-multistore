@@ -1,5 +1,6 @@
 import { mediaUrl } from '../media/url';
 import { isPreviewMessage, sameOrigin, type EditorMessage } from './bridge';
+import { VE_FETCH_HEADER, VE_FETCH_VALUE, isContentReply } from './contentReply';
 import {
   addSection,
   canRedo,
@@ -12,6 +13,7 @@ import {
   record,
   redo,
   removeSection,
+  savesAsForm,
   setName,
   setSectionField,
   setSetting,
@@ -34,6 +36,12 @@ import {
  *     endpoint cannot render, it saves the draft and reloads only the frame,
  *   - saves as JSON 1500 ms after the last change, on Ctrl+S and before publishing, and keeps 50 undo steps.
  *
+ * Pages and blog posts (M8C part C) use the same script with three differences. They are saved on their live row, so
+ * there is no autosave: Save, Ctrl+S and "Save and publish" do it. They save by posting the editor's own form (the same
+ * fields the plain page posts, so the same validation runs) with `X-Requested-With: ve-fetch` and read the JSON answer.
+ * And the controls inside `[data-ve-meta]` (title, slug, layout, Published, search and sharing, and for a post the
+ * excerpt, cover and date) are saved with the form but are not part of the undo history.
+ *
  * Nothing here waits on the server while the owner types.
  */
 
@@ -45,7 +53,7 @@ export interface EditorBoot {
 }
 
 type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
-type Screen = 'list' | 'settings' | 'add';
+type Screen = 'list' | 'settings' | 'add' | 'meta';
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
 interface SaveReply {
@@ -89,6 +97,10 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
   let history: History<EditorDoc> = createHistory(cloneDoc(boot.doc));
   let saved: EditorDoc = cloneDoc(boot.doc);
   let state: SaveState = 'saved';
+  const asForm = savesAsForm(adapter);
+  /** True when a control in `[data-ve-meta]` (a page's title, slug, layout, ...) changed since the last save. */
+  let metaDirty = false;
+  const dirty = () => isDirty(saved, doc()) || metaDirty;
   let selectedId: string | null = null;
   const urls = new Map<string, string>();
 
@@ -140,9 +152,69 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
       signal,
     });
 
+  /** A page or post is saved by posting the editor's own form: the same fields, and so the same checks, as the plain page. */
+  async function postContent(op: 'save' | 'publish'): Promise<ReturnType<typeof readReply>> {
+    const form = new FormData(root);
+    form.set('_op', op);
+    const res = await fetch(adapter.saveUrl, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { [VE_FETCH_HEADER]: VE_FETCH_VALUE, Accept: 'application/json' },
+      body: form,
+    });
+    return readReply(res.ok ? await res.json().catch(() => null) : null);
+  }
+
+  const readReply = (value: unknown) => (isContentReply(value) ? value : null);
+
+  /** What the server settled on after a save: the slug it kept or made, and whether the page is now visible. */
+  function applyReply(data: NonNullable<ReturnType<typeof readReply>>): void {
+    const slugEl = root.querySelector<HTMLInputElement>('[data-ve-meta] input[name="slug"]');
+    if (slugEl && data.slug) slugEl.value = data.slug;
+    const published = root.querySelector<HTMLInputElement>('input[name="published"]');
+    if (published && data.published !== null) {
+      published.checked = data.published;
+      syncPublishedText();
+    }
+  }
+
+  /** The words under the Published switch follow the switch ("Visible to shoppers" or "Hidden draft"). */
+  function syncPublishedText(): void {
+    const input = root.querySelector<HTMLInputElement>('input[name="published"]');
+    const text = root.querySelector<HTMLElement>('[data-ve-pub-status]');
+    if (input && text) text.textContent = (input.checked ? text.dataset.on : text.dataset.off) ?? '';
+  }
+
+  async function doSaveContent(): Promise<boolean> {
+    const snapshot = cloneDoc(doc());
+    setState('saving');
+    const metaAtSend = metaDirty;
+    metaDirty = false;
+    try {
+      const data = await postContent('save');
+      if (!data || !data.ok) {
+        metaDirty = metaDirty || metaAtSend;
+        setState('error', data?.errors);
+        return false;
+      }
+      saved = snapshot;
+      applyReply(data);
+      notice(data.warnings);
+      setState(dirty() ? 'dirty' : 'saved');
+      // The title, layout, cover or search fields can change how the page looks: show the saved page again.
+      if (metaAtSend || reloadOnly) reloadFrame();
+      return true;
+    } catch {
+      metaDirty = metaDirty || metaAtSend;
+      setState('error');
+      return false;
+    }
+  }
+
   async function doSave(): Promise<boolean> {
     const snapshot = cloneDoc(doc());
-    if (!isDirty(saved, snapshot) && state !== 'error') return true;
+    if (!dirty() && state !== 'error') return true;
+    if (asForm) return doSaveContent();
     setState('saving');
     try {
       const res = await post(adapter.saveUrl, { install: installId, op: 'save', doc: snapshot });
@@ -177,6 +249,23 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
     window.clearTimeout(saveTimer);
     await chain;
     setState('saving');
+    if (asForm) {
+      // "Save and publish": the server publishes, then the page reloads on its saved state, as the plain form did.
+      try {
+        const data = await postContent('publish');
+        if (data?.ok && data.redirect.startsWith('/')) {
+          saved = cloneDoc(doc());
+          metaDirty = false;
+          setState('saved');
+          location.assign(data.redirect);
+          return;
+        }
+        setState('error', data?.errors);
+      } catch {
+        setState('error');
+      }
+      return;
+    }
     try {
       const res = await post(adapter.saveUrl, { install: installId, op: 'publish', doc: cloneDoc(doc()) });
       const data = (await res.json().catch(() => null)) as SaveReply | null;
@@ -217,6 +306,8 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
     const mine = ++seq;
     inflight?.abort();
     if (reloadOnly) {
+      // A page or post is live as soon as it is saved, so only an explicit Save reloads its preview.
+      if (asForm) return;
       if (await saveNow()) reloadFrame();
       return;
     }
@@ -233,6 +324,10 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
       if (controller.signal.aborted || mine !== seq) return;
       // The server could not render a fragment: save the draft and reload only the preview frame from now on.
       reloadOnly = true;
+      if (asForm) {
+        notice(['The live preview is not available. Save to see your changes in the preview.']);
+        return;
+      }
       if (await saveNow()) reloadFrame();
     }
   }
@@ -373,9 +468,20 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
 
   function changed(): void {
     syncHistoryButtons();
-    if (state !== 'saving') setState(isDirty(saved, doc()) ? 'dirty' : 'saved');
-    if (state === 'dirty') scheduleSave();
+    if (state !== 'saving') setState(dirty() ? 'dirty' : 'saved');
+    if (state === 'dirty' && adapter.autosave) scheduleSave();
     scheduleRender();
+  }
+
+  /** A page's own fields changed (title, slug, layout, Published, search and sharing, ...). Saved with the form; not in undo. */
+  function metaChanged(el: Control): void {
+    metaDirty = true;
+    if (el.name === 'title') {
+      const heading = root.querySelector<HTMLElement>('[data-ve-title]');
+      if (heading) heading.textContent = el.value.trim() || heading.dataset.fallback || '';
+    }
+    if (el.name === 'published') syncPublishedText();
+    if (state !== 'saving') setState('dirty');
   }
 
   function commit(next: EditorDoc, key?: string): void {
@@ -391,6 +497,10 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
         commit({ ...doc(), themeId: el.value });
         if (await saveNow()) location.reload();
       })();
+      return;
+    }
+    if (asForm && el.closest('[data-ve-meta]')) {
+      metaChanged(el);
       return;
     }
     if (skip(el)) return;
@@ -492,11 +602,13 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
 
   // ---- the media picker (one for the whole editor) ----
 
-  const picker = root.querySelector<HTMLElement>('[data-media-picker]');
+  // `#ve-media` by id: the page's Search & sharing card has a picker of its own, and it must not be taken for this one.
+  const picker = root.querySelector<HTMLElement>('#ve-media');
   const pickerDialog = picker?.querySelector<HTMLElement>('[data-picker-dialog]') ?? null;
-  let onPick: ((choice: { imageKey: string; url: string }) => void) | null = null;
+  type Choice = { imageKey: string; url: string; originalName?: string };
+  let onPick: ((choice: Choice) => void) | null = null;
 
-  function openPicker(done: (choice: { imageKey: string; url: string }) => void): void {
+  function openPicker(done: (choice: Choice) => void): void {
     const open = picker?.querySelector<HTMLElement>('[data-picker-open]');
     if (!open) return;
     onPick = done;
@@ -504,17 +616,27 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
   }
 
   pickerDialog?.addEventListener('media:selected', (event) => {
-    const detail = (event as CustomEvent<{ imageKey?: unknown; url?: unknown }>).detail;
+    const detail = (event as CustomEvent<{ imageKey?: unknown; url?: unknown; originalName?: unknown }>).detail;
     if (typeof detail?.imageKey === 'string' && typeof detail.url === 'string') {
       urls.set(detail.imageKey, detail.url);
-      onPick?.({ imageKey: detail.imageKey, url: detail.url });
+      onPick?.({
+        imageKey: detail.imageKey,
+        url: detail.url,
+        originalName: typeof detail.originalName === 'string' ? detail.originalName : undefined,
+      });
     }
     onPick = null;
   });
 
+  // The rich-text "Insert image". The stored text uses the root-relative `/images/<key>` address a page body has always
+  // used (the storefront turns it into the delivery URL), and the owner is asked for the description (alt text).
   root.addEventListener('ve:pick-image', (event) => {
-    const done = (event as CustomEvent<{ done?: (url: string) => void }>).detail?.done;
-    if (typeof done === 'function') openPicker((choice) => done(choice.url));
+    const done = (event as CustomEvent<{ done?: (url: string, description?: string) => void }>).detail?.done;
+    if (typeof done !== 'function') return;
+    openPicker((choice) => {
+      const asked = window.prompt('Describe this image for screen readers:', '');
+      done(`/images/${choice.imageKey}`, asked ?? '');
+    });
   });
 
   function setImage(box: Element, key: string): void {
@@ -560,6 +682,11 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
     }
     if (target.closest('[data-ve-add-open]')) {
       setScreen('add');
+      return;
+    }
+    if (target.closest('[data-ve-meta-open]')) {
+      select(null);
+      setScreen('meta');
       return;
     }
     const add = target.closest<HTMLElement>('[data-ve-add-type]');
@@ -670,6 +797,9 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
   document.addEventListener('keydown', (event) => {
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
+    // In a page's own text fields (title, slug, search text) Ctrl+Z is the browser's own undo of that field.
+    const inMeta = event.target instanceof Element && event.target.closest('[data-ve-meta]') !== null;
+    if (mod && (key === 'z' || key === 'y') && inMeta) return;
     if (mod && key === 'z') {
       event.preventDefault();
       if (event.shiftKey) doRedo();
@@ -682,12 +812,13 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
       void saveNow();
     } else if (event.key === 'Escape') {
       closeMenus();
-      if (side.dataset.screen === 'add') select(null);
+      if (side.dataset.screen === 'add' || side.dataset.screen === 'meta') select(null);
     }
   });
 
   window.addEventListener('beforeunload', (event) => {
-    if (state === 'error') event.preventDefault();
+    // A page or post is not autosaved, so unsaved work there also asks before the tab closes.
+    if (state === 'error' || (asForm && (state === 'dirty' || state === 'saving'))) event.preventDefault();
   });
 
   // ---- form submit, publish dialog, preview size ----
@@ -698,6 +829,9 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
     if (submitter instanceof HTMLButtonElement && submitter.value === 'publish') void publish();
     else void saveNow();
   });
+
+  // Carry the words under the Published switch (set by the server) forward as soon as the script starts.
+  syncPublishedText();
 
   const dialog = root.querySelector<HTMLDialogElement>('#publish-dialog');
   root.querySelector('[data-open-publish]')?.addEventListener('click', () => dialog?.showModal());

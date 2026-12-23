@@ -17,9 +17,11 @@ interface Props {
   imageBase: string;
   /** Omit for the theme-wide settings; give a section id for one section's fields. */
   sectionId?: string;
+  /** Longest text block value. Omit for the home page; a page or post passes its own, larger limit. */
+  maxRichText?: number;
 }
 
-const { fields, values, manifest, categories, imageBase, sectionId } = Astro.props;
+const { fields, values, manifest, categories, imageBase, sectionId, maxRichText } = Astro.props;
 ---
 
 <div class="ve-fieldset">
@@ -28,10 +30,11 @@ const { fields, values, manifest, categories, imageBase, sectionId } = Astro.pro
       <ThemeField
         field={field}
         name={sectionId ? sectionFieldName(sectionId, field.id) : settingName(field.id)}
-        value={displayValue(field, values[field.id], manifest)}
+        value={displayValue(field, values[field.id], manifest, maxRichText)}
         manifest={manifest}
         categories={categories}
         imageBase={imageBase}
+        maxRichText={maxRichText}
         compact={!sectionId && field.type === 'color'}
         visual
       />

@@ -31,10 +31,10 @@ function formatSize(bytes: number | null): string | null {
 ---
 
 <AdminLayout title="Media" active="media">
-  <div class="mb-8 flex flex-wrap items-center justify-between gap-4">
+  <div class="ph">
     <div>
-      <h1 class="font-serif text-3xl tracking-tight">Media</h1>
-      <p class="mt-1 text-sm text-gray-500">
+      <h1>Media</h1>
+      <p class="sub">
         {total} file{total === 1 ? '' : 's'}. Deleting here removes the file everywhere —
         it is refused while anything still uses it.
       </p>
@@ -53,7 +53,7 @@ function formatSize(bytes: number | null): string | null {
     method="post"
     action={adminApiPath('/media')}
     enctype="multipart/form-data"
-    class="mb-8 flex flex-wrap items-center gap-3 rounded-md border border-line p-4"
+    class="card af-card mb-8 flex flex-wrap items-center gap-3 p-4"
   >
     <input
       type="file"
@@ -61,14 +61,9 @@ function formatSize(bytes: number | null): string | null {
       accept="image/jpeg,image/png,image/webp,image/gif"
       multiple
       required
-      class="block w-full text-sm text-gray-600 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-brand file:px-4 file:py-2 file:text-xs file:font-medium file:uppercase file:tracking-wider file:text-white hover:file:bg-brand-hover sm:w-auto"
+      class="block w-full text-sm text-gray-600 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-brand file:px-4 file:py-2.5 file:text-sm file:font-semibold file:text-white hover:file:bg-brand-hover sm:w-auto"
     />
-    <button
-      type="submit"
-      class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover"
-    >
-      Upload
-    </button>
+    <button type="submit" class="btn btn-p">Upload</button>
     <span class="text-xs text-gray-500">JPEG, PNG, WebP, or GIF. Max 5 MB each.</span>
   </form>
 
@@ -132,7 +127,7 @@ function formatSize(bytes: number | null): string | null {
                 <button
                   type="button"
                   data-copy-url={url}
-                  class="text-xs uppercase tracking-widest text-gray-500 hover:text-brand"
+                  class="af-link"
                 >
                   Copy URL
                 </button>
@@ -141,7 +136,7 @@ function formatSize(bytes: number | null): string | null {
                     <input type="hidden" name="_action" value="delete" />
                     <button
                       type="submit"
-                      class="text-xs uppercase tracking-widest text-red-600 hover:text-red-700"
+                      class="af-link af-link-d"
                     >
                       Delete
                     </button>

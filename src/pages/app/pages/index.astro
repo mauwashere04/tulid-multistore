@@ -18,14 +18,13 @@ const formatDate = (iso: string) => dateFmt.format(new Date(`${iso.replace(' ', 
 ---
 
 <AdminLayout title="Pages" active="pages">
-  <div class="mb-8 flex items-center justify-between">
-    <h1 id="pages" class="font-serif text-3xl tracking-tight">Pages</h1>
-    <a
-      href={adminPath('/pages/new')}
-      class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover"
-    >
-      New page
-    </a>
+  <div class="ph">
+    <div>
+      <h1 id="pages">Pages</h1>
+    </div>
+    <div class="acts">
+      <a href={adminPath('/pages/new')} class="btn btn-p">New page</a>
+    </div>
   </div>
 
   {
@@ -42,7 +41,7 @@ const formatDate = (iso: string) => dateFmt.format(new Date(`${iso.replace(' ', 
       <div class="sm:overflow-x-auto">
         <table class="admin-table w-full text-left text-sm sm:min-w-[40rem]">
           <thead>
-            <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
+            <tr class="border-b border-line af-th">
               <th class="py-3 pr-4 font-normal">Title</th>
               <th class="py-3 pr-4 font-normal">URL</th>
               <th class="py-3 pr-4 font-normal">Status</th>
@@ -76,14 +75,14 @@ const formatDate = (iso: string) => dateFmt.format(new Date(`${iso.replace(' ', 
                         href={`/pages/${page.slug}`}
                         target="_blank"
                         rel="noopener"
-                        class="text-xs uppercase tracking-widest text-gray-500 hover:text-brand"
+                        class="af-link"
                       >
                         View
                       </a>
                     )}
                     <a
                       href={adminPath(`/pages/${page.public_id}/edit`)}
-                      class="text-xs uppercase tracking-widest text-gray-500 hover:text-brand"
+                      class="af-link"
                     >
                       Edit
                     </a>
@@ -99,7 +98,7 @@ const formatDate = (iso: string) => dateFmt.format(new Date(`${iso.replace(' ', 
                       <input type="hidden" name="_action" value="delete" />
                       <button
                         type="submit"
-                        class="text-xs uppercase tracking-widest text-red-600 hover:text-red-700"
+                        class="af-link af-link-d"
                       >
                         Delete
                       </button>

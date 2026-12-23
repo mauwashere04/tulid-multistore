@@ -18,9 +18,11 @@ interface Props {
   manifest: ThemeManifest;
   categories: { slug: string; name: string }[];
   imageBase: string;
+  /** Longest text block value; see EditorSettingsPanel. */
+  maxRichText?: number;
 }
 
-const { sections, sectionTypes, manifest, categories, imageBase } = Astro.props;
+const { sections, sectionTypes, manifest, categories, imageBase, maxRichText } = Astro.props;
 
 const ICONS: Record<string, string> = {
   hero: '<rect x="3" y="5" width="18" height="11" rx="1.5"/><path d="M7 20h6"/>',
@@ -96,6 +98,7 @@ const items = [
               categories={categories}
               imageBase={imageBase}
               sectionId={item.id}
+              maxRichText={maxRichText}
             />
           </div>
         </Wrapper>

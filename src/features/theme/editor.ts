@@ -298,8 +298,9 @@ export function readPageSectionsForm(
   uploads: ReadonlyMap<string, string | null>,
   op: EditorOp,
   maxRichText: number,
+  mediaKeys: ReadonlySet<string> = new Set(),
 ): { sections: SectionInstance[]; rejected: string[] } {
   const rejected: string[] = [];
-  const ctx: ReadContext = { form, manifest, collections, uploads, rejected, maxRichText, mediaKeys: new Set() };
+  const ctx: ReadContext = { form, manifest, collections, uploads, rejected, maxRichText, mediaKeys };
   return { sections: readSectionList(ctx, previous, op), rejected };
 }

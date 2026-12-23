@@ -1,6 +1,10 @@
 ---
 export const prerender = false;
 import AdminLayout from '../../layouts/AdminLayout.astro';
+import Alert from '../../components/sp/Alert.astro';
+import FormCard from '../../components/sp/FormCard.astro';
+import FieldGrid from '../../components/sp/FieldGrid.astro';
+import ActionBar from '../../components/sp/ActionBar.astro';
 import { formatDate } from '../../config';
 import { listUsers } from '../../features/auth/users';
 import { listPendingInvites } from '../../features/auth/links';
@@ -18,35 +22,40 @@ const manageable = (role: string) => isPlatform || role === 'staff';
 ---
 
 <AdminLayout title="Users" active="users">
-  <div class="mb-8 flex items-center justify-between">
-    <h1 class="font-serif text-3xl tracking-tight">Users</h1>
+  <div class="af-page">
+  <div class="ph">
+    <div>
+      <h1>Users</h1>
+    </div>
   </div>
 
-  {notice && <p class="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p>}
-  {error && <p class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+  {notice && <Alert tone="success">{notice}</Alert>}
+  {error && <Alert tone="error">{error}</Alert>}
 
-  <form method="POST" action={adminApiPath('/users')} class="mb-10 flex flex-wrap items-end gap-3">
+  <form method="POST" action={adminApiPath('/users')} class="af-stack mb-10">
     <input type="hidden" name="_action" value="invite" />
-    <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">
-      Email
-      <input type="email" name="email" required class="w-72 rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal" />
-    </label>
-    <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">
-      Role
-      <select name="role" class="rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal">
-        <option value="staff">Staff (orders and stock)</option>
-        {isPlatform && <option value="owner">Owner</option>}
-      </select>
-    </label>
-    <button type="submit" class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">
-      Send invitation
-    </button>
+    <FormCard title="Invite someone">
+      <FieldGrid>
+        <label class="f">
+          <span class="lb">Email</span>
+          <input class="in" type="email" name="email" required />
+        </label>
+        <label class="f">
+          <span class="lb">Role</span>
+          <select class="sel" name="role">
+            <option value="staff">Staff (orders and stock)</option>
+            {isPlatform && <option value="owner">Owner</option>}
+          </select>
+        </label>
+      </FieldGrid>
+    </FormCard>
+    <ActionBar saveLabel="Send invitation" savePrimary />
   </form>
 
   <div class="sm:overflow-x-auto">
     <table class="admin-table w-full text-left text-sm sm:min-w-[40rem]">
       <thead>
-        <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
+        <tr class="border-b border-line af-th">
           <th class="py-3 pr-4 font-normal">Email</th>
           <th class="py-3 pr-4 font-normal">Role</th>
           <th class="py-3 pr-4 font-normal">Status</th>
@@ -63,30 +72,30 @@ const manageable = (role: string) => isPlatform || role === 'staff';
               <td data-label="Status" class="py-3 pr-4">{u.status}</td>
               <td data-label="Last sign-in" class="py-3 pr-4">{u.last_login_at ? formatDate(u.last_login_at) : '—'}</td>
               <td data-label="" class="py-3 text-right">
-                <div class="flex flex-wrap justify-end gap-3 text-xs uppercase tracking-widest">
+                <div class="flex flex-wrap justify-end gap-3">
                   {(manageable(u.role) || u.id === admin.id) && (
                     <form method="POST" action={adminApiPath('/users')}>
                       <input type="hidden" name="_action" value="revoke_sessions" />
                       <input type="hidden" name="user_id" value={u.id} />
-                      <button type="submit" class="text-gray-500 hover:text-brand">Sign out everywhere</button>
+                      <button type="submit" class="af-link">Sign out everywhere</button>
                     </form>
                   )}
                   {manageable(u.role) && u.id !== admin.id && (
                     <form method="POST" action={adminApiPath('/users')}>
                       <input type="hidden" name="_action" value={u.status === 'active' ? 'disable' : 'enable'} />
                       <input type="hidden" name="user_id" value={u.id} />
-                      <button type="submit" class="text-red-600 hover:underline">{u.status === 'active' ? 'Disable' : 'Enable'}</button>
+                      <button type="submit" class="af-link af-link-d">{u.status === 'active' ? 'Disable' : 'Enable'}</button>
                     </form>
                   )}
                   {isPlatform && u.role !== 'platform' && (
                     <form method="POST" action={adminApiPath('/users')} class="flex items-center gap-2">
                       <input type="hidden" name="_action" value="set_role" />
                       <input type="hidden" name="user_id" value={u.id} />
-                      <select name="role" class="rounded border border-gray-300 px-1 py-0.5 normal-case tracking-normal">
+                      <select name="role" class="sel af-w-auto">
                         <option value="staff" selected={u.role === 'staff'}>staff</option>
                         <option value="owner" selected={u.role === 'owner'}>owner</option>
                       </select>
-                      <button type="submit" class="text-accent hover:underline">Set role</button>
+                      <button type="submit" class="af-link">Set role</button>
                     </form>
                   )}
                 </div>
@@ -101,7 +110,7 @@ const manageable = (role: string) => isPlatform || role === 'staff';
     </table>
   </div>
 
-  <h2 class="mb-3 mt-10 text-sm font-semibold uppercase tracking-widest text-gray-500">Pending invitations</h2>
+  <h2 class="af-eyebrow mt-10">Pending invitations</h2>
   <ul class="space-y-2 text-sm">
     {
       invites.map((i) => (
@@ -111,7 +120,7 @@ const manageable = (role: string) => isPlatform || role === 'staff';
             <form method="POST" action={adminApiPath('/users')}>
               <input type="hidden" name="_action" value="revoke_invite" />
               <input type="hidden" name="nonce" value={i.nonce} />
-              <button type="submit" class="text-xs uppercase tracking-widest text-red-600 hover:underline">Revoke</button>
+              <button type="submit" class="af-link af-link-d">Revoke</button>
             </form>
           )}
         </li>
@@ -119,4 +128,5 @@ const manageable = (role: string) => isPlatform || role === 'staff';
     }
     {invites.length === 0 && <li class="text-gray-400">None.</li>}
   </ul>
+  </div>
 </AdminLayout>

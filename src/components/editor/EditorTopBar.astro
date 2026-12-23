@@ -1,10 +1,15 @@
 ---
 import Badge from '../sp/Badge.astro';
+import SwitchField from '../sp/SwitchField.astro';
 
 /**
- * The visual editor's top bar: Exit, the document name, the Draft badge, Desktop / Mobile, the saved state, undo and
- * redo, Preview and Publish. The Edit / Preview switch for phones sits directly below it. Rendered inside the editor
- * form; the editor script drives the buttons.
+ * The visual editor's top bar: Exit, the document name, Desktop / Mobile, the saved state, undo and redo, and the
+ * publishing controls. The Edit / Preview switch for phones sits directly below it. Rendered inside the editor form; the
+ * editor script drives the buttons.
+ *
+ * Two variants. The theme draft shows a Draft badge, a Preview link and a Publish button that opens the publish dialog.
+ * A page or blog post (M8C part C) is the one bar of its screen: a Published switch with its status text, Save, Preview
+ * (opens the preview in a new tab) and "Save and publish". There is no second bar at the bottom of those screens.
  */
 interface Props {
   name: string;
@@ -12,16 +17,23 @@ interface Props {
   previewHref: string;
   savedText: string;
   publishLabel: string;
+  kind?: 'theme' | 'page' | 'post';
+  /** Content variant: the Published switch's starting state. */
+  published?: boolean;
+  /** Content variant: asked before "Save and publish" while the document is still hidden. */
+  publishConfirm?: string;
 }
 
-const { name, exitHref, previewHref, savedText, publishLabel } = Astro.props;
+const { name, exitHref, previewHref, savedText, publishLabel, kind = 'theme', published = false, publishConfirm } = Astro.props;
+const content = kind !== 'theme';
+const noun = kind === 'post' ? 'post' : 'page';
 ---
 
-<header class="sp-editor-bar ve-bar">
+<header class:list={['sp-editor-bar', 've-bar', { 'af-tb': content }]}>
   <div class="sp-editor-left">
     <a class="btn btn-s btn-sm" href={exitHref}><span aria-hidden="true">&larr; </span><span class="sp-exit-word">Exit</span></a>
-    <h1>{name}</h1>
-    <Badge tone="wa">Draft</Badge>
+    <h1 data-ve-title data-fallback={`Untitled ${noun}`}>{name}</h1>
+    {!content && <Badge tone="wa">Draft</Badge>}
   </div>
   <div class="sp-segmented sp-editor-size" role="group" aria-label="Preview size">
     <button type="button" aria-pressed="true" data-editor-frame="desktop">Desktop</button>
@@ -37,8 +49,31 @@ const { name, exitHref, previewHref, savedText, publishLabel } = Astro.props;
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>
       </button>
     </span>
-    <a class="btn btn-s btn-sm sp-editor-preview" href={previewHref}>Preview</a>
-    <button type="button" class="btn btn-p" data-open-publish>{publishLabel}</button>
+    {
+      content ? (
+        <>
+          <div class="af-pub af-tb-pub" data-ve-meta>
+            <SwitchField id="ve-published" name="published" value="on" checked={published} labelledby="ve-published-l" describedby="ve-published-s" />
+            <div class="af-pub-t">
+              <span class="af-pub-l" id="ve-published-l">Published</span>
+              <span class="af-pub-s" id="ve-published-s" data-ve-pub-status data-on="Visible to shoppers" data-off="Hidden draft">
+                {published ? 'Visible to shoppers' : 'Hidden draft'}
+              </span>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-s btn-sm af-tb-btn" name="_op" value="save">Save</button>
+          <a class="btn btn-s btn-sm af-tb-btn" href={previewHref} target="_blank" rel="noopener">Preview</a>
+          <button type="submit" class="btn btn-p af-tb-btn" name="_op" value="publish" data-confirm={published ? undefined : publishConfirm}>
+            {publishLabel}
+          </button>
+        </>
+      ) : (
+        <>
+          <a class="btn btn-s btn-sm sp-editor-preview" href={previewHref}>Preview</a>
+          <button type="button" class="btn btn-p" data-open-publish>{publishLabel}</button>
+        </>
+      )
+    }
   </div>
 </header>
 <div class="sp-editor-switch">

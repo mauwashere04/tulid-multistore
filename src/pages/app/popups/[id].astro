@@ -70,10 +70,15 @@ const formatDate = (utc: string) => dateFmt.format(new Date(`${utc.replace(' ', 
 ---
 
 <AdminLayout title={popup.heading} active="popups">
-  <p class="mb-1 text-xs uppercase tracking-widest text-gray-400">
+  <div class="af-page">
+  <p class="af-eyebrow">
     <a href={adminPath('/popups')} class="hover:text-brand">&larr; Popups</a>
   </p>
-  <h1 class="mb-6 font-serif text-3xl tracking-tight">{popup.heading}</h1>
+  <div class="ph">
+    <div>
+      <h1>{popup.heading}</h1>
+    </div>
+  </div>
 
   {
     flash && (
@@ -102,7 +107,7 @@ const formatDate = (utc: string) => dateFmt.format(new Date(`${utc.replace(' ', 
             Sign-ups <span class="text-base text-gray-500">({total})</span>
           </h2>
           {total > 0 && (
-            <a href={adminPath(`/popups/${publicId}/signups.csv`)} class="rounded-md border border-gray-300 px-4 py-2 text-xs font-medium uppercase tracking-wider text-gray-700 hover:border-brand hover:text-brand">
+            <a href={adminPath(`/popups/${publicId}/signups.csv`)} class="btn btn-s">
               Export CSV
             </a>
           )}
@@ -119,7 +124,7 @@ const formatDate = (utc: string) => dateFmt.format(new Date(`${utc.replace(' ', 
             <div class="sm:overflow-x-auto">
               <table class="admin-table w-full text-left text-sm">
                 <thead>
-                  <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
+                  <tr class="border-b border-line af-th">
                     <th class="py-3 pr-4 font-normal">Email</th>
                     <th class="py-3 font-normal">Signed up</th>
                   </tr>
@@ -139,4 +144,5 @@ const formatDate = (utc: string) => dateFmt.format(new Date(`${utc.replace(' ', 
       </section>
     )
   }
+  </div>
 </AdminLayout>

@@ -62,10 +62,15 @@ const preview = previewPopup(values, imageUrl ? { src: imageUrl, width: null, he
 ---
 
 <AdminLayout title="New popup" active="popups">
-  <p class="mb-1 text-xs uppercase tracking-widest text-gray-400">
+  <div class="af-page">
+  <p class="af-eyebrow">
     <a href={adminPath('/popups')} class="hover:text-brand">&larr; Popups</a>
   </p>
-  <h1 class="mb-6 font-serif text-3xl tracking-tight">New popup</h1>
+  <div class="ph">
+    <div>
+      <h1>New popup</h1>
+    </div>
+  </div>
 
   {
     atLimit ? (
@@ -85,4 +90,5 @@ const preview = previewPopup(values, imageUrl ? { src: imageUrl, width: null, he
       />
     )
   }
+  </div>
 </AdminLayout>

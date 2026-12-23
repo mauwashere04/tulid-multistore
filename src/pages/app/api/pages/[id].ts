@@ -20,7 +20,9 @@ import { stashSeoDraft } from '../../../../features/seo/draft';
 import { saveItemSeo } from '../../../../features/seo/store';
 import { listCategories } from '../../../../features/categories/db';
 import { liveThemeId } from '../../../../features/theme/db';
-import { parseOp, readPageSectionsForm } from '../../../../features/theme/editor';
+import { parseOp, pickedKeys, readPageSectionsForm } from '../../../../features/theme/editor';
+import { findMediaByKeys } from '../../../../features/media/db';
+import { replyFromQuery, wantsJson } from '../../../../features/editor/contentReply';
 import { THEME_IMAGE_PREFIX } from '../../../../features/theme/installs';
 import { getStorage } from '../../../../features/storage';
 import { mediaKeyFor, validateUpload } from '../../../../features/media/upload';
@@ -53,8 +55,17 @@ export const POST: APIRoute = async ({ request, params, redirect, cookies, local
   }
 
   const op = parseOp(form);
-  const back = (query: string) =>
-    redirect(adminPath(`/pages/${publicId}/edit${query}${op.kind === 'add' || op.kind === 'remove' || op.kind === 'move' ? '#sections' : ''}`), 303);
+  const jsonMode = wantsJson(request);
+  const back = (query: string, extra?: { published?: boolean; slug?: string }) => {
+    const target = adminPath(`/pages/${publicId}/edit${query}${op.kind === 'add' || op.kind === 'remove' || op.kind === 'move' ? '#sections' : ''}`);
+    // The visual editor saves in the background and asks for JSON; a plain form post still gets the redirect.
+    if (jsonMode) {
+      return Response.json(replyFromQuery(query, adminPath(`/pages/${publicId}/edit${query.startsWith('?error') ? '' : '?saved=1'}`), extra), {
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
+    return redirect(target, 303);
+  };
 
   const parsed = parsePageForm(form);
   if ('error' in parsed) return back(`?error=${encodeURIComponent(parsed.error)}`);
@@ -85,6 +96,9 @@ export const POST: APIRoute = async ({ request, params, redirect, cookies, local
   const db = tenantDb();
   const manifest = getTheme((await liveThemeId(db)) ?? locals.tenant?.themeId).manifest;
   const collections = new Set((await listCategories(db)).map((category) => category.slug));
+  // Images chosen from the media library arrive as <field>__key; only keys that exist in this store are accepted.
+  const picked = pickedKeys(form);
+  const mediaKeys = new Set((picked.length ? await findMediaByKeys(db, picked) : []).map((item) => item.image_key));
   const { sections, rejected } = readPageSectionsForm(
     form,
     pageSections(existing),
@@ -93,6 +107,7 @@ export const POST: APIRoute = async ({ request, params, redirect, cookies, local
     uploads,
     op,
     PAGE_MAX_TEXT,
+    mediaKeys,
   );
   const sections_json = serializeSections(sections);
 
@@ -131,5 +146,8 @@ export const POST: APIRoute = async ({ request, params, redirect, cookies, local
   ]
     .filter((message): message is string => !!message)
     .join(' ');
-  return back(warning ? `?warning=${encodeURIComponent(warning)}` : '?saved=1');
+  return back(warning ? `?warning=${encodeURIComponent(warning)}` : '?saved=1', {
+    published: (op.kind === 'publish' ? 1 : parsed.data.published) !== 0,
+    slug,
+  });
 };

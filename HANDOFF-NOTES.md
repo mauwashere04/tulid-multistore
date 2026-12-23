@@ -1,5 +1,9 @@
 # Handoff notes (newest first, keep 3, max 60 lines)
 
+## 2026-12-24 — M8C part C pages and blog on the visual editor, one form system (not committed)
+- /app/pages/<id>/edit and /app/blog/<id>/edit use the shared editor; Title, Slug, Layout, Excerpt, Cover, Publish date and Search & sharing are cards behind a "Page settings" / "Post settings" row. Save posts the form with X-Requested-With: ve-fetch and gets JSON back; `_op` values and validators are unchanged. Owner-admin forms use FormCard, FieldGrid, ActionBar and the `af-` block at the end of sp.css.
+- test:changed 191 passed, check 0 errors, build passed. e2e not run. Not visually checked. Check first after deploy: the pages and posts live preview in the Worker, and e2e c7-pages / c8-blog (old DOM selectors). Mau commits and deploys.
+
 ## 2026-12-23 — M8C part B visual editor (not committed)
 - Theme Customize uses a shared visual editor: section list, per-section settings, add-section picker, live preview without a frame reload (POST /app/api/editor/preview), undo and redo, autosave. JSON save mode on api/theme. Library images are saved as `media/` keys. Storefront output for shoppers is unchanged; wrappers and the bridge script appear only in admin preview.
 - test:changed 375 passed, check 0 errors, build passed. e2e:p4 not run. Not visually checked. First thing to check after deploy: the live preview in the Worker (if the render endpoint answers an error the editor falls back to save plus frame reload). Mau commits and deploys.

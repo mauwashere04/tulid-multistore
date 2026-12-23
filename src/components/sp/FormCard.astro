@@ -1,0 +1,22 @@
+---
+// Owner-admin form system (M8C-C): one card with a heading and a body.
+interface Props {
+  title: string;
+  description?: string;
+  id?: string;
+  headingId?: string;
+  class?: string;
+}
+const { title, description, id, headingId, class: extra } = Astro.props;
+const hid = headingId ?? (id ? `${id}-h` : undefined);
+---
+<section class:list={['card', 'af-card', extra]} id={id} aria-labelledby={hid}>
+  <div class="card-h">
+    <h2 id={hid}>{title}</h2>
+    <slot name="actions" />
+  </div>
+  <div class="card-b">
+    {description && <p class="af-desc">{description}</p>}
+    <slot />
+  </div>
+</section>

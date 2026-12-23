@@ -11,6 +11,7 @@ import { markdownExcerpt, extractMediaKeys } from '../pages/markdown';
 import { loadSections } from '../theme/sections';
 import { mediaUrl } from '../media/url';
 import { normalizePageLayout, pageLayoutStyle } from '../pages/layouts';
+import PreviewBridge from '../editor/PreviewBridge.astro';
 import type { Post } from './db';
 
 interface Props {
@@ -52,6 +53,8 @@ const jsonLd = blogPostingJsonLd({
   storeName,
 });
 const headerHtml = postHeaderHtml({ date: post.published_at, coverSrc, coverAlt: '' });
+// Editor-only markup (M8C-C): wrappers with section ids and the preview bridge, only for an admin's preview.
+const preview = Astro.locals.themePreview === true;
 ---
 
 <Layout
@@ -67,7 +70,22 @@ const headerHtml = postHeaderHtml({ date: post.published_at, coverSrc, coverAlt:
 >
   <ContentPage model={{ title: post.title, html: headerHtml, layout, layoutStyle }} />
   <div data-page-sections data-post-sections data-page-layout={layout} style={layoutStyle}>
-    {rendered.map(({ Component, model }) => <Component model={model} />)}
+    {
+      preview ? (
+        <>
+          <div data-ve-root style="display:contents">
+            {rendered.map(({ id, type, Component, model }) => (
+              <div data-ve-section={id} data-ve-type={type}>
+                <Component model={model} />
+              </div>
+            ))}
+          </div>
+          <PreviewBridge />
+        </>
+      ) : (
+        rendered.map(({ Component, model }) => <Component model={model} />)
+      )
+    }
   </div>
   <p class="mt-10 text-xs uppercase tracking-widest" style={layoutStyle}>
     <a href="/blog" class="hover:text-brand">&larr; All posts</a>

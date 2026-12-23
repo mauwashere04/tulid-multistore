@@ -1,55 +1,42 @@
 ---
 import AdminLayout from '../../../layouts/AdminLayout.astro';
+import Alert from '../../../components/sp/Alert.astro';
+import FormCard from '../../../components/sp/FormCard.astro';
+import FieldGrid from '../../../components/sp/FieldGrid.astro';
+import ActionBar from '../../../components/sp/ActionBar.astro';
 import { adminApiPath, adminPath } from '../../../config/addressing';
 
 const error = Astro.url.searchParams.get('error');
 ---
 
 <AdminLayout title="New post" active="blog">
-  <a href={adminPath('/blog')} class="text-sm text-gray-500 hover:text-brand">&larr; Back to blog posts</a>
-  <h1 class="mt-4 mb-6 font-serif text-3xl tracking-tight">New post</h1>
+  <div class="af-page">
+    <a href={adminPath('/blog')} class="af-link">&larr; Back to blog posts</a>
+    <div class="ph">
+      <div>
+        <h1>New post</h1>
+      </div>
+    </div>
 
-  {
-    error && (
-      <p class="mb-6 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-        {error}
-      </p>
-    )
-  }
+    {error && <Alert tone="error">{error}</Alert>}
 
-  {/* Step one of two: this creates an unpublished draft and opens the editor. Media can only be attached to a post
-      that already has an id. */}
-  <form method="POST" action={adminApiPath('/blog')} class="max-w-xl">
-    <label class="block text-xs uppercase tracking-widest text-gray-400">
-      Title
-      <input
-        type="text"
-        name="title"
-        required
-        maxlength="120"
-        autofocus
-        class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
-      />
-    </label>
-
-    <label class="mt-4 block text-xs uppercase tracking-widest text-gray-400">
-      URL slug <span class="normal-case tracking-normal text-gray-400">(optional)</span>
-      <input
-        type="text"
-        name="slug"
-        placeholder="our-first-post"
-        class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
-      />
-      <span class="mt-1 block normal-case tracking-normal text-gray-400">
-        Leave blank to build it from the title. The post will live at /blog/&lt;slug&gt;.
-      </span>
-    </label>
-
-    <button
-      type="submit"
-      class="mt-6 rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover"
-    >
-      Create draft
-    </button>
-  </form>
+    {/* Step one of two: this creates an unpublished draft and opens the editor. Media can only be attached to a post
+        that already has an id. */}
+    <form method="POST" action={adminApiPath('/blog')} class="af-stack">
+      <FormCard title="Post details">
+        <FieldGrid>
+          <label class="f">
+            <span class="lb">Title</span>
+            <input class="in" type="text" name="title" required maxlength="120" autofocus />
+          </label>
+          <label class="f">
+            <span class="lb">URL slug <span class="af-opt">(optional)</span></span>
+            <input class="in" type="text" name="slug" placeholder="our-first-post" />
+            <span class="af-help">Leave blank to build it from the title. The post will live at /blog/&lt;slug&gt;.</span>
+          </label>
+        </FieldGrid>
+      </FormCard>
+      <ActionBar saveLabel="Create draft" savePrimary />
+    </form>
+  </div>
 </AdminLayout>

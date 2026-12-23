@@ -1,6 +1,8 @@
 ---
 import { tenantDb } from '../../features/tenant/context';
 import AdminLayout from '../../layouts/AdminLayout.astro';
+import FormCard from '../../components/sp/FormCard.astro';
+import ActionBar from '../../components/sp/ActionBar.astro';
 import { getConfig } from '../../config';
 import { zonesRequireWeight, type ShippingConfig } from '../../features/shipping/calculator';
 import { countProductsMissingWeight, sampleProductsMissingWeight } from '../../features/shipping/sellability';
@@ -221,22 +223,23 @@ function parseModelForPreview(m: ShippingFormModel): ShippingValidationError[] {
 
 const documentErrors = errorsFor(errors).filter((e) => e.field === 'document' || e.field === 'packageWeight');
 const isFirstSave = parsed.status !== 'valid';
-const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500 ${path}`;
+const label = (path: string) => `af-cap ${path}`;
 ---
 
 <AdminLayout title="Shipping" active="shipping">
-  <div class="mb-8 flex flex-wrap items-end justify-between gap-4">
+  <div class="af-page">
+  <div class="ph">
     <div>
-      <h1 id="shipping-rates" class="font-serif text-3xl tracking-tight">Shipping</h1>
-      <p class="mt-2 text-sm text-gray-500">
+      <h1 id="shipping-rates">Shipping</h1>
+      <p class="sub">
         Zones, rates, and free-shipping thresholds. Amounts are in {currency.toUpperCase()};
         weights are entered in <strong>{unit}</strong> and stored in grams — change the unit in{' '}
         <a href={adminPath('/settings')} class="underline hover:text-brand">Settings</a>.
       </p>
     </div>
-    <a href="/cart" class="text-xs uppercase tracking-widest text-gray-500 hover:text-brand">
-      View cart checkout &rarr;
-    </a>
+    <div class="acts">
+      <a href="/cart" class="af-link">View cart checkout &rarr;</a>
+    </div>
   </div>
 
   {saved && (
@@ -273,12 +276,12 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
     </p>
   )}
 
-  <form method="POST" class="space-y-8">
+  <form method="POST" class="af-stack">
     <input type="hidden" name="revision" value={model.revision} />
     {invalidFingerprint && <input type="hidden" name="fingerprint" value={invalidFingerprint} />}
     <input type="hidden" name="zone_order" value={model.zones.map((z) => z.token).join(',')} />
 
-    <section class="rounded-md border border-line bg-white/60 p-4">
+    <FormCard title="Shipping">
       <label class="flex items-center gap-3 text-sm">
         <input type="checkbox" name="enabled" value="1" checked={model.enabled} class="size-4" />
         <span><strong class="font-semibold">Offer shipping</strong> — collect an address and charge for delivery.</span>
@@ -291,7 +294,7 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
             name="package_weight"
             value={model.packageWeightValue}
             inputmode="decimal"
-            class="mt-1 w-32 rounded border border-line px-2 py-1 text-sm"
+            class="in af-w-32 mt-1"
           />
         </label>
         <p class="text-xs text-gray-500">
@@ -301,10 +304,10 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
       {documentErrors.map((e) => (
         <p class="mt-3 text-sm text-red-700">{e.message}</p>
       ))}
-    </section>
+    </FormCard>
 
     {model.zones.map((zone, zoneIndex) => (
-      <section class="rounded-md border border-line bg-white/60 p-4">
+      <FormCard title={zone.name || `Zone ${zoneIndex + 1}`}>
         <input type="hidden" name={`zone[${zone.token}][rate_order]`} value={zone.rates.map((r) => r.token).join(',')} />
         <div class="flex flex-wrap items-end justify-between gap-3">
           <label class="block flex-1">
@@ -314,13 +317,13 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
               name={`zone[${zone.token}][name]`}
               value={zone.name}
               maxlength={SHIPPING_LIMITS.zoneName}
-              class="mt-1 w-full rounded border border-line px-2 py-1 text-sm"
+              class="in mt-1"
             />
           </label>
-          <div class="flex gap-2 text-xs uppercase tracking-widest">
-            <button name="_action" value={`move_zone:${zone.token}:up`} class="text-gray-500 hover:text-brand" disabled={zoneIndex === 0}>Up</button>
-            <button name="_action" value={`move_zone:${zone.token}:down`} class="text-gray-500 hover:text-brand" disabled={zoneIndex === model.zones.length - 1}>Down</button>
-            <button name="_action" value={`remove_zone:${zone.token}`} class="text-red-600 hover:text-red-800">Remove zone</button>
+          <div class="flex gap-3">
+            <button name="_action" value={`move_zone:${zone.token}:up`} class="af-link" disabled={zoneIndex === 0}>Up</button>
+            <button name="_action" value={`move_zone:${zone.token}:down`} class="af-link" disabled={zoneIndex === model.zones.length - 1}>Down</button>
+            <button name="_action" value={`remove_zone:${zone.token}`} class="af-link af-link-d">Remove zone</button>
           </div>
         </div>
         {errorsFor(errors, zoneIndex).map((e) => (
@@ -334,7 +337,7 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
               name={`zone[${zone.token}][countries][]`}
               multiple
               size="6"
-              class="mt-1 w-full rounded border border-line px-2 py-1 text-sm"
+              class="in af-multi mt-1"
             >
               <option value="*" selected={zone.countries.includes('*')}>Rest of world</option>
               {countries.map((c) => (
@@ -357,7 +360,7 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
               name={`zone[${zone.token}][free_over]`}
               value={zone.freeOverValue}
               inputmode="decimal"
-              class="mt-1 w-full rounded border border-line px-2 py-1 text-sm"
+              class="in mt-1"
             />
             <span class="mt-1 block text-xs text-gray-500">Blank disables it.</span>
           </label>
@@ -374,14 +377,14 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
                     name={`zone[${zone.token}][rate][${rate.token}][label]`}
                     value={rate.label}
                     maxlength={SHIPPING_LIMITS.rateLabel}
-                    class="mt-1 w-40 rounded border border-line px-2 py-1 text-sm"
+                    class="in af-w-40 mt-1"
                   />
                 </label>
                 <label class="block">
                   <span class={label('')}>Pricing</span>
                   <select
                     name={`zone[${zone.token}][rate][${rate.token}][mode]`}
-                    class="mt-1 rounded border border-line px-2 py-1 text-sm"
+                    class="sel mt-1 af-w-auto"
                   >
                     <option value="flat" selected={rate.mode === 'flat'}>Flat price</option>
                     <option value="weight" selected={rate.mode === 'weight'}>By order weight</option>
@@ -396,14 +399,14 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
                       name={`zone[${zone.token}][rate][${rate.token}][amount]`}
                       value={rate.amountValue}
                       inputmode="decimal"
-                      class="mt-1 w-28 rounded border border-line px-2 py-1 text-sm"
+                      class="in af-w-28 mt-1"
                     />
                   </label>
                 )}
                 <button
                   name="_action"
                   value={`remove_rate:${zone.token}:${rate.token}`}
-                  class="ml-auto text-xs uppercase tracking-widest text-red-600 hover:text-red-800"
+                  class="af-link af-link-d ml-auto"
                 >
                   Remove rate
                 </button>
@@ -430,7 +433,7 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
                           value={band.upToValue}
                           disabled={band.noMax}
                           inputmode="decimal"
-                          class="mt-1 w-28 rounded border border-line px-2 py-1 text-sm disabled:bg-gray-100"
+                          class="in af-w-28 mt-1"
                         />
                       </label>
                       {bandIndex === rate.bands.length - 1 && (
@@ -452,13 +455,13 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
                           name={`zone[${zone.token}][rate][${rate.token}][band][${band.token}][amount]`}
                           value={band.amountValue}
                           inputmode="decimal"
-                          class="mt-1 w-28 rounded border border-line px-2 py-1 text-sm"
+                          class="in af-w-28 mt-1"
                         />
                       </label>
                       <button
                         name="_action"
                         value={`remove_band:${zone.token}:${rate.token}:${band.token}`}
-                        class="pb-1 text-xs uppercase tracking-widest text-red-600 hover:text-red-800"
+                        class="af-link af-link-d pb-1"
                       >
                         Remove
                       </button>
@@ -470,7 +473,7 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
                   <button
                     name="_action"
                     value={`add_band:${zone.token}:${rate.token}`}
-                    class="text-xs uppercase tracking-widest text-gray-500 hover:text-brand"
+                    class="af-link"
                   >
                     + Add band
                   </button>
@@ -481,33 +484,27 @@ const label = (path: string) => `text-xs uppercase tracking-widest text-gray-500
           <button
             name="_action"
             value={`add_rate:${zone.token}`}
-            class="text-xs uppercase tracking-widest text-gray-500 hover:text-brand"
+            class="af-link"
           >
             + Add rate
           </button>
         </div>
-      </section>
+      </FormCard>
     ))}
 
-    <div class="flex flex-wrap items-center gap-4">
-      <button
-        name="_action"
-        value={parsed.status === 'invalid' ? 'replace' : 'save'}
-        class="rounded bg-brand px-5 py-2 text-sm font-medium text-white transition hover:opacity-90"
-      >
-        {parsed.status === 'invalid' ? 'Replace invalid configuration' : 'Save shipping'}
-      </button>
-      <button
-        name="_action"
-        value="add_zone"
-        class="text-xs uppercase tracking-widest text-gray-500 hover:text-brand"
-      >
-        + Add zone
-      </button>
-      <p class="text-xs text-gray-500">
-        Stripe shows the rates for the country chosen in the cart; the final address is confirmed
-        on its hosted page. Other rails collect the address before payment.
-      </p>
-    </div>
+    <p class="af-help">
+      Stripe shows the rates for the country chosen in the cart; the final address is confirmed
+      on its hosted page. Other rails collect the address before payment.
+    </p>
+
+    <ActionBar
+      saveLabel={parsed.status === 'invalid' ? 'Replace invalid configuration' : 'Save shipping'}
+      saveName="_action"
+      saveValue={parsed.status === 'invalid' ? 'replace' : 'save'}
+      savePrimary
+    >
+      <button name="_action" value="add_zone" class="btn btn-s">+ Add zone</button>
+    </ActionBar>
   </form>
+  </div>
 </AdminLayout>

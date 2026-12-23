@@ -1,0 +1,10 @@
+---
+// Owner-admin form system (M8C-C): two columns from 768px, one below.
+interface Props {
+  class?: string;
+}
+const { class: extra } = Astro.props;
+---
+<div class:list={['af-grid', extra]}>
+  <slot />
+</div>

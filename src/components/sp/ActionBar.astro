@@ -1,0 +1,94 @@
+---
+// Owner-admin form system (M8C-C): the sticky bottom bar of a standalone
+// owner-admin form. Left: optional Published switch and its status text.
+// Right: Save, optional Preview, optional primary Publish / Save and publish.
+// The pages and blog editors do not use this bar; they use the editor's top bar.
+import SwitchField from './SwitchField.astro';
+
+interface Props {
+  // Published switch. Leave `switchName` out for forms that have no such state.
+  switchName?: string;
+  switchId?: string;
+  switchLabel?: string;
+  published?: boolean;
+  statusOn?: string;
+  statusOff?: string;
+  // Buttons
+  saveLabel?: string;
+  saveName?: string;
+  saveValue?: string;
+  /** A form whose only action creates something (Create draft, Add user): that one button is the primary one. */
+  savePrimary?: boolean;
+  previewHref?: string;
+  previewLabel?: string;
+  publishLabel?: string;
+  publishName?: string;
+  publishValue?: string;
+  publishConfirm?: string;
+  // Extra left-hand note (for example "Unsaved changes").
+  note?: string;
+}
+const {
+  switchName,
+  switchId = 'af-published',
+  switchLabel = 'Published',
+  published = false,
+  statusOn = 'Visible to shoppers',
+  statusOff = 'Hidden draft',
+  saveLabel = 'Save',
+  saveName,
+  saveValue,
+  savePrimary = false,
+  previewHref,
+  previewLabel = 'Preview',
+  publishLabel,
+  publishName,
+  publishValue,
+  publishConfirm,
+  note,
+} = Astro.props;
+const lid = `${switchId}-l`;
+const sid = `${switchId}-s`;
+---
+<div class="af-bar" data-af-bar>
+  <div class="af-bar-l">
+    {switchName && (
+      <div class="af-pub">
+        <SwitchField id={switchId} name={switchName} value="on" checked={published} labelledby={lid} describedby={sid} />
+        <div class="af-pub-t">
+          <span class="af-pub-l" id={lid}>{switchLabel}</span>
+          <span class="af-pub-s" id={sid} data-af-status data-on={statusOn} data-off={statusOff}>{published ? statusOn : statusOff}</span>
+        </div>
+      </div>
+    )}
+    {note && <span class="af-note">{note}</span>}
+    <slot name="left" />
+  </div>
+  <div class="af-bar-r">
+    <button type="submit" class:list={['btn', savePrimary ? 'btn-p' : 'btn-s']} name={saveName} value={saveValue}>{saveLabel}</button>
+    {previewHref && <a href={previewHref} class="btn btn-s" target="_blank" rel="noopener">{previewLabel}</a>}
+    <slot />
+    {publishLabel && (
+      <button type="submit" class="btn btn-p" name={publishName} value={publishValue} data-confirm={publishConfirm}>{publishLabel}</button>
+    )}
+  </div>
+</div>
+<script>
+    document.querySelectorAll<HTMLElement>('[data-af-bar]').forEach((bar) => {
+      const input = bar.querySelector<HTMLInputElement>('input[role="switch"]');
+      const status = bar.querySelector<HTMLElement>('[data-af-status]');
+      if (!input || !status) return;
+      const sync = () => {
+        status.textContent = (input.checked ? status.dataset.on : status.dataset.off) ?? '';
+      };
+      input.addEventListener('change', sync);
+    });
+  </script>
+<script>
+    document.querySelectorAll<HTMLElement>('[data-af-bar] [data-confirm]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        const msg = btn.getAttribute('data-confirm');
+        if (msg && !window.confirm(msg)) e.preventDefault();
+      });
+    });
+  </script>

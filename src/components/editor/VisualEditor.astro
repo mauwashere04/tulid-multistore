@@ -36,39 +36,70 @@ interface Props {
   atMaxSections: boolean;
   notice?: string | null;
   error?: string | null;
+  /** Page or post: a save that worked but left something unchanged. */
+  warning?: string | null;
+  /** Page or post: the Published switch's starting state. */
+  published?: boolean;
+  /** Page or post: asked before "Save and publish" while the document is hidden. */
+  publishConfirm?: string;
+  /** Longest text block value. Omit for the home page; a page or post passes its own, larger limit. */
+  maxRichText?: number;
 }
 
-const { adapter, doc, manifest, installId, formAction, exitHref, previewHref, savedText, categories, imageBase, tab, tabHrefs, atMaxSections, notice, error } = Astro.props;
+const { adapter, doc, manifest, installId, formAction, exitHref, previewHref, savedText, categories, imageBase, tab, tabHrefs, atMaxSections, notice, error, warning, published = false, publishConfirm, maxRichText } = Astro.props;
 
 const boot = JSON.stringify({ adapter, installId, doc, imageBase }).replace(/</g, '\\u003c');
+// A page or blog post (M8C part C): one bar with the Published switch, no tabs, no publish dialog, no hidden theme fields.
+const content = adapter.kind !== 'theme';
+const noun = adapter.kind === 'post' ? 'post' : 'page';
 ---
 
-<form class="sp-shell ve-root" method="POST" action={formAction} enctype="multipart/form-data" data-theme-form data-ve-root>
+<form class="sp-shell ve-root" method="POST" action={formAction} enctype="multipart/form-data" data-theme-form={content ? undefined : ''} data-ve-root data-ve-kind={adapter.kind}>
   <script is:inline>document.currentScript.parentElement.setAttribute('data-ve-js', '');</script>
-  <input type="hidden" name="_action" value="save" />
-  <input type="hidden" name="install" value={installId} />
-  <input type="hidden" name="return_to" value="/theme/editor" />
+  {
+    !content && (
+      <>
+        <input type="hidden" name="_action" value="save" />
+        <input type="hidden" name="install" value={installId} />
+        <input type="hidden" name="return_to" value="/theme/editor" />
+      </>
+    )
+  }
   <button type="submit" name="_op" value="save" tabindex="-1" aria-hidden="true" class="vh">Save</button>
 
-  <EditorTopBar name={doc.name} exitHref={exitHref} previewHref={previewHref} savedText={savedText} publishLabel={adapter.labels.publish} />
+  <EditorTopBar
+    name={doc.name}
+    exitHref={exitHref}
+    previewHref={previewHref}
+    savedText={savedText}
+    publishLabel={adapter.labels.publish}
+    kind={adapter.kind}
+    published={published}
+    publishConfirm={publishConfirm}
+  />
 
   {notice && <Alert tone="success">{notice}</Alert>}
+  {warning && <Alert tone="warning">{warning}</Alert>}
   {error && <Alert tone="error">{error}</Alert>}
 
   <div class="sp-editor-body ve-body">
     <aside class="sp-editor-side ve-side" data-ve-side data-screen="list" data-tab={tab}>
-      <nav class="sp-editor-tabs" aria-label="Editor panels">
-        <a href={tabHrefs.sections} data-ve-tab="sections" aria-current={tab === 'sections' ? 'page' : undefined}>{adapter.labels.sectionsTab}</a>
-        <a href={tabHrefs.settings} data-ve-tab="settings" aria-current={tab === 'settings' ? 'page' : undefined}>{adapter.labels.settingsTab}</a>
-      </nav>
+      {
+        !content && (
+          <nav class="sp-editor-tabs" aria-label="Editor panels">
+            <a href={tabHrefs.sections} data-ve-tab="sections" aria-current={tab === 'sections' ? 'page' : undefined}>{adapter.labels.sectionsTab}</a>
+            <a href={tabHrefs.settings} data-ve-tab="settings" aria-current={tab === 'settings' ? 'page' : undefined}>{adapter.labels.settingsTab}</a>
+          </nav>
+        )
+      }
       <p class="ve-notice" data-ve-notice role="alert" hidden></p>
 
       <div class="sp-editor-pane ve-pane" data-pane="sections" hidden={tab !== 'sections'}>
         <div class="ve-list-block">
           <slot name="list-head" />
-          <p class="s2 ve-nojs">Use Up and Down to reorder sections. With no sections, the home page shows the product catalog.</p>
-          <EditorSectionList sections={doc.sections} sectionTypes={adapter.sectionTypes} manifest={manifest} categories={categories} imageBase={imageBase} />
-          <p class="s2" data-ve-empty hidden={doc.sections.length > 0}>No sections yet. With none, the home page shows the product catalog.</p>
+          <p class="s2 ve-nojs">{content ? 'Use Up and Down to reorder sections.' : 'Use Up and Down to reorder sections. With no sections, the home page shows the product catalog.'}</p>
+          <EditorSectionList sections={doc.sections} sectionTypes={adapter.sectionTypes} manifest={manifest} categories={categories} imageBase={imageBase} maxRichText={maxRichText} />
+          <p class="s2" data-ve-empty hidden={doc.sections.length > 0}>{content ? `No sections yet. Add one to start your ${noun}.` : 'No sections yet. With none, the home page shows the product catalog.'}</p>
           {
             !atMaxSections && (
               <>
@@ -88,38 +119,74 @@ const boot = JSON.stringify({ adapter, installId, doc, imageBase }).replace(/</g
             )
           }
           <slot name="list-foot" />
-          <div class="ve-nojs">
-            <Button type="submit" name="_op" value="save" variant="secondary">Save draft</Button>
-          </div>
+          {
+            content ? (
+              <div class="af-meta-row">
+                <button type="button" class="af-meta-open" data-ve-meta-open>
+                  <span>{noun === 'post' ? 'Post settings' : 'Page settings'}</span>
+                  <span class="af-meta-hint">Title, address, search and sharing</span>
+                  <svg class="ve-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                </button>
+              </div>
+            ) : (
+              <div class="ve-nojs">
+                <Button type="submit" name="_op" value="save" variant="secondary">Save draft</Button>
+              </div>
+            )
+          }
         </div>
+        {
+          content && (
+            <div class="af-meta" data-ve-meta-panel>
+              <div class="ve-fields-head">
+                <button type="button" class="ve-back" data-ve-back>
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+                  Sections
+                </button>
+                <h2>{noun === 'post' ? 'Post settings' : 'Page settings'}</h2>
+              </div>
+              <div class="af-meta-cards af-stack" data-ve-meta>
+                <slot name="meta" />
+              </div>
+            </div>
+          )
+        }
         <EditorAddSection sectionTypes={adapter.sectionTypes} />
       </div>
 
-      <div class="sp-editor-pane ve-pane" data-pane="settings" hidden={tab !== 'settings'}>
-        <EditorSettingsPanel fields={adapter.settingsSchema} values={doc.settings} manifest={manifest} categories={categories} imageBase={imageBase} />
-      </div>
+      {
+        !content && (
+          <div class="sp-editor-pane ve-pane" data-pane="settings" hidden={tab !== 'settings'}>
+            <EditorSettingsPanel fields={adapter.settingsSchema} values={doc.settings} manifest={manifest} categories={categories} imageBase={imageBase} />
+          </div>
+        )
+      }
     </aside>
     <div class="sp-editor-canvas ve-canvas">
       <div class="sp-browser" data-editor-frame-box>
-        <div class="sp-browser-bar">{Astro.url.host} · draft</div>
-        <iframe title="Draft preview" src={adapter.previewUrl}></iframe>
+        <div class="sp-browser-bar">{Astro.url.host} · {content ? 'preview' : 'draft'}</div>
+        <iframe title={content ? `${noun === 'post' ? 'Post' : 'Page'} preview` : 'Draft preview'} src={adapter.previewUrl}></iframe>
       </div>
     </div>
   </div>
 
-  <dialog id="publish-dialog" class="dialog">
-    <div class="card-h">
-      <h2>Publish your draft?</h2>
-      <button type="button" class="btn btn-s btn-sm" data-close-publish aria-label="Close">&times;</button>
-    </div>
-    <div class="card-b">
-      <p>Shoppers see these changes right away. The current live version stays under Versions.</p>
-    </div>
-    <div class="card-f">
-      <button type="button" class="btn btn-s" data-close-publish>Keep editing</button>
-      <Button type="submit" name="_op" value="publish">Publish now</Button>
-    </div>
-  </dialog>
+  {
+    !content && (
+      <dialog id="publish-dialog" class="dialog">
+        <div class="card-h">
+          <h2>Publish your draft?</h2>
+          <button type="button" class="btn btn-s btn-sm" data-close-publish aria-label="Close">&times;</button>
+        </div>
+        <div class="card-b">
+          <p>Shoppers see these changes right away. The current live version stays under Versions.</p>
+        </div>
+        <div class="card-f">
+          <button type="button" class="btn btn-s" data-close-publish>Keep editing</button>
+          <Button type="submit" name="_op" value="publish">Publish now</Button>
+        </div>
+      </dialog>
+    )
+  }
 
   <MediaPicker id="ve-media" label="Choose from Media" />
   <script is:inline type="application/json" id="ve-boot" set:html={boot} />

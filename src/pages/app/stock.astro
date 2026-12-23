@@ -19,8 +19,10 @@ const error = Astro.url.searchParams.get('error');
 ---
 
 <AdminLayout title="Stock" active="stock">
-  <div class="mb-8 flex items-center justify-between">
-    <h1 class="font-serif text-3xl tracking-tight">Stock</h1>
+  <div class="ph">
+    <div>
+      <h1>Stock</h1>
+    </div>
   </div>
 
   {saved && <p class="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">Stock saved.</p>}
@@ -29,7 +31,7 @@ const error = Astro.url.searchParams.get('error');
   <div class="sm:overflow-x-auto">
     <table class="admin-table w-full text-left text-sm sm:min-w-[32rem]">
       <thead>
-        <tr class="border-b border-line text-xs uppercase tracking-widest text-gray-400">
+        <tr class="border-b border-line af-th">
           <th class="py-3 pr-4 font-normal">Product</th>
           <th class="py-3 pr-4 font-normal">On hand</th>
           <th class="py-3 text-right font-normal"></th>
@@ -51,9 +53,9 @@ const error = Astro.url.searchParams.get('error');
                     step="1"
                     value={p.stock}
                     required
-                    class="w-28 rounded-md border border-gray-300 px-2 py-1 text-right"
+                    class="in af-w-28 text-right"
                   />
-                  <button type="submit" class="text-xs uppercase tracking-widest text-accent hover:underline">Save</button>
+                  <button type="submit" class="btn btn-s btn-sm">Save</button>
                 </form>
               </td>
             </tr>

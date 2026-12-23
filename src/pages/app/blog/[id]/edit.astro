@@ -2,7 +2,9 @@
 import { tenantDb } from '../../../../features/tenant/context';
 import AdminLayout from '../../../../layouts/AdminLayout.astro';
 import MediaPicker from '../../../../features/media/MediaPicker.astro';
-import ThemeField from '../../../../components/ThemeField.astro';
+import VisualEditor from '../../../../components/editor/VisualEditor.astro';
+import FormCard from '../../../../components/sp/FormCard.astro';
+import FieldGrid from '../../../../components/sp/FieldGrid.astro';
 import { getPostByPublicId, isLive } from '../../../../features/blog/db';
 import { POST_MAX_TEXT, postSections, sectionsMarkdown } from '../../../../features/blog/sections';
 import { MAX_EXCERPT, MAX_TITLE, toInputTime } from '../../../../features/blog/validation';
@@ -16,8 +18,8 @@ import { listCategories } from '../../../../features/categories/db';
 import { getMediaByKey } from '../../../../features/media/db';
 import { mediaUrl } from '../../../../features/media/url';
 import { liveThemeId } from '../../../../features/theme/db';
-import { displayValue, sectionFieldName } from '../../../../features/theme/editor';
 import { MAX_SECTIONS } from '../../../../features/theme/installs';
+import { contentAdapter, contentDoc } from '../../../../features/editor/pageAdapter';
 import { getTheme } from '../../../../themes/resolve';
 
 // The route param is the post_ public ID; numeric row ids are not accepted, and the lookup is scoped to this store.
@@ -51,303 +53,117 @@ const scheduled = post.status === 'published' && !live;
 
 // The post's body is built from the same sections and the same form as a content page and the home page, generated from
 // the store's live theme manifest, so the fields, limits and validation are the section editor's.
-const manifest = getTheme((await liveThemeId(tenantDb())) ?? Astro.locals.tenant?.themeId).manifest;
+const entry = getTheme((await liveThemeId(tenantDb())) ?? Astro.locals.tenant?.themeId);
+const manifest = entry.manifest;
 const categories = (await listCategories(tenantDb())).map((category) => ({ slug: category.slug, name: category.name }));
 const imageBase = getConfig().images.baseUrl;
 const cover = post.cover_image_key ? await getMediaByKey(tenantDb(), post.cover_image_key) : null;
 const coverUrl = cover ? mediaUrl(cover.image_key, imageBase) : null;
+const editHref = adminPath(`/blog/${post.public_id}/edit`);
 // The timestamp makes every preview link unique, so a cached copy of the same URL can never stand in for it.
 const previewHref = post.public_id
   ? `${adminPath(`/preview/post/${post.public_id}`)}?t=${Date.now()}`
   : null;
+
+// The post as a document for the shared visual editor (features/editor/pageAdapter.ts).
+const adapter = contentAdapter({
+  kind: 'post',
+  manifest,
+  loadUrl: editHref,
+  saveUrl: adminApiPath(`/blog/${post.public_id}`),
+  previewUrl: previewHref ?? '',
+  renderUrl: adminApiPath('/editor/preview'),
+});
+const doc = contentDoc({ title: post.title, sections }, entry.id, manifest, POST_MAX_TEXT);
 ---
 
 <AdminLayout title={`Edit ${post.title}`} active="blog">
-  <a href={adminPath('/blog')} class="text-sm text-gray-500 hover:text-brand">&larr; Back to blog posts</a>
-  <div class="mt-4 mb-6 flex flex-wrap items-center justify-between gap-4">
-    <h1 class="font-serif text-3xl tracking-tight">Edit post</h1>
-    {
-      live && (
-        <a href={`/blog/${post.slug}`} target="_blank" rel="noopener" class="text-sm text-accent hover:underline">
-          View on store ↗
-        </a>
-      )
-    }
-  </div>
-
-  {
-    error && (
-      <p class="mb-6 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>
-    )
-  }
-  {
-    warning && (
-      <p class="mb-6 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">{warning}</p>
-    )
-  }
-  {
-    saved && !warning && (
-      <p class="mb-6 rounded-md border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">Saved.</p>
-    )
-  }
-  {
-    scheduled && (
-      <p class="mb-6 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-        This post is scheduled. It appears on your blog when its publish date passes.
-      </p>
-    )
-  }
-
-  <form method="POST" action={adminApiPath(`/blog/${post.public_id}`)} enctype="multipart/form-data" data-post-form>
-    {/* Pressing Enter in a text field submits with the FIRST submit button. Make that a plain save, not the
-        Up/Down/Remove of the first section. */}
-    <button type="submit" name="_op" value="save" tabindex="-1" aria-hidden="true" class="sr-only">Save</button>
-
-    <div class="flex flex-wrap gap-4">
-      <label class="block flex-1 text-xs uppercase tracking-widest text-gray-400">
-        Title
-        <input
-          type="text"
-          name="title"
-          value={post.title}
-          required
-          maxlength={MAX_TITLE}
-          class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
-        />
-      </label>
-      <label class="block flex-1 text-xs uppercase tracking-widest text-gray-400">
-        Slug
-        <input
-          type="text"
-          name="slug"
-          value={post.slug}
-          class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
-        />
-        <span class="mt-1 block normal-case tracking-normal text-gray-400">The post lives at /blog/&lt;slug&gt;.</span>
-      </label>
-    </div>
-
-    <label class="mt-4 block max-w-3xl text-xs uppercase tracking-widest text-gray-400">
-      Excerpt
-      <textarea
-        name="excerpt"
-        rows="2"
-        maxlength={MAX_EXCERPT}
-        class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
-      >{post.excerpt}</textarea>
-      <span class="mt-1 block normal-case tracking-normal text-gray-400">
-        Optional. The short text shown under the title in the blog list. Up to {MAX_EXCERPT} characters; empty uses the first words of the post.
-      </span>
-    </label>
-
-    <div class="mt-4" data-cover>
-      <p class="text-xs uppercase tracking-widest text-gray-400">Cover image</p>
-      <input type="hidden" name="cover_image_key" value={post.cover_image_key ?? ''} data-cover-key />
-      <div class="mt-1 flex flex-wrap items-center gap-3">
-        <img
-          data-cover-thumb
-          src={coverUrl ?? undefined}
-          alt=""
-          class="h-16 w-28 rounded border border-line object-cover"
-          hidden={!coverUrl}
-        />
-        <MediaPicker
-          id="post-cover"
-          label="Choose cover"
-          buttonClass="rounded-md border border-gray-300 px-3 py-1.5 text-xs uppercase tracking-wider text-gray-600 hover:border-brand hover:text-brand"
-        />
-        <button
-          type="button"
-          data-cover-remove
-          class="rounded-md border border-line px-3 py-1.5 text-xs uppercase tracking-wider text-gray-500 hover:border-brand hover:text-brand"
-          hidden={!coverUrl}
-        >
-          Remove
-        </button>
-      </div>
-      <p class="mt-1 text-xs text-gray-400">Shown in the blog list and at the top of the post.</p>
-    </div>
-
-    <fieldset id="sections" class="mt-8 space-y-4">
-      <legend class="mb-3 text-sm font-semibold uppercase tracking-widest text-gray-500">Post content</legend>
-      <p class="text-sm text-gray-600">
-        Build the post from sections, the same way as a page or the home page. Drag a section by its handle, or use Up and
-        Down. Text blocks are written in Markdown.
-      </p>
-      <div class="flex flex-wrap items-center gap-3 text-sm text-gray-600">
-        {/* Inserts an image into the text block you last clicked in. */}
-        <MediaPicker
-          id="post-body"
-          label="Insert image"
-          buttonClass="rounded-md border border-gray-300 px-3 py-1.5 text-xs uppercase tracking-wider text-gray-600 hover:border-brand hover:text-brand"
-        />
-        <span class="text-xs text-gray-400">Click in a text block first; the image goes at the cursor.</span>
-      </div>
-      <ol class="space-y-3" data-sections>
-        {
-          sections.map((section, index) => {
-            const def = manifest.sections[section.type];
-            if (!def) return null;
-            return (
-              <li class="rounded-md border border-line bg-white p-4" data-section-item>
-                <input type="hidden" name="order" value={section.id} />
-                <input type="hidden" name={`type_${section.id}`} value={section.type} />
-                <div class="mb-3 flex items-center justify-between gap-3">
-                  <span class="flex items-center gap-3">
-                    <button type="button" data-drag-handle aria-label={`Drag ${def.label}`} class="cursor-grab select-none px-1 text-lg leading-none text-gray-400">&#8942;&#8942;</button>
-                    <strong class="text-sm">{def.label}</strong>
-                  </span>
-                  <span class="flex gap-4 text-xs uppercase tracking-widest">
-                    <button type="submit" name="_op" value={`up:${section.id}`} disabled={index === 0} class="text-accent hover:underline disabled:text-gray-300 disabled:no-underline">Up</button>
-                    <button type="submit" name="_op" value={`down:${section.id}`} disabled={index === sections.length - 1} class="text-accent hover:underline disabled:text-gray-300 disabled:no-underline">Down</button>
-                    <button type="submit" name="_op" value={`remove:${section.id}`} class="text-red-600 hover:underline">Remove</button>
-                  </span>
-                </div>
-                <div class="grid gap-4 sm:grid-cols-2">
-                  {def.schema.map((field) => (
-                    <ThemeField
-                      field={field}
-                      name={sectionFieldName(section.id, field.id)}
-                      value={displayValue(field, section.settings[field.id], manifest, POST_MAX_TEXT)}
-                      manifest={manifest}
-                      categories={categories}
-                      imageBase={imageBase}
-                      maxRichText={POST_MAX_TEXT}
-                    />
-                  ))}
-                </div>
-              </li>
-            );
-          })
-        }
-      </ol>
-      {sections.length === 0 && <p class="text-sm text-gray-400">No sections yet. Add a text block to start.</p>}
+  <VisualEditor
+    adapter={adapter}
+    doc={doc}
+    manifest={manifest}
+    installId={post.public_id ?? ''}
+    formAction={adminApiPath(`/blog/${post.public_id}`)}
+    exitHref={adminPath('/blog')}
+    previewHref={previewHref ?? adminPath('/blog')}
+    savedText="Saved"
+    categories={categories}
+    imageBase={imageBase}
+    tab="sections"
+    tabHrefs={{ sections: editHref, settings: editHref }}
+    atMaxSections={sections.length >= MAX_SECTIONS}
+    notice={saved && !warning ? 'Saved.' : scheduled ? 'This post is scheduled. It appears on your blog when its publish date passes.' : null}
+    warning={warning}
+    error={error}
+    published={post.status === 'published'}
+    publishConfirm="Publish this post? Customers will see it as soon as its date has passed."
+    maxRichText={POST_MAX_TEXT}
+  >
+    <Fragment slot="list-foot">
       {
-        sections.length < MAX_SECTIONS && (
-          <div class="flex flex-wrap items-end gap-3">
-            <label class="flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400">
-              <span>Add a section</span>
-              <select name="add_type" class="rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal">
-                {Object.entries(manifest.sections).map(([type, def]) => (
-                  <option value={type}>{def.label}</option>
-                ))}
-              </select>
-            </label>
-            <button type="submit" name="_op" value="add" class="rounded-md border border-gray-300 px-4 py-2 text-xs font-medium uppercase tracking-wider hover:border-brand">
-              Add
-            </button>
+        live && (
+          <a href={`/blog/${post.slug}`} target="_blank" rel="noopener" class="af-view">View on store ↗</a>
+        )
+      }
+      <p class="s2">
+        Text blocks are written in Markdown. Preview shows the last saved version and is visible only to you, drafts
+        and scheduled posts included. Storefront caching means a change can take up to a minute to appear.
+      </p>
+    </Fragment>
+
+    <Fragment slot="meta">
+      <FormCard title="Post details" id="post-details">
+        <FieldGrid>
+          <label class="f">
+            <span class="lb">Title</span>
+            <input class="in" type="text" name="title" value={post.title} required maxlength={MAX_TITLE} />
+          </label>
+          <label class="f">
+            <span class="lb">Slug</span>
+            <input class="in" type="text" name="slug" value={post.slug} />
+            <span class="af-help">The post lives at /blog/&lt;slug&gt;.</span>
+          </label>
+        </FieldGrid>
+        <label class="f">
+          <span class="lb">Excerpt</span>
+          <textarea class="af-textarea" name="excerpt" rows="3" maxlength={MAX_EXCERPT}>{post.excerpt}</textarea>
+          <span class="af-help">
+            Optional. The short text shown under the title in the blog list. Up to {MAX_EXCERPT} characters; empty uses the first words of the post.
+          </span>
+        </label>
+      </FormCard>
+
+      <FormCard title="Cover image" id="post-cover-card">
+        <div data-cover>
+          <input type="hidden" name="cover_image_key" value={post.cover_image_key ?? ''} data-cover-key />
+          <div class="af-image-row">
+            <img data-cover-thumb src={coverUrl ?? undefined} alt="" class="af-thumb" hidden={!coverUrl} />
+            <MediaPicker id="post-cover" label="Choose cover" />
+            <button type="button" data-cover-remove class="btn btn-s btn-sm" hidden={!coverUrl}>Remove</button>
           </div>
-        )
-      }
-    </fieldset>
+          <p class="af-help">Shown in the blog list and at the top of the post.</p>
+        </div>
+      </FormCard>
 
-    <div class="mt-8 max-w-2xl">
+      <FormCard title="Publish date" id="post-date">
+        <label class="f af-narrow">
+          <span class="lb">Publish date (UTC)</span>
+          <input class="in" type="datetime-local" name="published_at" value={toInputTime(post.published_at)} />
+          <span class="af-help">
+            Leave empty to publish now. A date in the future schedules the post: it stays hidden until then.
+          </span>
+        </label>
+      </FormCard>
+
       <SeoFields {...seoFields} />
-    </div>
-
-    <label class="mt-6 block max-w-sm text-xs uppercase tracking-widest text-gray-400">
-      Publish date (UTC)
-      <input
-        type="datetime-local"
-        name="published_at"
-        value={toInputTime(post.published_at)}
-        class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
-      />
-      <span class="mt-1 block normal-case tracking-normal text-gray-400">
-        Leave empty to publish now. A date in the future schedules the post: it stays hidden until then.
-      </span>
-    </label>
-
-    <div class="mt-6 flex flex-wrap items-center gap-4">
-      <label class="flex items-center gap-2 text-sm text-gray-700">
-        <input type="checkbox" name="published" checked={post.status === 'published'} class="rounded" />
-        Published
-      </label>
-      <button
-        type="submit"
-        name="_op"
-        value="save"
-        class="rounded-md border border-gray-300 px-5 py-2 text-xs font-medium uppercase tracking-wider hover:border-brand"
-      >
-        Save
-      </button>
-      {/* A draft or scheduled post is previewed by its admin only; save first so the preview shows your edits. */}
-      {
-        previewHref && (
-          <a
-            href={previewHref}
-            target="_blank"
-            rel="noopener"
-            class="rounded-md border border-gray-300 px-5 py-2 text-xs font-medium uppercase tracking-wider hover:border-brand"
-          >
-            Preview
-          </a>
-        )
-      }
-      <button
-        type="submit"
-        name="_op"
-        value="publish"
-        data-confirm={post.status !== 'published' ? 'Publish this post? Customers will see it as soon as its date has passed.' : undefined}
-        class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover"
-      >
-        Save and publish
-      </button>
-    </div>
-    <p class="mt-3 text-xs text-gray-400">
-      Preview shows the last saved version and is visible only to you, drafts and scheduled posts included. Storefront
-      caching means a change can take up to a minute to appear.
-    </p>
-  </form>
+    </Fragment>
+  </VisualEditor>
 </AdminLayout>
 
 <script>
   // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
-  // Drag-and-drop ordering, as on the page and home page editors. The order that is saved is the DOM order of the hidden
-  // `order` inputs inside each section, so moving the element is all that is needed. Up/Down buttons work without JS.
-  const list = document.querySelector('[data-sections]');
-  if (list) {
-    let dragged = null;
-    for (const handle of list.querySelectorAll('[data-drag-handle]')) {
-      const item = handle.closest('li');
-      // Only draggable while the handle is held, so text inside the fields can still be selected.
-      handle.addEventListener('mousedown', () => {
-        item.draggable = true;
-      });
-    }
-    list.addEventListener('dragstart', (event) => {
-      const item = event.target.closest?.('li[data-section-item]');
-      if (!item) return;
-      dragged = item;
-      event.dataTransfer.effectAllowed = 'move';
-      event.dataTransfer.setData('text/plain', '');
-      item.classList.add('opacity-50');
-    });
-    list.addEventListener('dragover', (event) => {
-      if (!dragged) return;
-      event.preventDefault();
-      const over = event.target.closest?.('li[data-section-item]');
-      if (!over || over === dragged) return;
-      const box = over.getBoundingClientRect();
-      const after = event.clientY > box.top + box.height / 2;
-      over.parentNode.insertBefore(dragged, after ? over.nextSibling : over);
-    });
-    list.addEventListener('dragend', () => {
-      if (!dragged) return;
-      dragged.classList.remove('opacity-50');
-      dragged.draggable = false;
-      dragged = null;
-    });
-  }
-
-  for (const el of document.querySelectorAll('[data-confirm]')) {
-    el.addEventListener('click', (event) => {
-      if (!confirm(el.getAttribute('data-confirm'))) event.preventDefault();
-    });
-  }
-
-  // The cover picker announces its choice with a bubbling `media:selected` event. Stop it here: the "Insert image" listener
-  // below must not paste the cover into the text.
+  // The cover picker announces its choice with a bubbling `media:selected` event. Stop it here so no other picker acts on
+  // it, then tell the editor the hidden cover field changed (an `input` event) so the post is marked unsaved.
   const cover = document.querySelector('[data-cover]');
   if (cover) {
     const key = cover.querySelector('[data-cover-key]');
@@ -362,37 +178,13 @@ const previewHref = post.public_id
     cover.querySelector('[data-media-picker]')?.addEventListener('media:selected', (event) => {
       event.stopPropagation();
       key.value = event.detail.imageKey;
+      key.dispatchEvent(new Event('input', { bubbles: true }));
       show(event.detail.url);
     });
     remove.addEventListener('click', () => {
       key.value = '';
+      key.dispatchEvent(new Event('input', { bubbles: true }));
       show('');
     });
   }
-
-  // Media picker → insert an image into the text block last clicked in. Alt text is prompted for rather than left empty:
-  // an unlabelled image is an accessibility failure, and the filename is rarely a good description.
-  let lastText = null;
-  for (const area of document.querySelectorAll('[data-richtext]')) {
-    area.addEventListener('focus', () => {
-      lastText = area;
-    });
-  }
-  document.addEventListener('media:selected', (event) => {
-    const target = lastText ?? document.querySelector('[data-richtext]');
-    if (!target) {
-      alert('Add a text block first, then insert the image into it.');
-      return;
-    }
-    const detail = event.detail;
-    const raw = window.prompt('Describe this image for screen readers:', '') ?? '';
-    // Escape \ [ and ]. A lone ] closes the alt span early; a lone [ opens a link, so "Photo of [blue shirt" turns the
-    // rest into a link instead of an image. The backslash has to be escaped too or it eats the next char.
-    const alt = raw.replace(/([\\[\]])/g, '\\$1');
-    // Root-relative, never detail.url: with IMAGE_BASE_URL set that is an absolute CDN address, which would be baked into
-    // the stored body. The renderer applies the origin at render time and extractMediaKeys matches this form.
-    const md = `![${alt}](/images/${detail.imageKey})`;
-    target.setRangeText(md, target.selectionStart, target.selectionEnd, 'end');
-    target.focus();
-  });
 </script>

@@ -1,6 +1,7 @@
 ---
 import { tenantDb } from '../../features/tenant/context';
 import AdminLayout from '../../layouts/AdminLayout.astro';
+import FormCard from '../../components/sp/FormCard.astro';
 import {
   getMenus,
   MENU_CAPS,
@@ -87,12 +88,14 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
 ---
 
 <AdminLayout title="Navigation" active="navigation">
-  <div class="mb-8">
-    <h1 class="font-serif text-3xl tracking-tight">Navigation</h1>
-    <p class="mt-2 text-sm text-gray-500">
-      Choose what appears in your header and footer. Changes appear on the storefront within a
-      minute.
-    </p>
+  <div class="ph">
+    <div>
+      <h1>Navigation</h1>
+      <p class="sub">
+        Choose what appears in your header and footer. Changes appear on the storefront within a
+        minute.
+      </p>
+    </div>
   </div>
 
   {
@@ -110,8 +113,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
     )
   }
 
-  <section class="mb-10 rounded-lg border border-line bg-white/60 p-5">
-    <h2 class="mb-4 font-serif text-xl tracking-tight">Add an item</h2>
+  <FormCard title="Add an item" class="mb-10">
 
     {/* ONE form. Every type's picker is rendered up front and revealed by CSS as
         the type <select> changes, so choosing a type costs no round trip.
@@ -131,11 +133,11 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
           min-h holds the row's height when Home/Catalog hide both the picker and
           the search, which would otherwise nudge the second row up by 2px. */}
       <div class="flex min-h-[3.65rem] flex-wrap items-end gap-3">
-      <label class="text-xs uppercase tracking-wider text-gray-500">
+      <label class="af-cap">
         Type
         <select
           name="target_type"
-          class="mt-1 block rounded-md border border-line bg-white px-3 py-2 text-sm normal-case tracking-normal text-gray-900"
+          class="sel mt-1 af-w-auto"
         >
           {
             (Object.keys(TARGET_TYPE_LABELS) as MenuTargetType[]).map((t) => (
@@ -147,7 +149,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
         </select>
       </label>
 
-      <div data-target-search class="flex-col text-xs uppercase tracking-wider text-gray-500">
+      <div data-target-search class="flex-col af-cap">
         <label for="nav-target-search">Search</label>
         <div class="mt-1 flex gap-2">
           <input
@@ -156,14 +158,14 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
             name="q"
             value={pickerQuery}
             placeholder="Filter by name"
-            class="block w-40 rounded-md border border-line px-3 py-2 text-sm normal-case tracking-normal"
+            class="in af-w-40"
           />
           <button
             type="submit"
             formmethod="get"
             formaction={adminPath('/navigation')}
             hidden={!searchAllNeeded}
-            class="rounded-md border border-line px-3 py-2 text-xs uppercase tracking-wider hover:border-brand hover:text-brand"
+            class="btn btn-s"
           >
             Search all
           </button>
@@ -179,12 +181,12 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
           <label
             data-target-picker={t}
             data-truncated={choices[t].remaining > 0 ? '1' : '0'}
-            class="flex-col text-xs uppercase tracking-wider text-gray-500"
+            class="flex-col af-cap"
           >
             {TARGET_TYPE_LABELS[t]}
             <select
               name={`target_id_${t}`}
-              class="mt-1 block w-56 rounded-md border border-line bg-white px-3 py-2 text-sm normal-case tracking-normal text-gray-900"
+              class="sel mt-1 af-w-56"
             >
               {choices[t].options.length === 0 && (
                 <option value="">
@@ -201,7 +203,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
       </div>
 
       <div class="flex flex-wrap items-end gap-3">
-        <label class="text-xs uppercase tracking-wider text-gray-500">
+        <label class="af-cap">
         Label (optional)
         <input
           type="text"
@@ -211,15 +213,15 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
           placeholder={
             initialDefaultLabel ? `Defaults to “${initialDefaultLabel}”` : 'Defaults to its name'
           }
-          class="mt-1 block rounded-md border border-line px-3 py-2 text-sm normal-case tracking-normal"
+          class="in mt-1 af-w-56"
         />
       </label>
 
-      <label class="text-xs uppercase tracking-wider text-gray-500">
+      <label class="af-cap">
         Add to
         <select
           name="location"
-          class="mt-1 block rounded-md border border-line bg-white px-3 py-2 text-sm normal-case tracking-normal text-gray-900"
+          class="sel mt-1 af-w-auto"
         >
           <option value="header" selected={pickerLocation === 'header'}>Header</option>
           <option value="footer" selected={pickerLocation === 'footer'}>Footer</option>
@@ -233,7 +235,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
         data-add-button
         disabled={nothingToAdd}
         title={nothingToAdd ? 'Nothing matches — clear or widen your search' : undefined}
-        class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-brand"
+        class="btn btn-p"
       >
         Add
         </button>
@@ -250,7 +252,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
         </p>
       )
     }
-  </section>
+  </FormCard>
 
   <div class="grid gap-10 lg:grid-cols-2">
     {
@@ -303,7 +305,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
                         <span class="truncate text-sm font-medium">
                           {item.text || 'Untitled'}
                         </span>
-                        <span class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-gray-500">
+                        <span class="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500">
                           {TARGET_TYPE_LABELS[item.targetType]}
                         </span>
                       </div>
@@ -331,7 +333,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
                           <input type="hidden" name="id" value={item.publicId} />
                           <label
                             for={`label-${item.publicId}`}
-                            class="block text-[10px] uppercase tracking-wider text-gray-500"
+                            class="af-cap block"
                           >
                             Link text
                           </label>
@@ -343,11 +345,11 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
                               value={item.label ?? ''}
                               maxlength={MAX_MENU_LABEL}
                               placeholder={item.targetName ?? 'Link text'}
-                              class="min-w-0 flex-1 rounded border border-line bg-white px-2 py-1 text-xs focus:border-brand focus:outline-none"
+                              class="in min-w-0 flex-1"
                             />
                             <button
                               type="submit"
-                              class="rounded border border-line px-2 py-1 text-xs hover:border-brand hover:text-brand"
+                              class="btn btn-s btn-sm"
                             >
                               Save
                             </button>

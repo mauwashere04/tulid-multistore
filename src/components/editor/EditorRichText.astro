@@ -25,13 +25,14 @@ const { name, value, maxlength, label } = Astro.props;
     <button type="button" data-rt="list" title="Bulleted list" aria-label="Bulleted list">List</button>
     <button type="button" data-rt="heading" title="Heading" aria-label="Heading">H</button>
     <button type="button" data-rt="image" title="Insert image" aria-label="Insert image">Image</button>
+    <button type="button" data-rt="markdown" class="ve-rt-md" title="Show the plain Markdown only" aria-pressed="false">Markdown</button>
   </div>
   <textarea name={name} rows="8" maxlength={maxlength} data-richtext class="in ve-rt-text" aria-label={label}>{value}</textarea>
 </div>
 
 <script>
   /** Wrap or prefix the selection in a textarea with Markdown, then tell the editor the value changed. */
-  function edit(area: HTMLTextAreaElement, action: string, url?: string): void {
+  function edit(area: HTMLTextAreaElement, action: string, url?: string, description?: string): void {
     const { selectionStart: start, selectionEnd: end, value } = area;
     const picked = value.slice(start, end);
     let next = picked;
@@ -60,7 +61,9 @@ const { name, value, maxlength, label } = Astro.props;
       next = text.startsWith('## ') ? text : `## ${text}`;
       to = next.length;
     } else if (action === 'image' && url) {
-      next = `![${picked || ''}](${url})`;
+      // `alt` is the owner's description; the brackets and backslashes in it are escaped so it cannot end the image early.
+      const alt = (picked || description || '').replace(/([\\[\]])/g, '\\$1');
+      next = `![${alt}](${url})`;
       from = next.length;
       to = from;
     } else return;
@@ -77,9 +80,19 @@ const { name, value, maxlength, label } = Astro.props;
     const area = button?.closest('[data-ve-rt]')?.querySelector('textarea');
     if (!button || !area) return;
     const action = button.dataset.rt ?? '';
+    if (action === 'markdown') {
+      // Markdown mode: only the plain Markdown text, monospaced; the formatting buttons step aside.
+      const on = button.getAttribute('aria-pressed') !== 'true';
+      button.setAttribute('aria-pressed', String(on));
+      button.closest('[data-ve-rt]')?.toggleAttribute('data-md', on);
+      return;
+    }
     if (action === 'image') {
       button.dispatchEvent(
-        new CustomEvent('ve:pick-image', { bubbles: true, detail: { done: (url: string) => edit(area, 'image', url) } }),
+        new CustomEvent('ve:pick-image', {
+          bubbles: true,
+          detail: { done: (url: string, description?: string) => edit(area, 'image', url, description) },
+        }),
       );
       return;
     }

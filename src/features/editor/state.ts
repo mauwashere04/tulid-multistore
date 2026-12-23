@@ -55,23 +55,36 @@ export interface EditorAdapter {
   settingsSchema: SettingField[];
   publishMode: 'theme-publish' | 'page-published-switch';
   labels: { settingsTab: string; sectionsTab: string; publish: string };
+  /**
+   * Whether the editor saves by itself 1500 ms after a change. The theme draft does (a draft is never live). A page or
+   * post is saved on the live row, so it saves only on Save, Ctrl+S and Save and publish.
+   */
+  autosave: boolean;
 }
+
+/** True when the adapter's document is saved by posting the editor's own form (a page or a post), not as JSON. */
+export const savesAsForm = (adapter: Pick<EditorAdapter, 'kind'>): boolean => adapter.kind !== 'theme';
 
 /** A deep copy, so a snapshot in the undo history is never changed by a later edit. */
 export function cloneDoc(doc: EditorDoc): EditorDoc {
   return JSON.parse(JSON.stringify(doc)) as EditorDoc;
 }
 
-/** The editor document for a stored draft: every value passes through the same display check as the form. */
+/**
+ * The editor document for a stored draft: every value passes through the same display check as the form.
+ * `maxRichText` is the longest text block value: omit it for the home page, pass the page or post limit for a content
+ * page, so a long text block is not cut short here.
+ */
 export function buildDoc(
   install: { name: string; themeId: string; settings: EditorSettings; sections: EditorSection[] },
   manifest: ThemeManifest,
+  maxRichText?: number,
 ): EditorDoc {
   return {
     name: install.name,
     themeId: install.themeId,
     settings: Object.fromEntries(
-      manifest.settings_schema.map((field) => [field.id, displayValue(field, install.settings[field.id], manifest)]),
+      manifest.settings_schema.map((field) => [field.id, displayValue(field, install.settings[field.id], manifest, maxRichText)]),
     ),
     sections: install.sections.flatMap((section) => {
       const def = Object.hasOwn(manifest.sections, section.type) ? manifest.sections[section.type] : undefined;
@@ -81,7 +94,7 @@ export function buildDoc(
           id: section.id,
           type: section.type,
           settings: Object.fromEntries(
-            def.schema.map((field) => [field.id, displayValue(field, section.settings[field.id], manifest)]),
+            def.schema.map((field) => [field.id, displayValue(field, section.settings[field.id], manifest, maxRichText)]),
           ),
         },
       ];

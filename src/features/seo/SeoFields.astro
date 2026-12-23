@@ -1,5 +1,6 @@
 ---
 import MediaPicker from '../media/MediaPicker.astro';
+import FormCard from '../../components/sp/FormCard.astro';
 import type { SeoFieldsProps } from './editor';
 import {
   DEFAULT_TITLE_FORMAT,
@@ -48,102 +49,95 @@ const shownUrl = (() => {
   }
 })();
 
-const inputClass = 'mt-1 w-full rounded-md border px-3 py-2 focus:border-brand focus:outline-none';
-const border = (error: string | undefined) => (error ? 'border-red-400' : 'border-line');
 ---
 
-<fieldset
-  class="rounded-md border border-line p-4"
-  data-seo-fields
-  data-name-selector={nameSelector}
-  data-fallback-name={fallbackName}
-  data-fallback-description={fallbackDescription}
-  data-store-name={storeName}
-  data-title-format={titleFormat}
-  data-min-width={SHARE_IMAGE_MIN.width}
-  data-min-height={SHARE_IMAGE_MIN.height}
-  data-title-max={TITLE_MAX}
-  data-description-max={DESCRIPTION_MAX}
+<FormCard
+  title="Search & sharing"
+  id={`${idPrefix}-card`}
+  description="Optional. Anything you leave empty is filled in for you: the title from the name, the description from the text above, and the image from this item's main image, then your store's default share image."
 >
-  <legend class="px-1 text-sm font-medium">Search &amp; sharing</legend>
-  <p class="mb-3 text-xs text-muted">
-    Optional. Anything you leave empty is filled in for you: the title from the name, the description from the text above,
-    and the image from this item's main image, then your store's default share image.
-  </p>
-
-  <div class="mb-4 rounded-md border border-line bg-white p-3" role="group" aria-label="How this may look in search results">
-    <p class="truncate text-xs text-gray-600" data-seo-preview-url>{shownUrl}</p>
-    <p class="mt-0.5 text-lg leading-snug text-[#1a0dab]" data-seo-preview-title></p>
-    <p class="mt-0.5 text-sm text-gray-600" data-seo-preview-description></p>
-  </div>
-
-  <div>
-    <label class="block text-sm font-medium" for={`${idPrefix}-title`}>Meta title</label>
-    <input
-      id={`${idPrefix}-title`}
-      name={ITEM_SEO_FIELDS.title}
-      type="text"
-      value={title}
-      maxlength={TITLE_MAX}
-      data-seo-title
-      aria-invalid={errors.title ? 'true' : undefined}
-      class={`${inputClass} ${border(errors.title)}`}
-    />
-    <p class="mt-1 flex justify-between text-xs">
-      <span class={errors.title ? 'text-red-700' : 'text-faint'}>
-        {errors.title ?? `Up to ${TITLE_MAX} characters. Used exactly as typed; empty uses the name in your title format.`}
-      </span>
-      <span class="text-faint" data-seo-count="title">{title.length}/{TITLE_MAX}</span>
-    </p>
-  </div>
-
-  <div class="mt-4">
-    <label class="block text-sm font-medium" for={`${idPrefix}-description`}>Meta description</label>
-    <textarea
-      id={`${idPrefix}-description`}
-      name={ITEM_SEO_FIELDS.description}
-      rows="2"
-      maxlength={DESCRIPTION_MAX}
-      data-seo-description
-      aria-invalid={errors.description ? 'true' : undefined}
-      class={`${inputClass} ${border(errors.description)}`}>{description}</textarea>
-    <p class="mt-1 flex justify-between text-xs">
-      <span class={errors.description ? 'text-red-700' : 'text-faint'}>
-        {errors.description ?? `Up to ${DESCRIPTION_MAX} characters. Empty uses the first ${DESCRIPTION_MAX} of the text.`}
-      </span>
-      <span class="text-faint" data-seo-count="description">{description.length}/{DESCRIPTION_MAX}</span>
-    </p>
-  </div>
-
-  <div class="mt-4" id={`${idPrefix}-share`} data-seo-image>
-    <p class="block text-sm font-medium">Share image</p>
-    <input type="hidden" name={ITEM_SEO_FIELDS.image} value={imageKey} data-seo-image-key />
-    <div class="mt-1 flex flex-wrap items-center gap-3">
-      <img
-        data-seo-image-thumb
-        src={imageUrl ?? undefined}
-        alt=""
-        class="h-16 w-24 rounded border border-line object-cover"
-        hidden={!imageUrl}
-      />
-      <MediaPicker id={`${idPrefix}-image`} label="Choose from Media" />
-      <button
-        type="button"
-        data-seo-image-remove
-        class="rounded-md border border-line px-3 py-2 text-xs uppercase tracking-wider text-muted hover:border-brand hover:text-brand"
-        hidden={!imageUrl}
-      >
-        Remove
-      </button>
+  <div
+    class="af-seo"
+    data-seo-fields
+    data-name-selector={nameSelector}
+    data-fallback-name={fallbackName}
+    data-fallback-description={fallbackDescription}
+    data-store-name={storeName}
+    data-title-format={titleFormat}
+    data-min-width={SHARE_IMAGE_MIN.width}
+    data-min-height={SHARE_IMAGE_MIN.height}
+    data-title-max={TITLE_MAX}
+    data-description-max={DESCRIPTION_MAX}
+  >
+    <div class="af-serp" role="group" aria-label="How this may look in search results">
+      <p class="af-serp-url" data-seo-preview-url>{shownUrl}</p>
+      <p class="af-serp-title" data-seo-preview-title></p>
+      <p class="af-serp-desc" data-seo-preview-description></p>
     </div>
-    <p class={errors.image ? 'mt-1 text-xs text-red-700' : 'mt-1 text-xs text-faint'}>
-      {errors.image ?? `Best at ${SHARE_IMAGE_RECOMMENDED.width}×${SHARE_IMAGE_RECOMMENDED.height}. Shown when the link is shared.`}
-    </p>
-    <ul class="mt-1 space-y-1 text-xs text-amber-800" role="status" data-seo-image-warnings>
-      {imageWarnings.map((w) => <li>{w}</li>)}
-    </ul>
+
+    <div class="af-field-block">
+      <label class="af-lbl" for={`${idPrefix}-title`}>Meta title</label>
+      <input
+        id={`${idPrefix}-title`}
+        name={ITEM_SEO_FIELDS.title}
+        type="text"
+        value={title}
+        maxlength={TITLE_MAX}
+        data-seo-title
+        aria-invalid={errors.title ? 'true' : undefined}
+        class="in"
+      />
+      <p class="af-help">
+        <span class={errors.title ? 'af-err' : undefined}>
+          {errors.title ?? `Up to ${TITLE_MAX} characters. Used exactly as typed; empty uses the name in your title format.`}
+        </span>
+        <span data-seo-count="title">{title.length}/{TITLE_MAX}</span>
+      </p>
+    </div>
+
+    <div class="af-field-block">
+      <label class="af-lbl" for={`${idPrefix}-description`}>Meta description</label>
+      <textarea
+        id={`${idPrefix}-description`}
+        name={ITEM_SEO_FIELDS.description}
+        rows="3"
+        maxlength={DESCRIPTION_MAX}
+        data-seo-description
+        aria-invalid={errors.description ? 'true' : undefined}
+        class="af-textarea">{description}</textarea>
+      <p class="af-help">
+        <span class={errors.description ? 'af-err' : undefined}>
+          {errors.description ?? `Up to ${DESCRIPTION_MAX} characters. Empty uses the first ${DESCRIPTION_MAX} of the text.`}
+        </span>
+        <span data-seo-count="description">{description.length}/{DESCRIPTION_MAX}</span>
+      </p>
+    </div>
+
+    <div class="af-field-block" id={`${idPrefix}-share`} data-seo-image>
+      <p class="af-lbl">Share image</p>
+      <input type="hidden" name={ITEM_SEO_FIELDS.image} value={imageKey} data-seo-image-key />
+      <div class="af-image-row">
+        <img
+          data-seo-image-thumb
+          src={imageUrl ?? undefined}
+          alt=""
+          class="af-thumb"
+          hidden={!imageUrl}
+        />
+        <MediaPicker id={`${idPrefix}-image`} label="Choose from Media" />
+        <button type="button" data-seo-image-remove class="btn btn-s btn-sm" hidden={!imageUrl}>
+          Remove
+        </button>
+      </div>
+      <p class={errors.image ? 'af-help af-err' : 'af-help'}>
+        {errors.image ?? `Best at ${SHARE_IMAGE_RECOMMENDED.width}×${SHARE_IMAGE_RECOMMENDED.height}. Shown when the link is shared.`}
+      </p>
+      <ul class="af-warn" role="status" data-seo-image-warnings>
+        {imageWarnings.map((w) => <li>{w}</li>)}
+      </ul>
+    </div>
   </div>
-</fieldset>
+</FormCard>
 
 <script>
   // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
@@ -199,6 +193,8 @@ const border = (error: string | undefined) => (error ? 'border-red-400' : 'borde
     root.querySelector('[data-media-picker]')?.addEventListener('media:selected', (event) => {
       event.stopPropagation();
       imageKey.value = event.detail.imageKey;
+      // Tell a host that watches its form (the visual editor) that a field changed; a plain form ignores it.
+      imageKey.dispatchEvent(new Event('input', { bubbles: true }));
       showImage(event.detail.url);
       // Measure the real file in the browser: the same rule the server applies to a saved image.
       const probe = new Image();
@@ -213,6 +209,7 @@ const border = (error: string | undefined) => (error ? 'border-red-400' : 'borde
     });
     remove.addEventListener('click', () => {
       imageKey.value = '';
+      imageKey.dispatchEvent(new Event('input', { bubbles: true }));
       showImage('');
     });
   }

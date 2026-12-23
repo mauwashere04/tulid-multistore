@@ -69,7 +69,7 @@ describe('<EmailWordingForm>', () => {
     expect(html).toContain(message);
     expect(html).toMatch(/<input[^>]*name="subject"[^>]*aria-invalid="true"|<input[^>]*aria-invalid="true"[^>]*name="subject"/);
     expect(html).toContain('x'.repeat(160));
-    expect(html).toContain('border-red-400');
+    expect(html).toContain('af-bad');
   });
 
   it('counts characters against each limit', async () => {

@@ -1,5 +1,8 @@
 ---
 import AdminLayout from '../../layouts/AdminLayout.astro';
+import FormCard from '../../components/sp/FormCard.astro';
+import FieldGrid from '../../components/sp/FieldGrid.astro';
+import ActionBar from '../../components/sp/ActionBar.astro';
 import { tenantDb } from '../../features/tenant/context';
 import { audit } from '../../features/auth/audit';
 import { getConfig } from '../../config';
@@ -93,12 +96,12 @@ const hasErrors = Object.keys(errors).length > 0;
 const year = currentYear(new Date(), timeZone);
 const previewHtml = footerInfoHtml(buildFooterInfo(readFooterForm(form, order).value, { storeName, year }));
 
-const input = 'w-full rounded-md border px-3 py-2 text-sm text-gray-900 focus:border-brand focus:outline-none';
-const border = (name: string) => (errors[name] ? 'border-red-400' : 'border-gray-300');
-const labelClass = 'flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400';
+// Owner-admin form system (M8C-C): the .in control look; an invalid field is marked by aria-invalid, which .in styles.
+const input = 'in';
+const border = (_name: string) => '';
+const labelClass = 'af-field';
 const plain = 'normal-case tracking-normal';
-const legend = 'mb-1 text-xs uppercase tracking-widest text-gray-400';
-const arrow = 'size-9 rounded-md border border-gray-300 text-gray-600 hover:border-brand hover:text-brand disabled:opacity-30';
+const arrow = 'btn btn-s btn-sm ib32';
 // Help lines, kept in constants: the script puts them back when a field's error clears.
 const help = {
   about: `Up to ${ABOUT_MAX} characters. Plain text; line breaks are kept.`,
@@ -111,11 +114,16 @@ const helpClass = (name: string) => (errors[name] ? `${plain} text-red-700` : `$
 ---
 
 <AdminLayout title="Footer" active="footer">
-  <h1 class="mb-1 font-serif text-3xl tracking-tight">Footer</h1>
-  <p class="mb-6 text-sm text-gray-500">
-    The links, text and contact details shown at the bottom of every page of your store, in every theme. Anything you
-    leave empty is not shown. Changes can take up to 10 minutes to reach cached pages.
-  </p>
+  <div class="af-page">
+  <div class="ph">
+    <div>
+      <h1>Footer</h1>
+      <p class="sub">
+        The links, text and contact details shown at the bottom of every page of your store, in every theme. Anything you
+        leave empty is not shown. Changes can take up to 10 minutes to reach cached pages.
+      </p>
+    </div>
+  </div>
 
   {
     flash && (
@@ -138,30 +146,26 @@ const helpClass = (name: string) => (errors[name] ? `${plain} text-red-700` : `$
     data-footer-form
     data-store-name={storeName}
     data-year={year}
-    class="space-y-6 rounded-lg border border-gray-200 bg-white p-4 sm:p-6"
+    class="af-stack"
   >
     {/* Pressing Enter in a field submits the FIRST submit button in the form. That must be Save, never an arrow. */}
     <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>
 
-    <section aria-labelledby="footer-preview-title">
-      <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 id="footer-preview-title" class="text-xs uppercase tracking-widest text-gray-400">Preview</h2>
-        <div role="group" aria-label="Preview size" class="inline-flex overflow-hidden rounded-md border border-gray-300 text-xs uppercase tracking-wider">
-          <button type="button" data-device="desktop" aria-pressed="true" class="px-3 py-2 aria-pressed:bg-brand aria-pressed:text-white">Desktop</button>
-          <button type="button" data-device="mobile" aria-pressed="false" class="border-l border-gray-300 px-3 py-2 aria-pressed:bg-brand aria-pressed:text-white">Mobile</button>
-        </div>
+    <FormCard title="Preview" id="footer-preview" headingId="footer-preview-title">
+      <div slot="actions" role="group" aria-label="Preview size" class="sp-segmented">
+        <button type="button" data-device="desktop" aria-pressed="true">Desktop</button>
+        <button type="button" data-device="mobile" aria-pressed="false">Mobile</button>
       </div>
       <div class="rounded-md bg-gray-100 p-3">
         <div data-frame class="mx-auto overflow-hidden rounded border border-gray-300 bg-white text-muted" style="width:100%">
           <div class="flex min-h-12 w-full flex-wrap items-center gap-x-6 gap-y-3 px-6 py-8 text-xs uppercase tracking-widest" data-preview set:html={previewHtml} />
         </div>
       </div>
-      <p class="mt-2 text-xs text-gray-500">The preview uses the same markup as your store. Each theme sets its own fonts and colours.</p>
-    </section>
+      <p class="af-help">The preview uses the same markup as your store. Each theme sets its own fonts and colours.</p>
+    </FormCard>
 
-    <fieldset class="space-y-3">
-      <legend class={legend}>Social links</legend>
-      <p class="text-xs text-gray-500">
+    <FormCard title="Social links">
+      <p class="af-desc">
         Paste the full https:// link to your page on each network. Leave a network empty to hide it. Drag the rows, or use
         the arrows, to set the order of the icons.
       </p>
@@ -201,10 +205,9 @@ const helpClass = (name: string) => (errors[name] ? `${plain} text-red-700` : `$
           })
         }
       </ul>
-    </fieldset>
+    </FormCard>
 
-    <fieldset class="space-y-4">
-      <legend class={legend}>About</legend>
+    <FormCard title="About">
       <label class={labelClass}>
         Short text
         <textarea
@@ -219,11 +222,10 @@ const helpClass = (name: string) => (errors[name] ? `${plain} text-red-700` : `$
           <span class="text-gray-400" data-count="about">{(form.about ?? '').length}/{ABOUT_MAX}</span>
         </span>
       </label>
-    </fieldset>
+    </FormCard>
 
-    <fieldset class="space-y-4">
-      <legend class={legend}>Contact</legend>
-      <div class="grid gap-4 sm:grid-cols-2">
+    <FormCard title="Contact">
+      <FieldGrid>
         <label class={labelClass}>
           Email
           <input type="text" inputmode="email" name="email" value={form.email ?? ''} placeholder="hello@yourstore.com" autocomplete="off" data-field="email"
@@ -236,32 +238,27 @@ const helpClass = (name: string) => (errors[name] ? `${plain} text-red-700` : `$
             aria-invalid={errors.phone ? 'true' : undefined} class={`${input} ${border('phone')} ${plain}`} />
           <span class={helpClass('phone')} data-error-for="phone" data-help={help.phone}>{errors.phone ?? help.phone}</span>
         </label>
-      </div>
+      </FieldGrid>
       <label class={labelClass}>
         Address
         <textarea name="address" rows="2" maxlength={ADDRESS_MAX} data-field="address" aria-invalid={errors.address ? 'true' : undefined}
           class={`${input} ${border('address')} ${plain}`}>{form.address ?? ''}</textarea>
         <span class={helpClass('address')} data-error-for="address" data-help={help.address}>{errors.address ?? help.address}</span>
       </label>
-    </fieldset>
+    </FormCard>
 
-    <fieldset class="space-y-2">
-      <legend class={legend}>Copyright line</legend>
+    <FormCard title="Copyright line">
       <label class={labelClass}>
         Text
         <input type="text" name="copyright" value={form.copyright ?? ''} maxlength={COPYRIGHT_MAX} placeholder={DEFAULT_COPYRIGHT} spellcheck="false" data-field="copyright"
           aria-invalid={errors.copyright ? 'true' : undefined} class={`${input} ${border('copyright')} ${plain}`} />
         <span class={helpClass('copyright')} data-error-for="copyright" data-help={help.copyright}>{errors.copyright ?? help.copyright}</span>
       </label>
-    </fieldset>
+    </FormCard>
 
-    <button
-      type="submit"
-      class="rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover"
-    >
-      Save
-    </button>
+    <ActionBar saveLabel="Save" savePrimary />
   </form>
+  </div>
 </AdminLayout>
 
 <script>
