@@ -1,0 +1,102 @@
+---
+import type { ProductDetailModel, ProductPurchaseModel } from '../../features/storefront/models';
+import ProductCard from './ProductCard.astro';
+import ProductGallery from '../../features/storefront/controls/ProductGallery.astro';
+import ProductPurchaseForm from '../../features/storefront/controls/ProductPurchaseForm.astro';
+
+interface Props {
+  model: ProductDetailModel;
+  purchase: ProductPurchaseModel;
+}
+
+const { model, purchase } = Astro.props;
+const firstCategory = model.categories[0];
+---
+
+<nav class="gfg-crumbs" aria-label="Breadcrumb">
+  <a href="/">Home</a>
+  <span aria-hidden="true"> / </span>
+  <a href={model.backHref}>Shop</a>
+  {
+    firstCategory && (
+      <>
+        <span aria-hidden="true"> / </span>
+        <a href={firstCategory.href}>{firstCategory.text}</a>
+      </>
+    )
+  }
+  <span aria-hidden="true"> / </span>
+  <span>{model.name}</span>
+</nav>
+
+{
+  model.error && (
+    <p class="gfg-alert bg-amber-50 border border-amber-200 text-amber-800" role="alert">
+      {model.error}
+    </p>
+  )
+}
+
+<div class="gfg-detail">
+  <div class="gfg-detail-left">
+    <ProductGallery images={model.images} hero={model.heroImage} soldOut={model.soldOut} class="reveal gfg-gallery" />
+    {
+      model.descriptionHtml && (
+        <div class="gfg-desc">
+          <h2>Description</h2>
+          <div class="markdown-content" set:html={model.descriptionHtml} />
+        </div>
+      )
+    }
+  </div>
+
+  <div class="gfg-detail-right reveal" style="animation-delay:90ms">
+    <div class="gfg-buybox">
+      {model.soldOut && <span class="gfg-badge">Sold out</span>}
+      {
+        model.categories.length > 0 && (
+          <div class="gfg-chips">
+            {model.categories.map((category) => (
+              <a href={category.href}>{category.text}</a>
+            ))}
+          </div>
+        )
+      }
+      <h1 class="gfg-buybox-title">{model.name}</h1>
+      {model.digitalDelivery && <p class="gfg-eyebrow">Digital download</p>}
+      <p class="gfg-price" data-price-display data-base={model.priceCents} data-currency={model.currency}>
+        {model.priceVaries && <span>from </span>}
+        {model.formattedPrice}
+      </p>
+      {
+        model.lowStock && (
+          <p data-low-stock class="gfg-low">
+            Low stock
+          </p>
+        )
+      }
+      <ProductPurchaseForm model={purchase} />
+      <button
+        type="button"
+        data-share
+        data-share-title={model.name}
+        class="mt-6 hidden w-fit items-center gap-2 text-xs uppercase tracking-widest text-faint transition hover:text-brand"
+      >
+        <span data-share-label>Share</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+{
+  model.related.length > 0 && (
+    <section class="gfg-related">
+      <h2 class="gfg-section-title">You may also like</h2>
+      <ul class="gfg-grid">
+        {model.related.map((card, i) => (
+          <ProductCard card={card} index={i} headingLevel="h3" />
+        ))}
+      </ul>
+    </section>
+  )
+}

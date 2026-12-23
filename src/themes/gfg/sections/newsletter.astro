@@ -1,0 +1,33 @@
+---
+import type { NewsletterSectionModel } from '../../../features/storefront/models';
+
+interface Props {
+  model: NewsletterSectionModel;
+}
+
+const { model } = Astro.props;
+// With neither a form address nor a link there is nothing to click, so the band stays out of the page.
+const live = !!model.signupAction || (!!model.buttonLabel && !!model.buttonHref);
+---
+
+{
+  live && (
+    <section class="gfg-news" id="newsletter" data-section="newsletter">
+      <div class="gfg-news-in">
+        {model.heading && <h2 class="gfg-news-title">{model.heading}</h2>}
+        {model.text && <p class="gfg-news-text">{model.text}</p>}
+        {
+          model.signupAction ? (
+            <form class="gfg-news-form" method="POST" action={model.signupAction}>
+              <label class="gfg-vh" for="gfg-news-email">Email</label>
+              <input id="gfg-news-email" type="email" name="email" placeholder={model.placeholder} required autocomplete="email" inputmode="email" />
+              <button type="submit" class="gfg-btn gfg-btn-dark">{model.buttonLabel}</button>
+            </form>
+          ) : (
+            <a href={model.buttonHref} class="gfg-btn gfg-btn-dark">{model.buttonLabel}</a>
+          )
+        }
+      </div>
+    </section>
+  )
+}

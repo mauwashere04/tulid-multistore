@@ -1,0 +1,32 @@
+---
+import type { ProductGridSectionModel } from '../../../features/storefront/models';
+import ProductCard from '../ProductCard.astro';
+import SectionHeading from '../snippets/SectionHeading.astro';
+
+interface Props {
+  model: ProductGridSectionModel;
+}
+
+const { model } = Astro.props;
+const hasButton = !!model.buttonLabel && !!model.buttonHref;
+---
+
+<section class="gfg-featured" data-section="product-grid">
+  <div class="gfg-wrap">
+    <div class="gfg-section-head">
+      <SectionHeading eyebrow={model.eyebrow} title={model.heading} />
+      {hasButton && <a href={model.buttonHref} class="gfg-btn gfg-btn-secondary gfg-btn-sm">{model.buttonLabel}</a>}
+    </div>
+    {
+      model.products.length > 0 ? (
+        <ul class="gfg-grid">
+          {model.products.map((card, i) => (
+            <ProductCard card={card} index={i} headingLevel="h3" />
+          ))}
+        </ul>
+      ) : (
+        <p class="gfg-empty">Nothing here yet.</p>
+      )
+    }
+  </div>
+</section>

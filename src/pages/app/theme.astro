@@ -10,6 +10,7 @@ import { formatDate, getConfig } from '../../config';
 import { tenantDb } from '../../features/tenant/context';
 import { listInstalls } from '../../features/theme/db';
 import { THEME_CARD_COPY, pickerThemes } from '../../themes/picker';
+import { themePreviewSrc, themeWireId } from '../../themes/previews';
 import { adminPath } from '../../config/addressing';
 
 const installs = await listInstalls(tenantDb());
@@ -20,8 +21,8 @@ const error = Astro.url.searchParams.get('error');
 const storeName = Astro.locals.settings?.storeName ?? getConfig().storeName;
 const editorHref = draft ? adminPath(`/theme/editor?install=${encodeURIComponent(draft.id)}`) : adminPath('/theme/editor');
 const settingsHref = adminPath('/theme/editor?tab=settings');
-const wireId = (themeId: string | undefined) =>
-  themeId === 'sari' || themeId === 'court' || themeId === 'bloom' ? themeId : 'plain';
+const liveWire = themeWireId(live?.themeId);
+const livePreview = themePreviewSrc(live?.themeId);
 ---
 
 <AdminLayout title="Theme" active="theme">
@@ -40,8 +41,9 @@ const wireId = (themeId: string | undefined) =>
         {
           live && (
             <div class="tp-live-thumb">
-              <div class={`tp-wire tp-wire-${wireId(live.themeId)}`} aria-hidden="true">
+              <div class={`tp-wire tp-wire-${liveWire}`} aria-hidden="true">
                 <span class="tp-wire-label">Preview</span>
+                {livePreview && <img class="tp-thumb" src={livePreview} alt="" width="640" height="400" decoding="async" />}
               </div>
             </div>
           )

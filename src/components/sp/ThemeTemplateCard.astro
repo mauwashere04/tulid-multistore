@@ -2,6 +2,7 @@
 import Badge from './Badge.astro';
 import Button from './Button.astro';
 import { adminApiPath } from '../../config/addressing';
+import { themePreviewSrc, themeWireId } from '../../themes/previews';
 
 interface Props {
   id: string;
@@ -13,13 +14,15 @@ interface Props {
 }
 
 const { id, name, description, fontPair, current, previewHref } = Astro.props;
-const wire = id === 'sari' || id === 'court' || id === 'bloom' ? id : 'plain';
+const wire = themeWireId(id);
+const previewSrc = themePreviewSrc(id);
 ---
 
 <article class="card tp-card">
   <div class="tp-card-prev">
     <div class={`tp-wire tp-wire-${wire}`} aria-hidden="true">
       <span class="tp-wire-label">Preview</span>
+      {previewSrc && <img class="tp-thumb" src={previewSrc} alt="" width="640" height="400" loading="lazy" decoding="async" />}
     </div>
     <span class="tp-sample">Sample products</span>
   </div>

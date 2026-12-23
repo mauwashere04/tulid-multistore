@@ -1,5 +1,9 @@
 # Handoff notes (newest first, keep 3, max 60 lines)
 
+## 2026-12-09 — M8C part A theme page
+- Commit 2ddc2e403b8b7df2cb0c41ee9163e714b2373244. Customize creates one draft from the live theme when none exists, then opens the editor. Templates shows Sari, Court, and Bloom. A theme-data zip or json uploads as a draft. Theme settings links to the editor settings tab. Preview with no draft shows the live storefront.
+- test:changed passed. check 0 errors, 0 warnings, 24 hints. build passed. e2e:p4 did not start (EAI_AGAIN for e2e-a.localhost, twice). Not deployed. Studio Manager redeploys and runs M8C DONE-CHECK Part A.
+
 ## 2026-12-08 — M8B part D scrollbars and file drop
 - Commit 4b3e3b99939782a72acd26d0158b97fd988c7e50. Admin and operator scrollbars are thin. The dark sidebar thumb is translucent white, the track is transparent, and there are no arrow buttons.
 - A deflate zip is read by starting the stream read before the write. A zip that takes longer than 15 seconds shows an error and leaves the prompt up. The chosen-file line starts with the file name. The redirects drop zone is one row, 88px on desktop.

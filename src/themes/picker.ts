@@ -19,12 +19,16 @@ export const THEME_CARD_COPY: Record<string, { description: string; fontPair: st
     description: 'Soft editorial beauty and wellness',
     fontPair: 'Instrument Serif + Instrument Sans',
   },
+  gfg: {
+    description: 'Clean, athletic fitness gear with a dark header and forest-green accents',
+    fontPair: 'Work Sans',
+  },
 };
 
-const PICKER_ORDER = ['sari', 'court', 'bloom'];
+const PICKER_ORDER = ['sari', 'court', 'bloom', 'gfg'];
 
 /**
- * The themes an owner can pick: Sari, Court, Bloom, then the current theme when it is hidden.
+ * The themes an owner can pick: Sari, Court, Bloom, GFG, then the current theme when it is hidden.
  * A hidden theme is still listed when it is the store's current theme, so a store already on it keeps seeing it.
  */
 export function pickerThemes(currentId?: string | null): ThemeEntry[] {

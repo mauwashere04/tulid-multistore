@@ -1,0 +1,140 @@
+{
+  "id": "gfg",
+  "name": "Go Fitness Gear",
+  "version": "1.0.0",
+  "contract": "storefront-1",
+  "settings_schema": [
+    { "id": "color_brand", "type": "color", "label": "Brand colour", "default": "#206602", "cssVar": "--color-brand" },
+    { "id": "color_brand_hover", "type": "color", "label": "Brand hover colour", "default": "#1A5402", "cssVar": "--color-brand-hover" },
+    { "id": "color_accent", "type": "color", "label": "Link colour", "default": "#206602", "cssVar": "--color-accent" },
+    { "id": "color_highlight", "type": "color", "label": "Highlight colour (on dark)", "default": "#6ED95D", "cssVar": "--gfg-highlight" },
+    { "id": "color_dark", "type": "color", "label": "Dark bands (header, footer)", "default": "#171A14", "cssVar": "--gfg-dark" },
+    { "id": "color_ink", "type": "color", "label": "Text colour", "default": "#2B2B2B", "cssVar": "--color-ink" },
+    { "id": "color_paper", "type": "color", "label": "Page background", "default": "#F8F9FA", "cssVar": "--color-paper" },
+    { "id": "color_surface", "type": "color", "label": "Card background", "default": "#FFFFFF", "cssVar": "--color-surface" },
+    { "id": "font_body", "type": "font", "label": "Body font", "default": "work-sans-fallback", "cssVar": "--font-sans" },
+    { "id": "font_heading", "type": "font", "label": "Heading font", "default": "work-sans-fallback", "cssVar": "--font-serif" },
+    { "id": "radius", "type": "range", "label": "Card corner radius", "default": 8, "min": 0, "max": 16, "step": 1, "unit": "px", "cssVar": "--radius-lg" },
+    { "id": "logo", "type": "image", "label": "Logo", "default": null }
+  ],
+  "sections": {
+    "hero": {
+      "label": "Hero banner",
+      "schema": [
+        { "id": "eyebrow", "type": "text", "label": "Eyebrow", "default": "" },
+        { "id": "heading", "type": "text", "label": "Heading", "default": "Train hard. Recover smarter." },
+        { "id": "subheading", "type": "text", "label": "Subheading", "default": "" },
+        { "id": "image", "type": "image", "label": "Background image", "default": null },
+        { "id": "button_label", "type": "text", "label": "Primary button label", "default": "Shop Best Sellers" },
+        { "id": "button_href", "type": "text", "label": "Primary button link", "default": "/products" },
+        { "id": "secondary_label", "type": "text", "label": "Secondary button label", "default": "Explore Collections" },
+        { "id": "secondary_href", "type": "text", "label": "Secondary button link", "default": "/categories" }
+      ]
+    },
+    "categories": {
+      "label": "Featured categories",
+      "schema": [
+        { "id": "eyebrow", "type": "text", "label": "Eyebrow", "default": "Shop By Category" },
+        { "id": "heading", "type": "text", "label": "Heading", "default": "Featured Categories" },
+        { "id": "limit", "type": "range", "label": "How many categories", "default": 10, "min": 2, "max": 12, "step": 1 }
+      ]
+    },
+    "product-grid": {
+      "label": "Featured collection",
+      "schema": [
+        { "id": "eyebrow", "type": "text", "label": "Eyebrow", "default": "Built To Perform" },
+        { "id": "heading", "type": "text", "label": "Heading", "default": "Best Sellers" },
+        { "id": "collection", "type": "select", "label": "Collection", "default": "", "source": "collections" },
+        { "id": "limit", "type": "range", "label": "How many products", "default": 4, "min": 2, "max": 12, "step": 1 },
+        { "id": "button_label", "type": "text", "label": "Button label", "default": "View All Products" },
+        { "id": "button_href", "type": "text", "label": "Button link", "default": "/products" }
+      ]
+    },
+    "benefits": {
+      "label": "Why choose us",
+      "schema": [
+        { "id": "icon_1", "type": "select", "label": "Benefit 1 icon", "default": "athlete", "options": [
+          { "value": "athlete", "label": "Athlete tested" },
+          { "value": "durable", "label": "Built to last" },
+          { "value": "shipping", "label": "Fast shipping" },
+          { "value": "returns", "label": "Easy returns" }
+        ] },
+        { "id": "title_1", "type": "text", "label": "Benefit 1 title", "default": "Athlete Tested" },
+        { "id": "body_1", "type": "richtext", "label": "Benefit 1 text", "default": "Gear designed and validated with real training loads, not marketing fluff." },
+        { "id": "icon_2", "type": "select", "label": "Benefit 2 icon", "default": "durable", "options": [
+          { "value": "athlete", "label": "Athlete tested" },
+          { "value": "durable", "label": "Built to last" },
+          { "value": "shipping", "label": "Fast shipping" },
+          { "value": "returns", "label": "Easy returns" }
+        ] },
+        { "id": "title_2", "type": "text", "label": "Benefit 2 title", "default": "Built To Last" },
+        { "id": "body_2", "type": "richtext", "label": "Benefit 2 text", "default": "Premium materials chosen for durability through daily sessions and travel." },
+        { "id": "icon_3", "type": "select", "label": "Benefit 3 icon", "default": "shipping", "options": [
+          { "value": "athlete", "label": "Athlete tested" },
+          { "value": "durable", "label": "Built to last" },
+          { "value": "shipping", "label": "Fast shipping" },
+          { "value": "returns", "label": "Easy returns" }
+        ] },
+        { "id": "title_3", "type": "text", "label": "Benefit 3 title", "default": "Free Shipping $75+" },
+        { "id": "body_3", "type": "richtext", "label": "Benefit 3 text", "default": "Free standard shipping on every order over $75, so your next PR isn’t waiting on a delivery window." },
+        { "id": "icon_4", "type": "select", "label": "Benefit 4 icon", "default": "returns", "options": [
+          { "value": "athlete", "label": "Athlete tested" },
+          { "value": "durable", "label": "Built to last" },
+          { "value": "shipping", "label": "Fast shipping" },
+          { "value": "returns", "label": "Easy returns" }
+        ] },
+        { "id": "title_4", "type": "text", "label": "Benefit 4 title", "default": "Easy Returns" },
+        { "id": "body_4", "type": "richtext", "label": "Benefit 4 text", "default": "30-day returns on unused items so you can train with confidence." }
+      ]
+    },
+    "reviews": {
+      "label": "Customer reviews",
+      "schema": [
+        { "id": "eyebrow", "type": "text", "label": "Eyebrow", "default": "What Athletes Say" },
+        { "id": "heading", "type": "text", "label": "Heading", "default": "Customer Reviews" },
+        { "id": "quote_1", "type": "richtext", "label": "Review 1 quote (the customer's own words)", "default": "" },
+        { "id": "name_1", "type": "text", "label": "Review 1 name", "default": "" },
+        { "id": "role_1", "type": "text", "label": "Review 1 role or sport", "default": "" },
+        { "id": "rating_1", "type": "range", "label": "Review 1 rating", "default": 5, "min": 1, "max": 5, "step": 1 },
+        { "id": "quote_2", "type": "richtext", "label": "Review 2 quote (the customer's own words)", "default": "" },
+        { "id": "name_2", "type": "text", "label": "Review 2 name", "default": "" },
+        { "id": "role_2", "type": "text", "label": "Review 2 role or sport", "default": "" },
+        { "id": "rating_2", "type": "range", "label": "Review 2 rating", "default": 5, "min": 1, "max": 5, "step": 1 },
+        { "id": "quote_3", "type": "richtext", "label": "Review 3 quote (the customer's own words)", "default": "" },
+        { "id": "name_3", "type": "text", "label": "Review 3 name", "default": "" },
+        { "id": "role_3", "type": "text", "label": "Review 3 role or sport", "default": "" },
+        { "id": "rating_3", "type": "range", "label": "Review 3 rating", "default": 5, "min": 1, "max": 5, "step": 1 }
+      ]
+    },
+    "newsletter": {
+      "label": "Newsletter",
+      "schema": [
+        { "id": "heading", "type": "text", "label": "Heading", "default": "Join The Movement" },
+        { "id": "text", "type": "richtext", "label": "Text", "default": "Get 10% off your first order and early access to new drops." },
+        { "id": "placeholder", "type": "text", "label": "Email placeholder", "default": "Enter your email" },
+        { "id": "button_label", "type": "text", "label": "Button label", "default": "Subscribe" },
+        { "id": "signup_action", "type": "text", "label": "Sign-up form address (https only)", "default": "" },
+        { "id": "button_href", "type": "text", "label": "Button link (when there is no form)", "default": "" }
+      ]
+    },
+    "rich-text": {
+      "label": "Text block",
+      "schema": [
+        { "id": "heading", "type": "text", "label": "Heading", "default": "About us" },
+        { "id": "body", "type": "richtext", "label": "Text (Markdown)", "default": "Tell your story here." }
+      ]
+    }
+  },
+  "templates": {
+    "index": ["hero", "categories", "product-grid", "benefits", "newsletter"]
+  },
+  "fonts": [
+    {
+      "id": "work-sans-fallback",
+      "family": "Work Sans",
+      "stack": "'Work Sans', 'Segoe UI', Roboto, Arial, sans-serif",
+      "files": [],
+      "license": "System stack. Work Sans is not bundled."
+    }
+  ]
+}

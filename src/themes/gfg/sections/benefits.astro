@@ -1,0 +1,44 @@
+---
+import type { BenefitsSectionModel } from '../../../features/storefront/models';
+
+interface Props {
+  model: BenefitsSectionModel;
+}
+
+const { model } = Astro.props;
+
+// Line icons ported from the Shopify theme's icon-benefit snippet. An unknown key falls back to a tick.
+const ICONS: Record<string, string[]> = {
+  athlete: ['M12 3l2.2 4.5 5 .7-3.6 3.5.9 5.1L12 14.8 7.5 16.8l.9-5.1L4.8 8.2l5-.7L12 3z', 'M8 20h8'],
+  durable: ['M12 3l8 3v6c0 5-3.5 8.5-8 9-4.5-.5-8-4-8-9V6l8-3z', 'M9 12l2 2 4-4'],
+  shipping: ['M3 7h11v10H3z', 'M14 10h4l3 3v4h-7'],
+  returns: ['M3 12a9 9 0 1 0 3-6.7', 'M3 4v5h5'],
+};
+const FALLBACK = ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M8 12l2.5 2.5L16 9'];
+---
+
+{
+  model.items.length > 0 && (
+    <section class="gfg-benefits" data-section="benefits">
+      <div class="gfg-benefits-in">
+        {model.items.map((item) => (
+          <div class="gfg-benefit">
+            <div class="gfg-benefit-icon">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                {(ICONS[item.icon] ?? FALLBACK).map((d) => <path d={d} />)}
+                {item.icon === 'shipping' && (
+                  <>
+                    <circle cx="7.5" cy="18.5" r="1.5" />
+                    <circle cx="17.5" cy="18.5" r="1.5" />
+                  </>
+                )}
+              </svg>
+            </div>
+            {item.title && <h3 class="gfg-benefit-title">{item.title}</h3>}
+            {item.body && <p class="gfg-benefit-body">{item.body}</p>}
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}

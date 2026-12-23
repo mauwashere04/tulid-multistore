@@ -1,0 +1,60 @@
+---
+import type { CatalogPageModel } from '../../features/storefront/models';
+import ProductCard from './ProductCard.astro';
+import CatalogSort from '../../features/storefront/controls/CatalogSort.astro';
+import CatalogPagination from '../../features/storefront/controls/CatalogPagination.astro';
+
+interface Props {
+  model: CatalogPageModel;
+}
+
+const { model } = Astro.props;
+const count = model.products.length;
+---
+
+<div class="gfg-shop-head">
+  <p class="gfg-eyebrow">{model.eyebrow}</p>
+  <h1 class="gfg-shop-title">{model.heading}</h1>
+</div>
+
+<div class="gfg-shop">
+  {
+    model.categories.length > 0 && (
+      <aside class="gfg-filters" aria-label="Categories">
+        <h2 class="gfg-filters-h">Categories</h2>
+        <ul class="gfg-filters-list">
+          {model.categories.map((category) => (
+            <li>
+              <a href={category.href} class="gfg-filters-opt">
+                {category.text}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </aside>
+    )
+  }
+
+  <div class="gfg-shop-main">
+    <div class="gfg-toolbar">
+      <p class="gfg-count">{count} {count === 1 ? 'product' : 'products'}</p>
+      <CatalogSort model={model.sort} />
+    </div>
+
+    {
+      count === 0 ? (
+        <p role="status" class="gfg-empty">
+          No products yet.
+        </p>
+      ) : (
+        <ul class="gfg-grid gfg-grid-3">
+          {model.products.map((card, i) => (
+            <ProductCard card={card} index={i} />
+          ))}
+        </ul>
+      )
+    }
+
+    <CatalogPagination model={model.pagination} />
+  </div>
+</div>

@@ -1,0 +1,50 @@
+/*
+ * Go Fitness Gear. Ported from the Shopify theme's :root block (assets/theme.css).
+ * Light paper, forest-green brand, near-black bands. A system stack stands in for Work Sans.
+ */
+@theme {
+  --color-paper: #F8F9FA;
+  --color-surface: #FFFFFF;
+  --color-ink: #2B2B2B;
+  --color-muted: #4B4F47;
+  --color-faint: #6B7164;
+  --color-line: #E2E5DE;
+  --color-brand: #206602;
+  --color-brand-hover: #1A5402;
+  --color-on-brand: #FFFFFF;
+  --color-accent: #206602;
+  --font-sans: 'Work Sans', 'Segoe UI', Roboto, Arial, sans-serif;
+  --font-serif: 'Work Sans', 'Segoe UI', Roboto, Arial, sans-serif;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+}
+
+:root {
+  /* Shopify --color-dark, --color-accent (the bright green used on dark bands), --color-secondary, --color-muted. */
+  --gfg-dark: #171A14;
+  --gfg-dark-raise: #232821;
+  --gfg-dark-line: #2A2D26;
+  --gfg-highlight: #6ED95D;
+  --gfg-secondary: #78A45B;
+  --gfg-on-dark-muted: #A9B0A2;
+  --gfg-border-strong: #D5D9CF;
+  --gfg-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+  --color-star: #6ED95D;
+  --color-sale: #B3261E;
+  --color-bar: #206602;
+  --color-on-accent: #FFFFFF;
+  --color-on-bar: #FFFFFF;
+  --display-weight: 800;
+  --display-case: none;
+  --display-track: -0.01em;
+  --page-max: 1360px;
+  --page-pad-x: clamp(16px, 4vw, 32px);
+  --page-pad-y: 40px;
+  --prose-measure: 52.5rem;
+  --prose-leading: 1.7;
+  --prose-h1-size: 2.25rem;
+  --prose-h1-tracking: -0.01em;
+  --prose-h2-size: 1.5rem;
+  --prose-h2-tracking: -0.01em;
+  --prose-h3-size: 1.125rem;
+}

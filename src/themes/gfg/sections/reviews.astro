@@ -1,0 +1,40 @@
+---
+import type { ReviewsSectionModel } from '../../../features/storefront/models';
+import SectionHeading from '../snippets/SectionHeading.astro';
+
+interface Props {
+  model: ReviewsSectionModel;
+}
+
+const { model } = Astro.props;
+const STARS = [1, 2, 3, 4, 5];
+---
+
+{
+  model.items.length > 0 && (
+    <section class="gfg-reviews" data-section="reviews">
+      <div class="gfg-wrap gfg-reviews-in">
+        <SectionHeading eyebrow={model.eyebrow} title={model.heading} />
+        <ul class="gfg-reviews-grid">
+          {model.items.map((item) => (
+            <li class="gfg-review">
+              <div class="gfg-review-stars">
+                <span aria-hidden="true">
+                  {STARS.map((n) => (n <= item.rating ? <span>&starf;</span> : <span class="gfg-review-star-off">&starf;</span>))}
+                </span>
+                <span class="gfg-vh">{item.rating} out of 5 stars</span>
+              </div>
+              <p class="gfg-review-quote">&ldquo;{item.quote}&rdquo;</p>
+              {item.name && (
+                <div>
+                  <div class="gfg-review-name">{item.name}</div>
+                  {item.role && <div class="gfg-review-role">{item.role}</div>}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  )
+}

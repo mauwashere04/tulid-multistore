@@ -1,0 +1,55 @@
+---
+import type { StorefrontShellModel } from '../../features/storefront/models';
+import StoreAnnouncement from '../../features/storefront/controls/StoreAnnouncement.astro';
+import StoreNav from '../../features/storefront/controls/StoreNav.astro';
+import StoreCartControl from '../../features/storefront/controls/StoreCartControl.astro';
+import StoreAccountControl from '../../features/storefront/controls/StoreAccountControl.astro';
+
+interface Props {
+  model: StorefrontShellModel;
+}
+
+const { model } = Astro.props;
+---
+
+<StoreAnnouncement announcement={model.announcement} class="gfg-ann" padding="px-4 py-2" />
+
+<header class="gfg-hdr" data-gfg-header>
+  <div class="gfg-hdr-in">
+    <a href="/" aria-label={model.storeName} class="gfg-logo">
+      {
+        model.logo ? (
+          <img src={model.logo.src} alt={model.logo.alt} class="gfg-logo-img" width="70" height="70" />
+        ) : (
+          <>
+            <span class="gfg-logo-dot" aria-hidden="true" />
+            <span class="gfg-logo-text">{model.storeName}</span>
+          </>
+        )
+      }
+    </a>
+    <StoreNav links={model.headerLinks} class="gfg-nav" disclosureClass="gfg-nav-disc" />
+    <div class="gfg-actions">
+      <a href={model.search.action} class="gfg-icon gfg-icon-search" aria-label="Search">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <path d="M20 20l-3.5-3.5"></path>
+        </svg>
+      </a>
+      {model.account.enabled && <StoreAccountControl href={model.account.href} class="gfg-icon gfg-icon-account" />}
+      {model.cart.enabled && <StoreCartControl href={model.cart.href} class="gfg-icon gfg-icon-cart" />}
+    </div>
+  </div>
+</header>
+
+<script is:inline>
+  (function () {
+    var header = document.querySelector('[data-gfg-header]');
+    if (!header) return;
+    var update = function () {
+      header.classList.toggle('is-scrolled', window.scrollY > 8);
+    };
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+  })();
+</script>

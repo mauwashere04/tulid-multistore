@@ -373,12 +373,51 @@ export interface HeroSectionModel {
   buttonLabel: string;
   /** Root-relative or https link, validated upstream; '' hides the button. */
   buttonHref: string;
+  /** Optional second button, for themes whose hero schema declares `secondary_label` / `secondary_href`. */
+  secondaryLabel?: string;
+  secondaryHref?: string;
 }
 
 export interface ProductGridSectionModel {
   eyebrow: string;
   heading: string;
   products: ProductCardModel[];
+  /** Optional "view all" link, for themes whose product-grid schema declares `button_label` / `button_href`. */
+  buttonLabel?: string;
+  buttonHref?: string;
+}
+
+/** Category tiles for the home page (the `categories` section). Empty when the store has no categories. */
+export interface CategoriesSectionModel {
+  eyebrow: string;
+  heading: string;
+  tiles: StorefrontCategoryTile[];
+}
+
+/** A short list of selling points (the `benefits` section). `icon` is a key the theme draws; unknown keys get a tick. */
+export interface BenefitsSectionModel {
+  items: Array<{ icon: string; title: string; body: string }>;
+}
+
+/** Customer quotes (the `reviews` section). Only items with a quote are present; none means the section renders nothing. */
+export interface ReviewsSectionModel {
+  eyebrow: string;
+  heading: string;
+  items: Array<{ quote: string; name: string; role: string; rating: number }>;
+}
+
+/**
+ * A sign-up band (the `newsletter` section). `signupAction` is a validated https URL the form posts `email` to, or ''
+ * when the owner has not set one: the theme then shows the words and a plain link button (`buttonHref`) instead of a
+ * form that goes nowhere. First-party sign-ups live in Popups, not here.
+ */
+export interface NewsletterSectionModel {
+  heading: string;
+  text: string;
+  placeholder: string;
+  buttonLabel: string;
+  buttonHref: string;
+  signupAction: string;
 }
 
 export interface RichTextSectionModel {

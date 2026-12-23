@@ -1,0 +1,46 @@
+---
+import type { CategoriesSectionModel } from '../../../features/storefront/models';
+import SectionHeading from '../snippets/SectionHeading.astro';
+
+interface Props {
+  model: CategoriesSectionModel;
+}
+
+const { model } = Astro.props;
+---
+
+{
+  model.tiles.length > 0 && (
+    <section class="gfg-cats" data-section="categories">
+      <div class="gfg-wrap">
+        <SectionHeading eyebrow={model.eyebrow} title={model.heading} />
+        <ul class="gfg-cat-grid">
+          {model.tiles.map((tile) => (
+            <li>
+              <a href={tile.href} class="gfg-cat-card">
+                <span class="gfg-cat-media">
+                  {tile.image ? (
+                    <img
+                      src={tile.image.src}
+                      srcset={tile.image.srcset}
+                      sizes={tile.image.sizes}
+                      alt={tile.image.alt}
+                      width="600"
+                      height="450"
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  ) : (
+                    <span class="gfg-cat-placeholder" aria-hidden="true" />
+                  )}
+                  <span class="gfg-cat-overlay" aria-hidden="true" />
+                  <span class="gfg-cat-title">{tile.name}</span>
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  )
+}

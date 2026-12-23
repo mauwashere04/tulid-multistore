@@ -1,0 +1,13 @@
+---
+interface Props {
+  eyebrow?: string;
+  title: string;
+}
+
+const { eyebrow = '', title } = Astro.props;
+---
+
+<div>
+  {eyebrow && <p class="gfg-eyebrow">{eyebrow}</p>}
+  <h2 class="gfg-section-title">{title}</h2>
+</div>

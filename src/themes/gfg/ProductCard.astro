@@ -1,0 +1,27 @@
+---
+import type { ProductCardModel } from '../../features/storefront/models';
+import StoreImage from '../../features/storefront/controls/StoreImage.astro';
+
+interface Props {
+  card: ProductCardModel;
+  index?: number;
+  headingLevel?: 'h2' | 'h3';
+}
+
+const { card, index = 0, headingLevel = 'h2' } = Astro.props;
+const Heading = headingLevel;
+---
+
+<li class="gfg-pc reveal" data-available={card.inStock ? 'true' : 'false'} style={`animation-delay:${Math.min(index, 8) * 60}ms`}>
+  <a href={card.href} class="gfg-pc-link">
+    <div class="gfg-pc-media">
+      <StoreImage image={card.image} fade class={card.inStock ? 'gfg-pc-img' : 'gfg-pc-img gfg-pc-img-dim'} />
+      {!card.inStock && <span class="gfg-pc-badge">Sold out</span>}
+    </div>
+    <div class="gfg-pc-body">
+      <Heading class="gfg-pc-name">{card.name}</Heading>
+      <p class="gfg-pc-price">{card.formattedPrice}</p>
+      <span class={card.inStock ? 'gfg-pc-cta' : 'gfg-pc-cta gfg-pc-cta-off'}>{card.inStock ? 'View product' : 'Sold out'}</span>
+    </div>
+  </a>
+</li>

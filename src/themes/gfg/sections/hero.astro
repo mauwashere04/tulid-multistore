@@ -1,0 +1,32 @@
+---
+import type { HeroSectionModel } from '../../../features/storefront/models';
+import StoreImage from '../../../features/storefront/controls/StoreImage.astro';
+
+interface Props {
+  model: HeroSectionModel;
+}
+
+const { model } = Astro.props;
+const hasPrimary = !!model.buttonLabel && !!model.buttonHref;
+const hasSecondary = !!model.secondaryLabel && !!model.secondaryHref;
+---
+
+<section class="gfg-hero" data-section="hero">
+  <div class="gfg-hero-media">
+    {model.image ? <StoreImage image={model.image} class="gfg-hero-img" /> : <div class="gfg-hero-fallback" aria-hidden="true" />}
+    <div class="gfg-hero-scrim" aria-hidden="true"></div>
+  </div>
+  <div class="gfg-hero-content">
+    {model.eyebrow && <p class="gfg-eyebrow gfg-eyebrow-accent">{model.eyebrow}</p>}
+    <h1 class="gfg-hero-h">{model.heading}</h1>
+    {model.subheading && <p class="gfg-hero-p">{model.subheading}</p>}
+    {
+      (hasPrimary || hasSecondary) && (
+        <div class="gfg-hero-actions">
+          {hasPrimary && <a href={model.buttonHref} class="gfg-btn gfg-btn-primary">{model.buttonLabel}</a>}
+          {hasSecondary && <a href={model.secondaryHref} class="gfg-btn gfg-btn-ghost">{model.secondaryLabel}</a>}
+        </div>
+      )
+    }
+  </div>
+</section>

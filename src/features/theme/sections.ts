@@ -1,12 +1,18 @@
 import type { TenantDb } from '../tenant/tenantDb';
 import type { SettingField, ThemeComponent, ThemeEntry } from '../../themes/types';
 import type {
+  BenefitsSectionModel,
+  CategoriesSectionModel,
   HeroSectionModel,
+  NewsletterSectionModel,
   ProductGridSectionModel,
+  ReviewsSectionModel,
   RichTextSectionModel,
 } from '../storefront/models';
 import { buildProductCard, buildStorefrontImage } from '../storefront/productCard';
-import { getCategoryBySlug, productsInCategory } from '../categories/db';
+import { buildCategoryTile } from '../storefront/categoryTile';
+import { getMediaByKey } from '../media/db';
+import { getCategoryBySlug, listCategories, productsInCategory } from '../categories/db';
 import { listProducts } from '../products/db';
 import { orderByClause, parseStoreSortQuery } from '../products/sort';
 import { addCacheTags, productCacheTags } from '../cache/tags';
@@ -117,6 +123,9 @@ function heroModel(values: Record<string, ThemeSettingValue>, ctx: SectionContex
     image: key ? buildStorefrontImage(key, heading, { baseUrl: ctx.imageBaseUrl, priority: true }) : null,
     buttonLabel: str(values.button_label),
     buttonHref: safeHref(str(values.button_href)),
+    // Only themes whose hero schema declares them (GFG) carry a second button; the others resolve to ''.
+    secondaryLabel: str(values.secondary_label),
+    secondaryHref: safeHref(str(values.secondary_href)),
   };
 }
 
@@ -146,6 +155,77 @@ async function productGridModel(
         priority: false,
       }),
     ),
+    buttonLabel: str(values.button_label),
+    buttonHref: safeHref(str(values.button_href)),
+  };
+}
+
+/** Top-level categories as tiles, each with its own image when that file is still in the library. */
+async function categoriesModel(
+  values: Record<string, ThemeSettingValue>,
+  ctx: SectionContext,
+): Promise<CategoriesSectionModel> {
+  const limit = typeof values.limit === 'number' ? values.limit : 6;
+  const top = (await listCategories(ctx.db)).filter((category) => category.parent_id == null).slice(0, limit);
+  const media = await Promise.all(
+    top.map((category) => (category.image_key ? getMediaByKey(ctx.db, category.image_key) : Promise.resolve(null))),
+  );
+  return {
+    eyebrow: str(values.eyebrow),
+    heading: str(values.heading),
+    tiles: top.map((category, i) =>
+      buildCategoryTile(
+        {
+          name: category.name,
+          slug: category.slug,
+          imageKey: media[i]?.image_key ?? null,
+          imageAlt: category.image_alt,
+          description: category.description,
+        },
+        { href: `/categories/${category.slug}`, baseUrl: ctx.imageBaseUrl, delivery: ctx.delivery },
+      ),
+    ),
+  };
+}
+
+const BENEFIT_SLOTS = [1, 2, 3, 4];
+
+/** Up to four selling points; a slot with neither a title nor a body is skipped. */
+export function benefitsModel(values: Record<string, ThemeSettingValue>): BenefitsSectionModel {
+  const items = BENEFIT_SLOTS.map((n) => ({
+    icon: str(values[`icon_${n}`]),
+    title: str(values[`title_${n}`]),
+    body: str(values[`body_${n}`]),
+  })).filter((item) => item.title !== '' || item.body !== '');
+  return { items };
+}
+
+const REVIEW_SLOTS = [1, 2, 3];
+
+/** Up to three real customer quotes. A slot without a quote is skipped, so an empty section renders nothing. */
+export function reviewsModel(values: Record<string, ThemeSettingValue>): ReviewsSectionModel {
+  const items = REVIEW_SLOTS.map((n) => {
+    const rating = values[`rating_${n}`];
+    return {
+      quote: str(values[`quote_${n}`]).trim(),
+      name: str(values[`name_${n}`]).trim(),
+      role: str(values[`role_${n}`]).trim(),
+      rating: typeof rating === 'number' ? Math.min(5, Math.max(1, Math.round(rating))) : 5,
+    };
+  }).filter((item) => item.quote !== '');
+  return { eyebrow: str(values.eyebrow), heading: str(values.heading), items };
+}
+
+/** The form posts only to an https URL; anything else (including a root-relative path) means "no form". */
+export function newsletterModel(values: Record<string, ThemeSettingValue>): NewsletterSectionModel {
+  const action = safeHref(str(values.signup_action));
+  return {
+    heading: str(values.heading),
+    text: str(values.text),
+    placeholder: str(values.placeholder),
+    buttonLabel: str(values.button_label),
+    buttonHref: safeHref(str(values.button_href)),
+    signupAction: action.startsWith('https://') ? action : '',
   };
 }
 
@@ -176,6 +256,10 @@ export async function loadSections(
     if (section.type === 'hero') model = heroModel(values, ctx);
     else if (section.type === 'product-grid') model = await productGridModel(values, ctx);
     else if (section.type === 'rich-text') model = richTextModel(values, ctx);
+    else if (section.type === 'categories') model = await categoriesModel(values, ctx);
+    else if (section.type === 'benefits') model = benefitsModel(values);
+    else if (section.type === 'reviews') model = reviewsModel(values);
+    else if (section.type === 'newsletter') model = newsletterModel(values);
     else continue;
     out.push({ id: section.id, type: section.type, Component, model });
   }

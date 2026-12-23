@@ -2156,6 +2156,7 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 .sp .tp-live-name { font: 700 var(--sp-size-xl) / 1.15 var(--sp-font-display); margin: 0; }
 .sp .tp-live-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .sp .tp-wire {
+  position: relative;
   width: 100%;
   min-height: 148px;
   height: 160px;
@@ -2165,10 +2166,13 @@ html.sp:has(.sp-shell) .content { padding: 0; }
   padding: 12px;
   overflow: hidden;
 }
+/* A real screenshot, laid over the wireframe. A file that is missing (alt="") draws nothing, so the wireframe shows. */
+.sp .tp-thumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
 .sp .tp-wire-label { font: 700 18px / 1.1 var(--sp-font-display); }
 .sp .tp-wire-sari { background: #FFF4D9; color: #12352B; }
 .sp .tp-wire-court { background: #171717; color: #C8F03C; }
 .sp .tp-wire-bloom { background: #F6E4DD; color: #2B1D1A; }
+.sp .tp-wire-gfg { background: #171A14; color: #6ED95D; }
 .sp .tp-wire-plain { background: var(--sp-sunken); color: var(--sp-text); }
 .sp .tp-templates { min-width: 0; }
 .sp .tp-templates-h {

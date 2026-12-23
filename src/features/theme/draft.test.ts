@@ -74,13 +74,14 @@ describe('draftContent', () => {
 });
 
 describe('pickerThemes', () => {
-  it('lists Sari, Court and Bloom, and a hidden current theme after them', () => {
-    expect(pickerThemes().map((theme) => theme.id)).toEqual(['sari', 'court', 'bloom']);
-    expect(pickerThemes('essentials').map((theme) => theme.id)).toEqual(['sari', 'court', 'bloom', 'essentials']);
+  it('lists Sari, Court, Bloom and GFG, and a hidden current theme after them', () => {
+    expect(pickerThemes().map((theme) => theme.id)).toEqual(['sari', 'court', 'bloom', 'gfg']);
+    expect(pickerThemes('essentials').map((theme) => theme.id)).toEqual(['sari', 'court', 'bloom', 'gfg', 'essentials']);
     expect(pickerThemes('essentials-fork').map((theme) => theme.id)).toEqual([
       'sari',
       'court',
       'bloom',
+      'gfg',
       'essentials-fork',
     ]);
   });

@@ -1,0 +1,14 @@
+---
+import type { ContentPageModel } from '../../features/storefront/models';
+
+interface Props {
+  model: ContentPageModel;
+}
+
+const { model } = Astro.props;
+---
+
+<article class="markdown-content gfg-page" data-page-layout={model.layout} style={model.layoutStyle}>
+  <h1>{model.title}</h1>
+  <Fragment set:html={model.html} />
+</article>
