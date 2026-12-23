@@ -162,13 +162,17 @@ test('admin round 5e polish', async ({ page }) => {
     await page.setViewportSize(frame(1440));
     await page.goto(`${STORE.origin}/app/theme/editor?install=ti_e2eswitch5_draft`);
     await page.waitForLoadState('load');
-    await expect(page.getByRole('button', { name: 'Up', exact: true }).first()).toBeVisible();
-    const gap = await page.locator('.sp-section-h .acts').first().evaluate((el) => {
-      const buttons = [...el.querySelectorAll('button')];
-      if (buttons.length < 3) return 0;
-      return buttons[1].getBoundingClientRect().left - buttons[0].getBoundingClientRect().right;
+    // M8C part B: the section list rows replaced the old Up / Down / Remove buttons. Each row is a drag handle, a label and an
+    // actions menu button, so the check is that the label and the menu button sit side by side without overlapping.
+    const row = page.locator('[data-ve-row]').first();
+    await expect(row).toBeVisible();
+    await expect(row.getByRole('button', { name: /^Actions for / })).toBeVisible();
+    const gap = await row.evaluate((el) => {
+      const label = el.querySelector('.ve-row-label')?.getBoundingClientRect();
+      const menu = el.querySelector('[data-ve-menu]')?.getBoundingClientRect();
+      return label && menu ? menu.left - label.right : -1;
     });
-    expect(gap).toBeGreaterThan(0);
+    expect(gap).toBeGreaterThanOrEqual(0);
     shots.push({ name: '16-theme-editor-draft', width: 1440, buf: await shot(page, 1440) });
 
     await page.getByRole('link', { name: 'Theme settings', exact: true }).click();

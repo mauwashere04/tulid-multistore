@@ -1,12 +1,71 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { B, PLATFORM_ORIGIN, activeStore, adminUrl, localInput, sessionFor, shot, storeUrl, unique } from './support/helpers';
 import { expect, test, type AdminApi } from './support/test';
 
 // C8: the blog. This file has its own store per project, seeded with no posts. Tests run one at a time, and the api
 // fixture deletes only the posts that test created.
+//
+// A post is edited in the shared visual editor (M8C part C): one top bar (Exit, the post name as the h1, the saved state,
+// a Published switch, Save, Preview, Save and publish), a left panel that shows one screen at a time (section list, one
+// section's fields, the add picker, or Post settings with the title, slug, excerpt, cover image, publish date and search
+// fields) and a live preview iframe. Save is a fetch that answers JSON, so the URL does not change; "Save and publish"
+// reloads the screen on ?saved=1.
 test.describe.configure({ mode: 'serial' });
 
 const blogLink = (page: Page) => page.locator('a[href="/blog"]');
+
+const side = (page: Page) => page.locator('[data-ve-side]');
+const topBar = (page: Page) => page.locator('.sp-editor-bar');
+const savedState = (page: Page) => page.locator('[data-ve-saved]');
+const items = (page: Page) => page.locator('li[data-section-item]');
+const selected = (page: Page) => page.locator('li[data-section-item][data-selected]');
+const box = (scope: Locator, name: string) => scope.getByRole('textbox', { name, exact: true });
+const publishedSwitch = (page: Page) => page.getByRole('switch', { name: 'Published', exact: true });
+const previewFrame = (page: Page) => page.frameLocator('iframe[title="Post preview"]');
+
+/** Back to the section list (the editor shows one left-panel screen at a time). */
+async function toList(page: Page): Promise<void> {
+  if ((await side(page).getAttribute('data-screen')) === 'list') return;
+  await side(page).locator('[data-ve-back]:visible').first().click();
+  await expect(side(page)).toHaveAttribute('data-screen', 'list');
+}
+
+/** Adds a section from the picker cards. The new section opens, so its fields are the `selected` item. */
+async function addSection(page: Page, label: string): Promise<void> {
+  await toList(page);
+  const before = await items(page).count();
+  await page.locator('[data-ve-add-open]').click();
+  await page.locator('[data-ve-add-type]').filter({ has: page.locator('b', { hasText: label }) }).click();
+  await expect(items(page)).toHaveCount(before + 1);
+  await expect(side(page)).toHaveAttribute('data-screen', 'settings');
+}
+
+/** Opens the Post settings screen (title, slug, excerpt, cover, publish date, search and sharing). */
+async function openPostSettings(page: Page): Promise<void> {
+  await toList(page);
+  await page.locator('[data-ve-meta-open]').click();
+  await expect(side(page)).toHaveAttribute('data-screen', 'meta');
+}
+
+/** The top-bar Save: one JSON post to the blog route, answered 200, then the saved state reads "Saved". Edit something first. */
+async function save(page: Page): Promise<void> {
+  const [reply] = await Promise.all([
+    page.waitForResponse((res) => res.request().method() === 'POST' && /\/api\/blog\/post_[0-9a-z]{10}/.test(res.url())),
+    topBar(page).getByRole('button', { name: 'Save', exact: true }).click(),
+  ]);
+  expect(reply.status()).toBe(200);
+  await expect(savedState(page)).toHaveText('Saved');
+}
+
+/** "Save and publish": confirms while the post is a draft, posts, and the screen reloads on ?saved=1 with the "Saved." notice. */
+async function saveAndPublish(page: Page): Promise<void> {
+  page.once('dialog', (dialog) => void dialog.accept());
+  await Promise.all([
+    page.waitForURL(/[?&]saved=1(?:&|#|$)/),
+    topBar(page).getByRole('button', { name: 'Save and publish', exact: true }).click(),
+  ]);
+  await expect(page.getByText('Saved.')).toBeVisible();
+}
 
 function trackPost(page: Page, api: AdminApi): void {
   const id = page.url().match(/post_[0-9a-z]{10}/)?.[0];
@@ -35,20 +94,23 @@ test('create a post, preview the draft as its admin, publish it, and the Blog li
   await page.goto(adminUrl(activeStore(), '/blog/new'));
   await page.locator('input[name="title"]').fill(title);
   await page.getByRole('button', { name: 'Create draft' }).click();
-  await expect(page.getByRole('heading', { name: 'Edit post' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
   trackPost(page, api);
 
-  const before = await page.locator('[data-section-item]').count();
-  await page.getByRole('combobox', { name: /^Add a section/ }).selectOption({ label: 'Text block' });
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(page.locator('[data-section-item]')).toHaveCount(before + 1);
-  await page.locator('[data-section-item]').nth(before).getByRole('textbox', { name: 'Text (Markdown)', exact: true }).fill(`Body of the e2e post ${suffix}.`);
+  await addSection(page, 'Text block');
+  await box(selected(page), 'Text (Markdown)').fill(`Body of the e2e post ${suffix}.`);
+  await openPostSettings(page);
+  // Cover image: the card is there, with no cover chosen yet (its thumbnail and Remove button stay hidden).
+  await expect(page.locator('[data-cover]')).toBeVisible();
+  await expect(page.locator('[data-cover-remove]')).toBeHidden();
   await page.getByRole('textbox', { name: /^Excerpt/ }).fill(`Excerpt ${suffix}`);
-  await page.locator('form').getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(savedState(page)).toHaveText('Unsaved changes');
+  await save(page);
+  // The saved post changes how it looks (excerpt, title), so the preview frame reloads and shows the saved body.
+  await expect(previewFrame(page).locator('body')).toContainText(`Body of the e2e post ${suffix}.`, { timeout: 15_000 });
   await shot(page, testInfo, 'c8-blog-editor', { fullPage: true });
 
-  const slug = (await page.locator('input[name="slug"]').inputValue()).trim();
+  const slug = (await page.locator('[data-ve-meta-panel] input[name="slug"]').inputValue()).trim();
   expect(slug).toBe(`e2e-post-${suffix}`);
   const previewHref = (await page.getByRole('link', { name: 'Preview' }).getAttribute('href'))!;
   expect(previewHref).toMatch(/^\/app\/preview\/post\/post_/);
@@ -67,9 +129,7 @@ test('create a post, preview the draft as its admin, publish it, and the Blog li
   await anonymous.goto(storeUrl(activeStore(), '/'));
   await expect(blogLink(anonymous)).toHaveCount(0);
 
-  page.once('dialog', (dialog) => void dialog.accept());
-  await page.getByRole('button', { name: 'Save and publish' }).click();
-  await expect(page.getByText('Saved.')).toBeVisible();
+  await saveAndPublish(page);
 
   await anonymous.goto(storeUrl(activeStore(), '/'));
   await expect(blogLink(anonymous).first()).toBeAttached();
@@ -80,6 +140,8 @@ test('create a post, preview the draft as its admin, publish it, and the Blog li
   await shot(anonymous, testInfo, 'c8-blog-list');
   expect((await anonymous.goto(storeUrl(activeStore(), `/blog/${slug}`)))!.status()).toBe(200);
   await expect(anonymous.getByText(`Body of the e2e post ${suffix}.`)).toBeVisible();
+  // A shopper's post page carries none of the editor's preview markers.
+  await expect(anonymous.locator('[data-ve-section]')).toHaveCount(0);
   await visitor.close();
 
   const sitemap = await (await request.get(storeUrl(activeStore(), '/sitemap.xml'))).text();
@@ -177,9 +239,11 @@ test('unpublishing the only post removes the Blog link and the post goes back to
   await expect(blogLink(anonymous).first()).toBeAttached();
 
   await page.goto(adminUrl(activeStore(), `/blog/${postId}/edit`));
-  await page.getByLabel('Published', { exact: true }).uncheck();
-  await page.locator('form').getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(publishedSwitch(page)).toBeChecked();
+  await expect(page.locator('[data-ve-pub-status]')).toHaveText('Visible to shoppers');
+  await publishedSwitch(page).uncheck();
+  await expect(page.locator('[data-ve-pub-status]')).toHaveText('Hidden draft');
+  await save(page);
 
   await anonymous.goto(storeUrl(activeStore(), '/'));
   await expect(blogLink(anonymous)).toHaveCount(0);
