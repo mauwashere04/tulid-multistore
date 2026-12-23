@@ -1,0 +1,40 @@
+---
+import type { SettingField, ThemeManifest } from '../../themes/types';
+import type { EditorSettings } from '../../features/editor/state';
+import { displayValue, sectionFieldName, settingName } from '../../features/theme/editor';
+import ThemeField from '../ThemeField.astro';
+
+/**
+ * The inputs for one group of fields in the visual editor: a section's own schema, or the theme-wide settings.
+ * Every input is a real form control with the name the save route reads (features/theme/editor.ts), so the form still
+ * posts without JavaScript, and the editor script reads and writes the same controls.
+ */
+interface Props {
+  fields: SettingField[];
+  values: EditorSettings;
+  manifest: ThemeManifest;
+  categories: { slug: string; name: string }[];
+  imageBase: string;
+  /** Omit for the theme-wide settings; give a section id for one section's fields. */
+  sectionId?: string;
+}
+
+const { fields, values, manifest, categories, imageBase, sectionId } = Astro.props;
+---
+
+<div class="ve-fieldset">
+  {
+    fields.map((field) => (
+      <ThemeField
+        field={field}
+        name={sectionId ? sectionFieldName(sectionId, field.id) : settingName(field.id)}
+        value={displayValue(field, values[field.id], manifest)}
+        manifest={manifest}
+        categories={categories}
+        imageBase={imageBase}
+        compact={!sectionId && field.type === 'color'}
+        visual
+      />
+    ))
+  }
+</div>

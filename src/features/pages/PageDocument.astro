@@ -9,6 +9,7 @@ import { pageSections, sectionsMarkdown } from './sections';
 import { loadSections } from '../theme/sections';
 import { mediaUrl } from '../media/url';
 import { normalizePageLayout, pageLayoutStyle } from './layouts';
+import PreviewBridge from '../editor/PreviewBridge.astro';
 import type { Page } from './db';
 
 interface Props {
@@ -34,6 +35,8 @@ const layout = normalizePageLayout(page.layout);
 const layoutStyle = pageLayoutStyle(layout);
 const firstImageKey = extractMediaKeys(text, { baseUrl: getConfig().images.baseUrl })[0];
 const mainImage = firstImageKey ? mediaUrl(firstImageKey, getConfig().images.baseUrl) : undefined;
+// Editor-only markup (M8C-B): wrappers with section ids and the preview bridge, only for an admin's preview.
+const preview = Astro.locals.themePreview === true;
 ---
 
 <Layout
@@ -48,6 +51,21 @@ const mainImage = firstImageKey ? mediaUrl(firstImageKey, getConfig().images.bas
 >
   <ContentPage model={{ title: page.title, html: '', layout, layoutStyle }} />
   <div data-page-sections data-page-layout={layout} style={layoutStyle}>
-    {rendered.map(({ Component, model }) => <Component model={model} />)}
+    {
+      preview ? (
+        <>
+          <div data-ve-root style="display:contents">
+            {rendered.map(({ id, type, Component, model }) => (
+              <div data-ve-section={id} data-ve-type={type}>
+                <Component model={model} />
+              </div>
+            ))}
+          </div>
+          <PreviewBridge />
+        </>
+      ) : (
+        rendered.map(({ Component, model }) => <Component model={model} />)
+      )
+    }
   </div>
 </Layout>

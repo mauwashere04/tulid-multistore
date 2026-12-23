@@ -1,0 +1,134 @@
+---
+import type { ThemeManifest } from '../../themes/types';
+import type { EditorAdapter, EditorDoc } from '../../features/editor/state';
+import Alert from '../sp/Alert.astro';
+import Button from '../sp/Button.astro';
+import MediaPicker from '../../features/media/MediaPicker.astro';
+import EditorTopBar from './EditorTopBar.astro';
+import EditorSectionList from './EditorSectionList.astro';
+import EditorSettingsPanel from './EditorSettingsPanel.astro';
+import EditorAddSection from './EditorAddSection.astro';
+
+/**
+ * The shared visual editor shell (M8C part B): top bar, a 320px left panel and the live preview. It is generic over an
+ * `EditorAdapter`, so the theme draft uses it now and pages and blog posts plug in the same way (Part C).
+ *
+ * Left panel, one screen at a time (`data-screen` on the aside): the section list, one section's settings (with a
+ * back arrow), or the add-section picker; or the Theme settings tab. The whole editor is ONE <form> so that without
+ * JavaScript it posts exactly as the old editor did. The script (features/editor/editor.client.ts) enhances it.
+ *
+ * Slots: `list-head` (document fields shown above the list), `list-foot` (notes and document actions below it).
+ */
+interface Props {
+  adapter: EditorAdapter;
+  doc: EditorDoc;
+  manifest: ThemeManifest;
+  installId: string;
+  formAction: string;
+  exitHref: string;
+  previewHref: string;
+  /** The first saved-state text, before the script takes over. */
+  savedText: string;
+  categories: { slug: string; name: string }[];
+  imageBase: string;
+  tab: 'sections' | 'settings';
+  tabHrefs: { sections: string; settings: string };
+  atMaxSections: boolean;
+  notice?: string | null;
+  error?: string | null;
+}
+
+const { adapter, doc, manifest, installId, formAction, exitHref, previewHref, savedText, categories, imageBase, tab, tabHrefs, atMaxSections, notice, error } = Astro.props;
+
+const boot = JSON.stringify({ adapter, installId, doc, imageBase }).replace(/</g, '\\u003c');
+---
+
+<form class="sp-shell ve-root" method="POST" action={formAction} enctype="multipart/form-data" data-theme-form data-ve-root>
+  <script is:inline>document.currentScript.parentElement.setAttribute('data-ve-js', '');</script>
+  <input type="hidden" name="_action" value="save" />
+  <input type="hidden" name="install" value={installId} />
+  <input type="hidden" name="return_to" value="/theme/editor" />
+  <button type="submit" name="_op" value="save" tabindex="-1" aria-hidden="true" class="vh">Save</button>
+
+  <EditorTopBar name={doc.name} exitHref={exitHref} previewHref={previewHref} savedText={savedText} publishLabel={adapter.labels.publish} />
+
+  {notice && <Alert tone="success">{notice}</Alert>}
+  {error && <Alert tone="error">{error}</Alert>}
+
+  <div class="sp-editor-body ve-body">
+    <aside class="sp-editor-side ve-side" data-ve-side data-screen="list" data-tab={tab}>
+      <nav class="sp-editor-tabs" aria-label="Editor panels">
+        <a href={tabHrefs.sections} data-ve-tab="sections" aria-current={tab === 'sections' ? 'page' : undefined}>{adapter.labels.sectionsTab}</a>
+        <a href={tabHrefs.settings} data-ve-tab="settings" aria-current={tab === 'settings' ? 'page' : undefined}>{adapter.labels.settingsTab}</a>
+      </nav>
+      <p class="ve-notice" data-ve-notice role="alert" hidden></p>
+
+      <div class="sp-editor-pane ve-pane" data-pane="sections" hidden={tab !== 'sections'}>
+        <div class="ve-list-block">
+          <slot name="list-head" />
+          <p class="s2 ve-nojs">Use Up and Down to reorder sections. With no sections, the home page shows the product catalog.</p>
+          <EditorSectionList sections={doc.sections} sectionTypes={adapter.sectionTypes} manifest={manifest} categories={categories} imageBase={imageBase} />
+          <p class="s2" data-ve-empty hidden={doc.sections.length > 0}>No sections yet. With none, the home page shows the product catalog.</p>
+          {
+            !atMaxSections && (
+              <>
+                <button type="button" class="btn btn-s ve-add-open ve-js-only" data-ve-add-open>+ Add section</button>
+                <div class="acts ve-nojs">
+                  <label class="f">
+                    <span>Add a section</span>
+                    <select class="sel" name="add_type">
+                      {adapter.sectionTypes.map((t) => (
+                        <option value={t.type}>{t.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <Button type="submit" name="_op" value="add" variant="secondary" size="sm">Add</Button>
+                </div>
+              </>
+            )
+          }
+          <slot name="list-foot" />
+          <div class="ve-nojs">
+            <Button type="submit" name="_op" value="save" variant="secondary">Save draft</Button>
+          </div>
+        </div>
+        <EditorAddSection sectionTypes={adapter.sectionTypes} />
+      </div>
+
+      <div class="sp-editor-pane ve-pane" data-pane="settings" hidden={tab !== 'settings'}>
+        <EditorSettingsPanel fields={adapter.settingsSchema} values={doc.settings} manifest={manifest} categories={categories} imageBase={imageBase} />
+      </div>
+    </aside>
+    <div class="sp-editor-canvas ve-canvas">
+      <div class="sp-browser" data-editor-frame-box>
+        <div class="sp-browser-bar">{Astro.url.host} · draft</div>
+        <iframe title="Draft preview" src={adapter.previewUrl}></iframe>
+      </div>
+    </div>
+  </div>
+
+  <dialog id="publish-dialog" class="dialog">
+    <div class="card-h">
+      <h2>Publish your draft?</h2>
+      <button type="button" class="btn btn-s btn-sm" data-close-publish aria-label="Close">&times;</button>
+    </div>
+    <div class="card-b">
+      <p>Shoppers see these changes right away. The current live version stays under Versions.</p>
+    </div>
+    <div class="card-f">
+      <button type="button" class="btn btn-s" data-close-publish>Keep editing</button>
+      <Button type="submit" name="_op" value="publish">Publish now</Button>
+    </div>
+  </dialog>
+
+  <MediaPicker id="ve-media" label="Choose from Media" />
+  <script is:inline type="application/json" id="ve-boot" set:html={boot} />
+</form>
+
+<script>
+  import { startEditor, type EditorBoot } from '../../features/editor/editor.client';
+
+  const root = document.querySelector('[data-ve-root]');
+  const data = document.getElementById('ve-boot')?.textContent;
+  if (root instanceof HTMLFormElement && data) startEditor(root, JSON.parse(data) as EditorBoot);
+</script>

@@ -2,7 +2,8 @@
 import type { SettingField, ThemeManifest } from '../themes/types';
 import type { ThemeSettingValue } from '../features/theme/installs';
 import { mediaUrl } from '../features/media/url';
-import { removeName } from '../features/theme/editor';
+import { pickedName, removeName } from '../features/theme/editor';
+import EditorRichText from './editor/EditorRichText.astro';
 
 /**
  * One input of the Admin → Theme editor, generated from a manifest schema field (settings_schema or a section's
@@ -22,9 +23,12 @@ interface Props {
   compact?: boolean;
   /** Omit the visible label. The control keeps an accessible name. */
   hideLabel?: boolean;
+  /** The visual editor: image fields get "Choose from Media" and richtext fields get a formatting toolbar. */
+  visual?: boolean;
 }
 
-const { field, name, value, manifest, categories, imageBase, maxRichText = 5000, compact = false, hideLabel = false } = Astro.props;
+const { field, name, value, manifest, categories, imageBase, maxRichText = 5000, compact = false, hideLabel = false, visual = false } = Astro.props;
+const imageKey = typeof value === 'string' && value !== '' ? value : '';
 const control = 'in';
 const text = typeof value === 'string' ? value : '';
 const collectionOptions = [{ value: '', label: 'All products' }, ...categories.map((c) => ({ value: c.slug, label: c.name }))];
@@ -43,6 +47,29 @@ const collectionOptions = [{ value: '', label: 'All products' }, ...categories.m
         )
       }
     </label>
+  ) : field.type === 'image' && visual ? (
+    <div class="f ve-image" data-ve-image>
+      {!hideLabel && <span class="lb">{field.label}</span>}
+      <div class="ve-image-row">
+        <img class="ve-thumb" data-ve-thumb src={imageKey ? mediaUrl(imageKey, imageBase) : undefined} alt="" hidden={imageKey === ''} />
+        <button type="button" class="btn btn-s btn-sm" data-ve-pick={name} hidden>Choose from Media</button>
+        <button type="button" class="btn btn-s btn-sm" data-ve-unpick={name} hidden>Remove</button>
+      </div>
+      <input type="hidden" name={pickedName(name)} value={imageKey} data-ve-key />
+      <div class="ve-nojs">
+        {imageKey !== '' && (
+          <label class="row">
+            <input type="checkbox" name={removeName(name)} /> <span>Remove current image</span>
+          </label>
+        )}
+        <input type="file" name={name} accept="image/jpeg,image/png,image/webp,image/gif" class="text-sm normal-case tracking-normal" />
+      </div>
+    </div>
+  ) : field.type === 'richtext' && visual ? (
+    <div class="f">
+      {!hideLabel && <span class="lb">{field.label}</span>}
+      <EditorRichText name={name} value={text} maxlength={maxRichText} label={field.label} />
+    </div>
   ) : field.type === 'image' ? (
     <div class="f">
       {!hideLabel && <span class="lb">{field.label}</span>}

@@ -21,8 +21,10 @@ import { draftContent } from '../../../features/theme/draft';
 import { THEME_PACKAGE_MESSAGES, THEME_ZIP_LIMITS, themePackageImageKeys, validateThemeDocument } from '../../../features/theme/package';
 import { findMediaByKeys } from '../../../features/media/db';
 import { pickerThemes } from '../../../themes/picker';
-import { parseOp, readEditorForm } from '../../../features/theme/editor';
+import { parseOp, pickedKeys, readEditorForm } from '../../../features/theme/editor';
 import { THEME_IMAGE_PREFIX } from '../../../features/theme/installs';
+import { docToFormData, isEditorDoc } from '../../../features/editor/state';
+import type { TenantDb } from '../../../features/tenant/tenantDb';
 import { THEMES } from '../../../themes/registry';
 import { getTheme } from '../../../themes/resolve';
 import { adminPath } from '../../../config/addressing';
@@ -48,19 +50,51 @@ const MAX_UPLOADS = 10;
 
 const THEME_RETURNS = new Set(['/theme', '/theme/editor', '/theme/versions']);
 
-const back = (
-  redirect: APIContext['redirect'],
-  id: string | null,
-  params: Record<string, string>,
-  formData: FormData,
-) => {
+const backPath = (id: string | null, params: Record<string, string>, formData: FormData) => {
   const requested = String(formData.get('return_to') ?? '');
   const path = THEME_RETURNS.has(requested) ? requested : '/theme';
   const query = new URLSearchParams(params);
   if (id) query.set('install', id);
   const qs = query.toString();
-  return redirect(adminPath(qs ? `${path}?${qs}` : path), 303);
+  return adminPath(qs ? `${path}?${qs}` : path);
 };
+
+const back = (
+  redirect: APIContext['redirect'],
+  id: string | null,
+  params: Record<string, string>,
+  formData: FormData,
+) => redirect(backPath(id, params, formData), 303);
+
+const NO_STORE = { 'Cache-Control': 'private, no-store' };
+
+const jsonFail = (status: number, errors: string[]) =>
+  Response.json({ ok: false, published: false, savedAt: null, errors }, { status, headers: NO_STORE });
+
+/**
+ * The JSON form of a save (the visual editor): { install, op: 'save' | 'publish', doc }. The document becomes the same
+ * form fields the editor form posts, so everything after this point (validation, audit, publish) is shared code.
+ */
+async function formFromJson(request: Request, db: TenantDb): Promise<FormData | Response> {
+  const origin = request.headers.get('origin');
+  if (origin && origin !== new URL(request.url).origin) return new Response('Forbidden.', { status: 403 });
+  const body: unknown = await request.json().catch(() => null);
+  if (typeof body !== 'object' || body === null) return jsonFail(400, ['That was not valid JSON.']);
+  const input = body as Record<string, unknown>;
+  const installId = String(input.install ?? '');
+  const existing = installId ? await getInstall(db, installId) : null;
+  if (!existing || existing.role !== 'draft') {
+    return jsonFail(404, ['Only a draft can be edited. Create a draft from the live theme first.']);
+  }
+  if (!isEditorDoc(input.doc)) return jsonFail(400, ['That document is not valid.']);
+  const themeId = Object.hasOwn(THEMES, input.doc.themeId) ? input.doc.themeId : existing.themeId;
+  const form = docToFormData({ ...input.doc, themeId }, THEMES[themeId].manifest);
+  form.set('_action', 'save');
+  form.set('install', installId);
+  form.set('_op', input.op === 'publish' ? 'publish' : 'save');
+  form.set('return_to', '/theme/editor');
+  return form;
+}
 
 export const POST: APIRoute = async ({ request, redirect, locals }) => {
   const admin = locals.admin;
@@ -68,9 +102,34 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
   const actor: Actor = { id: admin.id, email: admin.email, role: admin.role };
   const db = tenantDb();
 
-  const form = await request.formData();
+  const asJson = (request.headers.get('content-type') ?? '').includes('application/json');
+  let form: FormData;
+  if (asJson) {
+    const made = await formFromJson(request, db);
+    if (made instanceof Response) return made;
+    form = made;
+  } else {
+    form = await request.formData();
+  }
   const action = String(form.get('_action') ?? '');
   const installId = String(form.get('install') ?? '');
+
+  // A form save redirects back to the editor; a JSON save answers { ok, published, savedAt, errors, redirect }.
+  const finish = (id: string | null, params: Record<string, string>) => {
+    if (!asJson) return back(redirect, id, params, form);
+    const ok = 'saved' in params || 'notice' in params;
+    const published = ok && form.get('_op') === 'publish';
+    return Response.json(
+      {
+        ok,
+        published,
+        savedAt: new Date().toISOString(),
+        errors: params.error ? [params.error] : [],
+        redirect: published ? backPath(id, params, form) : null,
+      },
+      { status: ok ? 200 : 409, headers: NO_STORE },
+    );
+  };
 
   if (action === 'create_draft') {
     const live = (await listInstalls(db)).find((install) => install.role === 'live');
@@ -133,7 +192,7 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
 
   const existing = await getInstall(db, installId);
   if (!existing || existing.role !== 'draft') {
-    return back(redirect, null, { error: 'Only a draft can be edited. Create a draft from the live theme first.' }, form);
+    return finish(null, { error: 'Only a draft can be edited. Create a draft from the live theme first.' });
   }
 
   // Uploads first: each valid image is stored under this store's theme/ prefix (the storage layer adds t/<slug>/).
@@ -154,7 +213,9 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
 
   const op = parseOp(form);
   const collections = new Set((await listCategories(db)).map((category) => category.slug));
-  const result = readEditorForm(form, existing, THEMES, collections, uploads, op);
+  const picked = pickedKeys(form);
+  const mediaKeys = new Set((await findMediaByKeys(db, picked)).map((item) => item.image_key));
+  const result = readEditorForm(form, existing, THEMES, collections, uploads, op, mediaKeys);
   const entry = getTheme(result.themeId);
 
   // An uploaded file that did not end up in the saved install (a field the schema does not have) is deleted again.
@@ -171,7 +232,7 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
     sections: result.sections,
   };
   if (!(await saveDraft(db, installId, content))) {
-    return back(redirect, null, { error: 'That draft no longer exists.' }, form);
+    return finish(null, { error: 'That draft no longer exists.' });
   }
   await audit(
     actor,
@@ -186,12 +247,12 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
     .join(' ');
 
   if (op.kind !== 'publish') {
-    return back(redirect, installId, warnings ? { saved: '1', error: warnings } : { saved: '1' }, form);
+    return finish(installId, warnings ? { saved: '1', error: warnings } : { saved: '1' });
   }
 
   const previousLive = await liveInstallId(db);
   if (!(await publishDraft(db, installId))) {
-    return back(redirect, null, { error: 'That draft is no longer available to publish.' }, form);
+    return finish(null, { error: 'That draft is no longer available to publish.' });
   }
   await audit(
     actor,
@@ -207,5 +268,5 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
   } catch {
     notice = 'Published, but the page cache could not be cleared; it will refresh on its own shortly.';
   }
-  return back(redirect, installId, warnings ? { notice, error: warnings } : { notice }, form);
+  return finish(installId, warnings ? { notice, error: warnings } : { notice });
 };

@@ -6,6 +6,7 @@ import { tenantDb } from '../features/tenant/context';
 import { themeFor } from '../themes/resolve';
 import { loadSections } from '../features/theme/sections';
 import { getConfig } from '../config';
+import PreviewBridge from '../features/editor/PreviewBridge.astro';
 
 // A store can point `/` at a page or a single product instead of the catalog.
 // Rewriting rather than duplicating those templates keeps one implementation of
@@ -32,11 +33,31 @@ const sections =
       })
     : [];
 const IndexTemplate = theme.templates.index ?? 'div';
+// Editor-only markup (M8C-B): section wrappers with ids and the preview bridge are added ONLY for an admin's preview.
+// A shopper's page is rendered by the plain branch below, byte for byte as before.
+const preview = Astro.locals.themePreview === true;
 ---
 
 <Layout>
   {
-    sections.length > 0 ? (
+    preview ? (
+      <>
+        <IndexTemplate>
+          <div data-ve-root style="display:contents">
+            {sections.length > 0 ? (
+              sections.map(({ id, type, Component, model }) => (
+                <div data-ve-section={id} data-ve-type={type}>
+                  <Component model={model} />
+                </div>
+              ))
+            ) : (
+              <ProductList />
+            )}
+          </div>
+        </IndexTemplate>
+        <PreviewBridge />
+      </>
+    ) : sections.length > 0 ? (
       <IndexTemplate>
         {sections.map(({ Component, model }) => (
           <Component model={model} />

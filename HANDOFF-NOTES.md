@@ -1,5 +1,9 @@
 # Handoff notes (newest first, keep 3, max 60 lines)
 
+## 2026-12-23 — M8C part B visual editor (not committed)
+- Theme Customize uses a shared visual editor: section list, per-section settings, add-section picker, live preview without a frame reload (POST /app/api/editor/preview), undo and redo, autosave. JSON save mode on api/theme. Library images are saved as `media/` keys. Storefront output for shoppers is unchanged; wrappers and the bridge script appear only in admin preview.
+- test:changed 375 passed, check 0 errors, build passed. e2e:p4 not run. Not visually checked. First thing to check after deploy: the live preview in the Worker (if the render endpoint answers an error the editor falls back to save plus frame reload). Mau commits and deploys.
+
 ## 2026-12-09 — M8C part A theme page
 - Commit 2ddc2e403b8b7df2cb0c41ee9163e714b2373244. Customize creates one draft from the live theme when none exists, then opens the editor. Templates shows Sari, Court, and Bloom. A theme-data zip or json uploads as a draft. Theme settings links to the editor settings tab. Preview with no draft shows the live storefront.
 - test:changed passed. check 0 errors, 0 warnings, 24 hints. build passed. e2e:p4 did not start (EAI_AGAIN for e2e-a.localhost, twice). Not deployed. Studio Manager redeploys and runs M8C DONE-CHECK Part A.

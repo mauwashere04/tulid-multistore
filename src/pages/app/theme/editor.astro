@@ -1,10 +1,9 @@
 ---
 export const prerender = false;
 import AdminLayout from '../../../layouts/AdminLayout.astro';
-import ThemeField from '../../../components/ThemeField.astro';
 import Alert from '../../../components/sp/Alert.astro';
-import Badge from '../../../components/sp/Badge.astro';
 import Button from '../../../components/sp/Button.astro';
+import VisualEditor from '../../../components/editor/VisualEditor.astro';
 import { formatDate, getConfig } from '../../../config';
 import { tenantDb } from '../../../features/tenant/context';
 import { listCategories } from '../../../features/categories/db';
@@ -12,8 +11,9 @@ import { audit, type Actor } from '../../../features/auth/audit';
 import { createDraft, listInstalls, newInstallId } from '../../../features/theme/db';
 import { draftContent } from '../../../features/theme/draft';
 import { ensureDraft } from '../../../features/theme/ensureDraft';
-import { displayValue, sectionFieldName, settingName } from '../../../features/theme/editor';
+import { defaultsFor } from '../../../features/theme/editor';
 import { MAX_SECTIONS } from '../../../features/theme/installs';
+import { buildDoc, type EditorAdapter } from '../../../features/editor/state';
 import { pickerThemes } from '../../../themes/picker';
 import { getTheme } from '../../../themes/resolve';
 import { adminApiPath, adminPath } from '../../../config/addressing';
@@ -67,11 +67,31 @@ const paneHref = (next: 'sections' | 'settings') => {
   const qs = query.toString();
   return adminPath(qs ? `/theme/editor?${qs}` : '/theme/editor');
 };
+
+// The theme draft as a document for the shared visual editor (features/editor/state.ts).
+const adapter: EditorAdapter | null =
+  editing && manifest
+    ? {
+        kind: 'theme',
+        loadUrl: paneHref('sections'),
+        saveUrl: adminApiPath('/theme'),
+        previewUrl: previewSrc,
+        renderUrl: adminApiPath('/editor/preview'),
+        sectionTypes: Object.entries(manifest.sections).map(([type, def]) => ({
+          type,
+          label: def.label,
+          defaults: defaultsFor(def.schema),
+        })),
+        settingsSchema: manifest.settings_schema,
+        publishMode: 'theme-publish',
+        labels: { sectionsTab: 'Sections', settingsTab: 'Theme settings', publish: 'Publish' },
+      }
+    : null;
 ---
 
 <AdminLayout title="Theme editor" active="theme">
   {
-    !editing || !entry || !manifest ? (
+    !editing || !entry || !manifest || !adapter ? (
       <div class="stack">
         <div class="ph">
           <div>
@@ -97,236 +117,50 @@ const paneHref = (next: 'sections' | 'settings') => {
       </div>
     ) : (
       <>
-      <form class="sp-shell" method="POST" action={adminApiPath('/theme')} enctype="multipart/form-data" data-theme-form>
-        <input type="hidden" name="_action" value="save" />
-        <input type="hidden" name="install" value={editing.id} />
-        <input type="hidden" name="return_to" value="/theme/editor" />
-        <button type="submit" name="_op" value="save" tabindex="-1" aria-hidden="true" class="vh">Save</button>
-
-        <header class="sp-editor-bar">
-          <div class="sp-editor-left">
-            <a class="btn btn-s btn-sm" href={adminPath('/theme')}><span aria-hidden="true">← </span><span class="sp-exit-word">Exit</span></a>
-            <h1>{editing.name}</h1>
-            <Badge tone="wa">Draft</Badge>
-          </div>
-          <div class="sp-segmented sp-editor-size" role="group" aria-label="Preview size">
-            <button type="button" aria-pressed="true" data-editor-frame="desktop">Desktop</button>
-            <button type="button" aria-pressed="false" data-editor-frame="390">Mobile</button>
-          </div>
-          <div class="sp-editor-right">
-            <span class="s2 sp-editor-saved">Saved {formatDate(editing.updatedAt, { timeStyle: 'short' })}</span>
-            <a class="btn btn-s btn-sm sp-editor-preview" href={adminPath(`/theme/preview?install=${encodeURIComponent(editing.id)}`)}>Preview</a>
-            <button type="button" class="btn btn-p" data-open-publish>Publish</button>
-          </div>
-        </header>
-        <div class="sp-editor-switch">
-          <div class="sp-segmented" role="group" aria-label="Editor view">
-            <button type="button" aria-pressed="true" data-editor-view="edit">Edit</button>
-            <button type="button" aria-pressed="false" data-editor-view="preview">Preview</button>
-          </div>
-        </div>
-
-        {notice && <Alert tone="success">{notice}</Alert>}
-        {error && <Alert tone="error">{error}</Alert>}
-
-        <div class="sp-editor-body">
-          <aside class="sp-editor-side">
-            <nav class="sp-editor-tabs" aria-label="Editor panels">
-              <a href={paneHref('sections')} aria-current={tab === 'sections' ? 'page' : undefined}>Sections</a>
-              <a href={paneHref('settings')} aria-current={tab === 'settings' ? 'page' : undefined}>Theme settings</a>
-            </nav>
-
-            <div class="sp-editor-pane" hidden={tab !== 'sections'}>
-              <label class="f">
-                <span>Name</span>
-                <input class="in" type="text" name="name" value={editing.name} maxlength="60" />
-              </label>
-              <label class="f">
-                <span>Theme</span>
-                <select class="sel" name="theme_id">
-                  {themeChoices.map((choice) => (
-                    <option value={choice.id} selected={choice.id === entry.id}>{choice.name}</option>
-                  ))}
-                </select>
-              </label>
-              <p class="s2">Drag a section by its handle, or use Up and Down. With no sections, the home page shows the product catalog.</p>
-              <ol data-sections>
-                {
-                  editing.sections.map((section, index) => {
-                    const def = manifest.sections[section.type];
-                    if (!def) return null;
-                    return (
-                      <li class="sp-section" data-section-item>
-                        <input type="hidden" name="order" value={section.id} />
-                        <input type="hidden" name={`type_${section.id}`} value={section.type} />
-                        <div class="sp-section-h">
-                          <span>
-                            <button type="button" data-drag-handle aria-label={`Drag ${def.label}`}>⋮⋮</button>
-                            <b>{def.label}</b>
-                          </span>
-                          <span class="acts">
-                            <button type="submit" class="btn btn-s btn-sm" name="_op" value={`up:${section.id}`} disabled={index === 0}>Up</button>
-                            <button type="submit" class="btn btn-s btn-sm" name="_op" value={`down:${section.id}`} disabled={index === editing.sections.length - 1}>Down</button>
-                            <button type="submit" class="btn btn-s btn-sm sp-remove" name="_op" value={`remove:${section.id}`}>Remove</button>
-                          </span>
-                        </div>
-                        {
-                          def.schema.map((field) => (
-                            <ThemeField
-                              field={field}
-                              name={sectionFieldName(section.id, field.id)}
-                              value={displayValue(field, section.settings[field.id], manifest)}
-                              manifest={manifest}
-                              categories={categories}
-                              imageBase={imageBase}
-                            />
-                          ))
-                        }
-                      </li>
-                    );
-                  })
-                }
-              </ol>
-              {editing.sections.length === 0 && <p class="s2">No sections yet.</p>}
-              {
-                editing.sections.length < MAX_SECTIONS && (
-                  <div class="acts">
-                    <label class="f">
-                      <span>Add a section</span>
-                      <select class="sel" name="add_type">
-                        {Object.entries(manifest.sections).map(([type, def]) => (
-                          <option value={type}>{def.label}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <Button type="submit" name="_op" value="add" variant="secondary" size="sm">Add</Button>
-                  </div>
-                )
-              }
-              <p class="s2">
-                Header and footer menus are edited in <a href={adminPath('/navigation')}>Navigation</a>. They apply when you save them there, not when you publish.
-              </p>
-              <Button type="submit" name="_op" value="save" variant="secondary">Save draft</Button>
-              <button type="submit" class="btn btn-d" form="delete-draft" data-confirm="Delete this draft?">Delete draft</button>
-            </div>
-
-            <div class="sp-editor-pane" hidden={tab !== 'settings'}>
-              {
-                manifest.settings_schema.map((field) => {
-                  const value = displayValue(field, editing.settings[field.id], manifest);
-                  return (
-                    <ThemeField
-                      field={field}
-                      name={settingName(field.id)}
-                      value={value}
-                      manifest={manifest}
-                      categories={categories}
-                      imageBase={imageBase}
-                      compact={field.type === 'color'}
-                    />
-                  );
-                })
-              }
-            </div>
-          </aside>
-          <div class="sp-editor-canvas">
-            <div class="sp-browser" data-editor-frame-box>
-              <div class="sp-browser-bar">{Astro.url.host} · draft</div>
-              <iframe title="Draft preview" src={previewSrc}></iframe>
-            </div>
-          </div>
-        </div>
-
-        <dialog id="publish-dialog" class="dialog">
-          <div class="card-h">
-            <h2>Publish your draft?</h2>
-            <button type="button" class="btn btn-s btn-sm" data-close-publish aria-label="Close">×</button>
-          </div>
-          <div class="card-b">
-            <p>Shoppers see these changes right away. The current live version stays under Versions.</p>
-          </div>
-          <div class="card-f">
-            <button type="button" class="btn btn-s" data-close-publish>Keep editing</button>
-            <Button type="submit" name="_op" value="publish">Publish now</Button>
-          </div>
-        </dialog>
-      </form>
-      <form id="delete-draft" method="POST" action={adminApiPath('/theme')}>
-        <input type="hidden" name="_action" value="delete_draft" />
-        <input type="hidden" name="install" value={editing.id} />
-        <input type="hidden" name="return_to" value="/theme" />
-      </form>
+        <VisualEditor
+          adapter={adapter}
+          doc={buildDoc(editing, manifest)}
+          manifest={manifest}
+          installId={editing.id}
+          formAction={adminApiPath('/theme')}
+          exitHref={adminPath('/theme')}
+          previewHref={adminPath(`/theme/preview?install=${encodeURIComponent(editing.id)}`)}
+          savedText={`Saved ${formatDate(editing.updatedAt, { timeStyle: 'short' })}`}
+          categories={categories}
+          imageBase={imageBase}
+          tab={tab}
+          tabHrefs={{ sections: paneHref('sections'), settings: paneHref('settings') }}
+          atMaxSections={editing.sections.length >= MAX_SECTIONS}
+          notice={notice}
+          error={error}
+        >
+          <Fragment slot="list-head">
+            <label class="f">
+              <span>Name</span>
+              <input class="in" type="text" name="name" value={editing.name} maxlength="60" />
+            </label>
+            <label class="f">
+              <span>Theme</span>
+              <select class="sel" name="theme_id">
+                {themeChoices.map((option) => (
+                  <option value={option.id} selected={option.id === entry.id}>{option.name}</option>
+                ))}
+              </select>
+            </label>
+          </Fragment>
+          <Fragment slot="list-foot">
+            <p class="s2">
+              Header and footer menus are edited in <a href={adminPath('/navigation')}>Navigation</a>. They apply when you save them there, not when you publish.
+            </p>
+            <button type="submit" class="btn btn-d" form="delete-draft" data-confirm="Delete this draft?">Delete draft</button>
+          </Fragment>
+        </VisualEditor>
+        <form id="delete-draft" method="POST" action={adminApiPath('/theme')}>
+          <input type="hidden" name="_action" value="delete_draft" />
+          <input type="hidden" name="install" value={editing.id} />
+          <input type="hidden" name="return_to" value="/theme" />
+        </form>
       </>
     )
   }
-  <script>
-    // @ts-nocheck -- plain client script, same behaviour as the previous theme editor
-    const list = document.querySelector('[data-sections]');
-    if (list) {
-      let dragged = null;
-      for (const handle of list.querySelectorAll('[data-drag-handle]')) {
-        const item = handle.closest('li');
-        handle.addEventListener('mousedown', () => {
-          if (item) item.draggable = true;
-        });
-      }
-      list.addEventListener('dragstart', (event) => {
-        const item = event.target instanceof Element ? event.target.closest('li[data-section-item]') : null;
-        if (!item || !(event instanceof DragEvent) || !event.dataTransfer) return;
-        dragged = item;
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', '');
-        item.classList.add('opacity-50');
-      });
-      list.addEventListener('dragover', (event) => {
-        if (!dragged || !(event.target instanceof Element)) return;
-        event.preventDefault();
-        const over = event.target.closest('li[data-section-item]');
-        if (!over || over === dragged) return;
-        const box = over.getBoundingClientRect();
-        const after = event.clientY > box.top + box.height / 2;
-        over.parentNode?.insertBefore(dragged, after ? over.nextSibling : over);
-      });
-      list.addEventListener('dragend', () => {
-        if (!dragged) return;
-        dragged.classList.remove('opacity-50');
-        dragged.draggable = false;
-        dragged = null;
-      });
-    }
-    for (const el of document.querySelectorAll('[data-confirm]')) {
-      el.addEventListener('click', (event) => {
-        const message = el.getAttribute('data-confirm');
-        if (message && !confirm(message)) event.preventDefault();
-      });
-    }
-    const publish = document.getElementById('publish-dialog');
-    document.querySelector('[data-open-publish]')?.addEventListener('click', () => {
-      if (publish instanceof HTMLDialogElement) publish.showModal();
-    });
-    for (const closer of document.querySelectorAll('[data-close-publish]')) {
-      closer.addEventListener('click', () => {
-        if (publish instanceof HTMLDialogElement) publish.close();
-      });
-    }
-    const editorBody = document.querySelector('.sp-editor-body');
-    const frameBox = document.querySelector('[data-editor-frame-box]');
-    for (const btn of document.querySelectorAll('[data-editor-view]')) {
-      btn.addEventListener('click', () => {
-        for (const other of document.querySelectorAll('[data-editor-view]')) other.setAttribute('aria-pressed', 'false');
-        btn.setAttribute('aria-pressed', 'true');
-        if (editorBody) editorBody.classList.toggle('is-preview', btn.getAttribute('data-editor-view') === 'preview');
-      });
-    }
-    for (const btn of document.querySelectorAll('[data-editor-frame]')) {
-      btn.addEventListener('click', () => {
-        for (const other of document.querySelectorAll('[data-editor-frame]')) other.setAttribute('aria-pressed', 'false');
-        btn.setAttribute('aria-pressed', 'true');
-        if (frameBox instanceof HTMLElement) {
-          const narrow = btn.getAttribute('data-editor-frame') === '390';
-          frameBox.style.width = narrow ? '390px' : '100%';
-        }
-      });
-    }
-  </script>
 </AdminLayout>

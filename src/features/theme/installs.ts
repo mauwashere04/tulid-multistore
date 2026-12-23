@@ -144,9 +144,15 @@ export function toThemeInstall(row: ThemeInstallRow | null | undefined, tenantSl
   return install;
 }
 
-/** A theme image key from a setting: must be under this store's `theme/` prefix and free of path tricks. */
+/** The media library's key prefix (features/media/upload.ts `mediaKeyFor`). The editor's image picker stores these. */
+export const MEDIA_IMAGE_PREFIX = 'media/';
+
+/**
+ * A theme image key from a setting: must be under this store's `theme/` prefix (an upload from the editor) or its
+ * `media/` prefix (a pick from the media library) and free of path tricks.
+ */
 export function themeImageKey(value: ThemeSettingValue | undefined): string | null {
-  if (typeof value !== 'string' || !value.startsWith(THEME_IMAGE_PREFIX)) return null;
+  if (typeof value !== 'string' || !(value.startsWith(THEME_IMAGE_PREFIX) || value.startsWith(MEDIA_IMAGE_PREFIX))) return null;
   if (value.length > 200 || value.includes('\\') || value.includes('\0')) return null;
   if (value.split('/').some((part) => part === '' || part === '.' || part === '..')) return null;
   return value;

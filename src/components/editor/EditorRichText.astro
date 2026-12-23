@@ -1,0 +1,88 @@
+---
+/**
+ * A rich-text field in the visual editor: the Markdown textarea with a small formatting toolbar above it (Bold, Italic,
+ * Link, Bulleted list, Heading, Insert image). The stored value is still Markdown, written into the textarea, so the save
+ * path and the storefront renderer are unchanged. Without JavaScript the toolbar stays hidden and the field is the plain
+ * textarea it was before.
+ *
+ * "Insert image" asks the editor for the media picker with a `ve:pick-image` event, so one picker serves every control.
+ */
+interface Props {
+  name: string;
+  value: string;
+  maxlength: number;
+  label: string;
+}
+
+const { name, value, maxlength, label } = Astro.props;
+---
+
+<div class="ve-rt" data-ve-rt>
+  <div class="ve-rt-bar" role="toolbar" aria-label={`Format ${label}`} hidden>
+    <button type="button" data-rt="bold" title="Bold" aria-label="Bold"><b>B</b></button>
+    <button type="button" data-rt="italic" title="Italic" aria-label="Italic"><i>I</i></button>
+    <button type="button" data-rt="link" title="Link" aria-label="Link">Link</button>
+    <button type="button" data-rt="list" title="Bulleted list" aria-label="Bulleted list">List</button>
+    <button type="button" data-rt="heading" title="Heading" aria-label="Heading">H</button>
+    <button type="button" data-rt="image" title="Insert image" aria-label="Insert image">Image</button>
+  </div>
+  <textarea name={name} rows="8" maxlength={maxlength} data-richtext class="in ve-rt-text" aria-label={label}>{value}</textarea>
+</div>
+
+<script>
+  /** Wrap or prefix the selection in a textarea with Markdown, then tell the editor the value changed. */
+  function edit(area: HTMLTextAreaElement, action: string, url?: string): void {
+    const { selectionStart: start, selectionEnd: end, value } = area;
+    const picked = value.slice(start, end);
+    let next = picked;
+    let from = 0;
+    let to = 0;
+    const wrap = (mark: string, fallback: string) => {
+      next = `${mark}${picked || fallback}${mark}`;
+      from = mark.length;
+      to = from + (picked || fallback).length;
+    };
+    if (action === 'bold') wrap('**', 'bold text');
+    else if (action === 'italic') wrap('*', 'italic text');
+    else if (action === 'link') {
+      const text = picked || 'link text';
+      next = `[${text}](https://)`;
+      from = text.length + 3;
+      to = from + 8;
+    } else if (action === 'list') {
+      next = (picked || 'List item')
+        .split('\n')
+        .map((line) => (line.startsWith('- ') ? line : `- ${line}`))
+        .join('\n');
+      to = next.length;
+    } else if (action === 'heading') {
+      const text = picked || 'Heading';
+      next = text.startsWith('## ') ? text : `## ${text}`;
+      to = next.length;
+    } else if (action === 'image' && url) {
+      next = `![${picked || ''}](${url})`;
+      from = next.length;
+      to = from;
+    } else return;
+    area.setRangeText(next, start, end, 'end');
+    area.setSelectionRange(start + from, start + to);
+    area.focus();
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  for (const bar of document.querySelectorAll<HTMLElement>('[data-ve-rt] .ve-rt-bar')) bar.hidden = false;
+
+  document.addEventListener('click', (event) => {
+    const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-rt]') : null;
+    const area = button?.closest('[data-ve-rt]')?.querySelector('textarea');
+    if (!button || !area) return;
+    const action = button.dataset.rt ?? '';
+    if (action === 'image') {
+      button.dispatchEvent(
+        new CustomEvent('ve:pick-image', { bubbles: true, detail: { done: (url: string) => edit(area, 'image', url) } }),
+      );
+      return;
+    }
+    edit(area, action);
+  });
+</script>

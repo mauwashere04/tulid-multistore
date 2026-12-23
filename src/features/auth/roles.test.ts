@@ -45,6 +45,7 @@ describe('capabilityFor', () => {
     ['/app/setup', 'setup'],
     ['/app/theme', 'theme'],
     ['/app/api/theme', 'theme'],
+    ['/app/api/editor/preview', 'theme'],
     ['/app/users', 'users'],
     ['/app/api/users', 'users'],
   ])('%s needs %s', (path, capability) => {

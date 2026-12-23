@@ -82,7 +82,7 @@ export function capabilityFor(pathname: string): Capability {
     return 'settings';
   }
   if (under(p, '/app/setup')) return 'setup';
-  if (under(p, '/app/theme') || under(p, '/app/api/theme')) return 'theme';
+  if (under(p, '/app/theme') || under(p, '/app/api/theme') || under(p, '/app/api/editor')) return 'theme';
   if (under(p, '/app/users') || under(p, '/app/api/users')) return 'users';
   return 'owner-admin';
 }

@@ -1,0 +1,740 @@
+import { mediaUrl } from '../media/url';
+import { isPreviewMessage, sameOrigin, type EditorMessage } from './bridge';
+import {
+  addSection,
+  canRedo,
+  canUndo,
+  cloneDoc,
+  createHistory,
+  duplicateSection,
+  isDirty,
+  newSectionId,
+  record,
+  redo,
+  removeSection,
+  setName,
+  setSectionField,
+  setSetting,
+  shiftSection,
+  undo,
+  type EditorAdapter,
+  type EditorDoc,
+  type EditorSection,
+  type EditorValue,
+  type History,
+} from './state';
+
+/**
+ * The visual editor's browser controller (M8C part B). It enhances the server-rendered form: the form still posts
+ * without it. It keeps the document in memory (state.ts), mirrors every control into it, and:
+ *
+ *   - shows the list, one section's settings or the add-section picker in the left panel,
+ *   - renders the storefront live: after 300 ms of quiet it POSTs the document to the preview endpoint and hands the
+ *     returned HTML to the preview frame (bridge.ts). Answers older than the latest request are dropped. If the
+ *     endpoint cannot render, it saves the draft and reloads only the frame,
+ *   - saves as JSON 1500 ms after the last change, on Ctrl+S and before publishing, and keeps 50 undo steps.
+ *
+ * Nothing here waits on the server while the owner types.
+ */
+
+export interface EditorBoot {
+  adapter: EditorAdapter;
+  installId: string;
+  doc: EditorDoc;
+  imageBase: string;
+}
+
+type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
+type Screen = 'list' | 'settings' | 'add';
+type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+
+interface SaveReply {
+  ok: boolean;
+  published: boolean;
+  errors: string[];
+  redirect: string | null;
+}
+
+export const RENDER_DEBOUNCE_MS = 300;
+export const AUTOSAVE_MS = 1500;
+
+const STATE_TEXT: Record<SaveState, string> = {
+  saved: 'Saved',
+  dirty: 'Unsaved changes',
+  saving: 'Saving...',
+  error: 'Could not save. Retry',
+};
+
+const isControl = (el: unknown): el is Control =>
+  el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement;
+
+/** Form controls under `scope`. (Not `querySelectorAll<Control>`: a select's `remove(index)` clashes with the Workers `Element` typing.) */
+const controlsIn = (scope: Pick<Element, 'querySelectorAll'>, selector = 'input, select, textarea'): Control[] => {
+  const out: Control[] = [];
+  for (const el of scope.querySelectorAll(selector)) if (isControl(el)) out.push(el);
+  return out;
+};
+
+export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
+  const { adapter, installId, imageBase } = boot;
+  const foundSide = root.querySelector<HTMLElement>('[data-ve-side]');
+  const foundList = root.querySelector<HTMLElement>('[data-ve-list]');
+  const foundFrame = root.querySelector<HTMLIFrameElement>('iframe');
+  if (!foundSide || !foundList || !foundFrame) return;
+  // Re-declared with plain types so the guard also holds inside the functions below.
+  const side: HTMLElement = foundSide;
+  const list: HTMLElement = foundList;
+  const frame: HTMLIFrameElement = foundFrame;
+
+  let history: History<EditorDoc> = createHistory(cloneDoc(boot.doc));
+  let saved: EditorDoc = cloneDoc(boot.doc);
+  let state: SaveState = 'saved';
+  let selectedId: string | null = null;
+  const urls = new Map<string, string>();
+
+  const doc = () => history.present;
+  const items = () => [...list.querySelectorAll<HTMLElement>(':scope > li[data-section-item]')];
+  const idOf = (li: HTMLElement) => li.dataset.sectionId ?? '';
+  const typeFor = (type: string) => adapter.sectionTypes.find((t) => t.type === type);
+
+  // ---- status, undo buttons, notices ----
+
+  const savedEl = root.querySelector<HTMLElement>('[data-ve-saved]');
+  const undoBtn = root.querySelector<HTMLButtonElement>('[data-ve-undo]');
+  const redoBtn = root.querySelector<HTMLButtonElement>('[data-ve-redo]');
+  const noticeEl = root.querySelector<HTMLElement>('[data-ve-notice]');
+
+  function notice(messages: string[] | undefined): void {
+    if (!noticeEl) return;
+    const text = (messages ?? []).join(' ');
+    noticeEl.textContent = text;
+    noticeEl.hidden = text === '';
+  }
+
+  function setState(next: SaveState, messages?: string[]): void {
+    state = next;
+    if (savedEl) {
+      savedEl.textContent = STATE_TEXT[next];
+      savedEl.dataset.state = next;
+      savedEl.tabIndex = next === 'error' ? 0 : -1;
+    }
+    if (next === 'error') notice(messages?.length ? messages : ['Your changes are not saved yet.']);
+  }
+
+  function syncHistoryButtons(): void {
+    if (undoBtn) undoBtn.disabled = !canUndo(history);
+    if (redoBtn) redoBtn.disabled = !canRedo(history);
+  }
+
+  // ---- saving ----
+
+  let saveTimer = 0;
+  let chain: Promise<boolean> = Promise.resolve(true);
+
+  const post = (url: string, body: unknown, signal?: AbortSignal) =>
+    fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    });
+
+  async function doSave(): Promise<boolean> {
+    const snapshot = cloneDoc(doc());
+    if (!isDirty(saved, snapshot) && state !== 'error') return true;
+    setState('saving');
+    try {
+      const res = await post(adapter.saveUrl, { install: installId, op: 'save', doc: snapshot });
+      const data = (await res.json().catch(() => null)) as SaveReply | null;
+      if (!res.ok || !data?.ok) {
+        setState('error', data?.errors);
+        return false;
+      }
+      saved = snapshot;
+      notice(data.errors);
+      setState(isDirty(saved, doc()) ? 'dirty' : 'saved');
+      if (state === 'dirty') scheduleSave();
+      return true;
+    } catch {
+      setState('error');
+      return false;
+    }
+  }
+
+  function saveNow(): Promise<boolean> {
+    window.clearTimeout(saveTimer);
+    chain = chain.then(doSave, doSave);
+    return chain;
+  }
+
+  function scheduleSave(): void {
+    window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => void saveNow(), AUTOSAVE_MS);
+  }
+
+  async function publish(): Promise<void> {
+    window.clearTimeout(saveTimer);
+    await chain;
+    setState('saving');
+    try {
+      const res = await post(adapter.saveUrl, { install: installId, op: 'publish', doc: cloneDoc(doc()) });
+      const data = (await res.json().catch(() => null)) as SaveReply | null;
+      if (res.ok && data?.ok && data.redirect?.startsWith('/')) {
+        saved = cloneDoc(doc());
+        setState('saved');
+        location.assign(data.redirect);
+        return;
+      }
+      setState('error', data?.errors);
+    } catch {
+      setState('error');
+    }
+    root.querySelector<HTMLDialogElement>('#publish-dialog')?.close();
+  }
+
+  // ---- live preview ----
+
+  let ready = false;
+  let latest: EditorMessage | null = null;
+  let seq = 0;
+  let renderTimer = 0;
+  let inflight: AbortController | null = null;
+  let reloadOnly = false;
+
+  function send(message: EditorMessage): void {
+    if (message.type === 've:render') latest = message;
+    if (!ready) return;
+    frame?.contentWindow?.postMessage(message, location.origin);
+  }
+
+  function reloadFrame(): void {
+    ready = false;
+    frame?.contentWindow?.location.reload();
+  }
+
+  async function render(): Promise<void> {
+    const mine = ++seq;
+    inflight?.abort();
+    if (reloadOnly) {
+      if (await saveNow()) reloadFrame();
+      return;
+    }
+    const controller = new AbortController();
+    inflight = controller;
+    try {
+      const res = await post(adapter.renderUrl, { kind: adapter.kind, id: installId, ...doc() }, controller.signal);
+      if (!res.ok) throw new Error(`render ${res.status}`);
+      const data = (await res.json()) as { html?: unknown; varsCss?: unknown };
+      if (mine !== seq) return; // a newer request was sent: this answer is stale
+      if (typeof data.html !== 'string' || typeof data.varsCss !== 'string') throw new Error('render shape');
+      send({ type: 've:render', html: data.html, varsCss: data.varsCss });
+    } catch {
+      if (controller.signal.aborted || mine !== seq) return;
+      // The server could not render a fragment: save the draft and reload only the preview frame from now on.
+      reloadOnly = true;
+      if (await saveNow()) reloadFrame();
+    }
+  }
+
+  function scheduleRender(): void {
+    window.clearTimeout(renderTimer);
+    renderTimer = window.setTimeout(() => void render(), RENDER_DEBOUNCE_MS);
+  }
+
+  window.addEventListener('message', (event) => {
+    if (event.source !== frame.contentWindow || !sameOrigin(event.origin, location.origin) || !isPreviewMessage(event.data)) return;
+    if (event.data.type === 've:ready') {
+      ready = true;
+      if (!reloadOnly && latest) send(latest);
+      if (selectedId) send({ type: 've:highlight', id: selectedId });
+    } else {
+      select(event.data.id, false);
+    }
+  });
+
+  // ---- controls <-> document ----
+
+  function fieldOf(name: string, li: HTMLElement | null): { sectionId: string | null; fieldId: string; isKey: boolean } | null {
+    const isKey = name.endsWith('__key');
+    const base = isKey ? name.slice(0, -5) : name;
+    if (li) {
+      const sid = idOf(li);
+      const prefix = `sec_${sid}_`;
+      return base.startsWith(prefix) ? { sectionId: sid, fieldId: base.slice(prefix.length), isKey } : null;
+    }
+    return base.startsWith('s_') ? { sectionId: null, fieldId: base.slice(2), isKey } : null;
+  }
+
+  const skip = (el: Control) =>
+    (el instanceof HTMLInputElement && el.type === 'file') ||
+    el.name === '' ||
+    el.name.endsWith('__remove') ||
+    el.name === 'order' ||
+    el.name.startsWith('type_') ||
+    el.name === 'add_type';
+
+  function readControl(el: Control): EditorValue {
+    if (el instanceof HTMLInputElement) {
+      if (el.type === 'checkbox') return el.checked;
+      if (el.type === 'number') return el.value === '' ? null : Number(el.value);
+      if (el.type === 'hidden') return el.value === '' ? null : el.value;
+    }
+    return el.value;
+  }
+
+  function writeControl(el: Control, value: EditorValue | undefined): void {
+    if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = value === true;
+    else el.value = value === null || value === undefined ? '' : String(value);
+    const hex = el.closest('.sp-swatch')?.querySelector('.hex');
+    if (hex) hex.textContent = el.value;
+  }
+
+  function syncImage(box: Element): void {
+    const key = box.querySelector<HTMLInputElement>('[data-ve-key]')?.value ?? '';
+    const thumb = box.querySelector<HTMLImageElement>('[data-ve-thumb]');
+    if (thumb) {
+      if (key) thumb.src = urls.get(key) ?? mediaUrl(key, imageBase);
+      thumb.hidden = key === '';
+    }
+    const pick = box.querySelector<HTMLElement>('[data-ve-pick]');
+    const unpick = box.querySelector<HTMLElement>('[data-ve-unpick]');
+    if (pick) pick.hidden = false;
+    if (unpick) unpick.hidden = key === '';
+  }
+
+  function setSectionValues(li: HTMLElement, section: EditorSection): void {
+    for (const el of controlsIn(li)) {
+      if (skip(el)) continue;
+      const field = fieldOf(el.name, li);
+      if (field && Object.hasOwn(section.settings, field.fieldId)) writeControl(el, section.settings[field.fieldId]);
+    }
+    for (const box of li.querySelectorAll('[data-ve-image]')) syncImage(box);
+  }
+
+  function makeItem(section: EditorSection): HTMLElement | null {
+    const tpl = [...list.querySelectorAll<HTMLTemplateElement>(':scope > template[data-ve-template]')].find(
+      (t) => t.dataset.veTemplate === section.type,
+    );
+    if (!tpl) return null;
+    const li = document.createElement('li');
+    li.className = 've-item';
+    li.setAttribute('data-section-item', '');
+    li.dataset.sectionId = section.id;
+    li.dataset.sectionType = section.type;
+    li.innerHTML = tpl.innerHTML.replaceAll('__ID__', section.id);
+    return li;
+  }
+
+  /** Make the controls match `d`: add, remove and reorder rows, and set every value. */
+  function applyDoc(d: EditorDoc): void {
+    const have = new Map(items().map((li) => [idOf(li), li]));
+    const wanted = new Set(d.sections.map((s) => s.id));
+    for (const [id, li] of have) if (!wanted.has(id)) li.remove();
+    const ordered: HTMLElement[] = [];
+    let created = false;
+    for (const section of d.sections) {
+      let li = have.get(section.id) ?? null;
+      if (!li) {
+        li = makeItem(section);
+        if (!li) continue;
+        created = true;
+      }
+      setSectionValues(li, section);
+      ordered.push(li);
+    }
+    if (created || ordered.some((li, i) => items()[i] !== li)) {
+      const anchor = list.querySelector(':scope > template');
+      for (const li of ordered) list.insertBefore(li, anchor);
+    }
+    const settingsPane = root.querySelector('[data-pane="settings"]');
+    for (const el of settingsPane ? controlsIn(settingsPane) : []) {
+      if (skip(el)) continue;
+      const field = fieldOf(el.name, null);
+      if (field && Object.hasOwn(d.settings, field.fieldId)) writeControl(el, d.settings[field.fieldId]);
+    }
+    for (const box of root.querySelectorAll('[data-pane="settings"] [data-ve-image]')) syncImage(box);
+    const nameEl = root.querySelector<HTMLInputElement>('input[name="name"]');
+    if (nameEl && nameEl.value !== d.name) nameEl.value = d.name;
+    refreshOrderState();
+  }
+
+  function refreshOrderState(): void {
+    const all = items();
+    all.forEach((li, i) => {
+      const up = li.querySelector<HTMLButtonElement>('[data-ve-act="up"]');
+      const down = li.querySelector<HTMLButtonElement>('[data-ve-act="down"]');
+      if (up) up.disabled = i === 0;
+      if (down) down.disabled = i === all.length - 1;
+    });
+    const empty = root.querySelector<HTMLElement>('[data-ve-empty]');
+    if (empty) empty.hidden = all.length > 0;
+  }
+
+  function changed(): void {
+    syncHistoryButtons();
+    if (state !== 'saving') setState(isDirty(saved, doc()) ? 'dirty' : 'saved');
+    if (state === 'dirty') scheduleSave();
+    scheduleRender();
+  }
+
+  function commit(next: EditorDoc, key?: string): void {
+    const before = history;
+    history = record(history, cloneDoc(next), { key });
+    if (history !== before) changed();
+  }
+
+  function fromControl(el: Control): void {
+    if (el.name === 'theme_id') {
+      // A different theme has different section types, so save and reload the editor on it.
+      void (async () => {
+        commit({ ...doc(), themeId: el.value });
+        if (await saveNow()) location.reload();
+      })();
+      return;
+    }
+    if (skip(el)) return;
+    if (el.name === 'name') {
+      commit(setName(doc(), el.value), 'name');
+      return;
+    }
+    const li = el.closest<HTMLElement>('[data-section-item]');
+    const field = fieldOf(el.name, li);
+    if (!field) return;
+    const value = readControl(el);
+    const hex = el.closest('.sp-swatch')?.querySelector('.hex');
+    if (hex) hex.textContent = el.value;
+    if (field.sectionId) commit(setSectionField(doc(), field.sectionId, field.fieldId, value), `${field.sectionId}:${field.fieldId}`);
+    else commit(setSetting(doc(), field.fieldId, value), `s:${field.fieldId}`);
+  }
+
+  root.addEventListener('input', (event) => {
+    if (isControl(event.target)) fromControl(event.target);
+  });
+  root.addEventListener('change', (event) => {
+    if (isControl(event.target)) fromControl(event.target);
+  });
+
+  // ---- panels and selection ----
+
+  function setScreen(screen: Screen): void {
+    side.dataset.screen = screen;
+    side.scrollTop = 0;
+  }
+
+  function setTab(tab: 'sections' | 'settings'): void {
+    side.dataset.tab = tab;
+    for (const pane of root.querySelectorAll<HTMLElement>('[data-pane]')) pane.hidden = pane.dataset.pane !== tab;
+    for (const link of root.querySelectorAll<HTMLElement>('[data-ve-tab]')) {
+      if (link.dataset.veTab === tab) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    }
+    setScreen('list');
+  }
+
+  function select(id: string | null, fromList = true): void {
+    selectedId = id !== null && items().some((li) => idOf(li) === id) ? id : null;
+    for (const li of items()) {
+      if (idOf(li) === selectedId) li.setAttribute('data-selected', '');
+      else li.removeAttribute('data-selected');
+    }
+    if (side.dataset.tab !== 'sections') setTab('sections');
+    setScreen(selectedId ? 'settings' : 'list');
+    send({ type: 've:highlight', id: selectedId, scroll: fromList && selectedId !== null });
+  }
+
+  function afterStructure(focusId?: string): void {
+    applyDoc(doc());
+    if (selectedId && !doc().sections.some((s) => s.id === selectedId)) select(null);
+    if (focusId) list.querySelector<HTMLElement>(`li[data-section-id="${CSS.escape(focusId)}"] [data-ve-row]`)?.focus();
+  }
+
+  function runAction(kind: string, id: string): void {
+    let next = doc();
+    let focus: string | undefined = id;
+    if (kind === 'up' || kind === 'down') next = shiftSection(next, id, kind);
+    else if (kind === 'duplicate') {
+      const copy = newSectionId();
+      next = duplicateSection(next, id, copy);
+      focus = copy;
+    } else if (kind === 'remove') {
+      next = removeSection(next, id);
+      focus = undefined;
+    }
+    commit(next);
+    afterStructure(focus);
+  }
+
+  function addType(type: string): void {
+    const def = typeFor(type);
+    if (!def) return;
+    const id = newSectionId();
+    const next = addSection(doc(), def, id, selectedId);
+    if (next === doc()) {
+      notice(['A page can have at most 30 sections.']);
+      return;
+    }
+    notice([]);
+    commit(next);
+    applyDoc(doc());
+    select(id);
+  }
+
+  // ---- menus, rows, buttons ----
+
+  function closeMenus(except?: Element | null): void {
+    for (const menu of root.querySelectorAll<HTMLElement>('.ve-menu')) {
+      if (menu === except) continue;
+      menu.hidden = true;
+      menu.parentElement?.querySelector('[data-ve-menu]')?.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  // ---- the media picker (one for the whole editor) ----
+
+  const picker = root.querySelector<HTMLElement>('[data-media-picker]');
+  const pickerDialog = picker?.querySelector<HTMLElement>('[data-picker-dialog]') ?? null;
+  let onPick: ((choice: { imageKey: string; url: string }) => void) | null = null;
+
+  function openPicker(done: (choice: { imageKey: string; url: string }) => void): void {
+    const open = picker?.querySelector<HTMLElement>('[data-picker-open]');
+    if (!open) return;
+    onPick = done;
+    open.click();
+  }
+
+  pickerDialog?.addEventListener('media:selected', (event) => {
+    const detail = (event as CustomEvent<{ imageKey?: unknown; url?: unknown }>).detail;
+    if (typeof detail?.imageKey === 'string' && typeof detail.url === 'string') {
+      urls.set(detail.imageKey, detail.url);
+      onPick?.({ imageKey: detail.imageKey, url: detail.url });
+    }
+    onPick = null;
+  });
+
+  root.addEventListener('ve:pick-image', (event) => {
+    const done = (event as CustomEvent<{ done?: (url: string) => void }>).detail?.done;
+    if (typeof done === 'function') openPicker((choice) => done(choice.url));
+  });
+
+  function setImage(box: Element, key: string): void {
+    const input = box.querySelector<HTMLInputElement>('[data-ve-key]');
+    if (!input) return;
+    input.value = key;
+    syncImage(box);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  root.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+
+    const menuBtn = target.closest<HTMLElement>('[data-ve-menu]');
+    if (menuBtn) {
+      const menu = menuBtn.parentElement?.querySelector<HTMLElement>('.ve-menu');
+      if (menu) {
+        closeMenus(menu);
+        menu.hidden = !menu.hidden;
+        menuBtn.setAttribute('aria-expanded', String(!menu.hidden));
+      }
+      return;
+    }
+    const act = target.closest<HTMLButtonElement>('[data-ve-act]');
+    if (act) {
+      const li = act.closest<HTMLElement>('[data-section-item]');
+      closeMenus();
+      if (li && !act.disabled) runAction(act.dataset.veAct ?? '', idOf(li));
+      return;
+    }
+    closeMenus();
+
+    const tab = target.closest<HTMLElement>('[data-ve-tab]');
+    if (tab) {
+      event.preventDefault();
+      setTab(tab.dataset.veTab === 'settings' ? 'settings' : 'sections');
+      return;
+    }
+    if (target.closest('[data-ve-back]')) {
+      select(null);
+      return;
+    }
+    if (target.closest('[data-ve-add-open]')) {
+      setScreen('add');
+      return;
+    }
+    const add = target.closest<HTMLElement>('[data-ve-add-type]');
+    if (add) {
+      addType(add.dataset.veAddType ?? '');
+      return;
+    }
+    const pick = target.closest<HTMLElement>('[data-ve-pick]');
+    if (pick) {
+      const box = pick.closest('[data-ve-image]');
+      if (box) openPicker((choice) => setImage(box, choice.imageKey));
+      return;
+    }
+    const unpick = target.closest<HTMLElement>('[data-ve-unpick]');
+    if (unpick) {
+      const box = unpick.closest('[data-ve-image]');
+      if (box) setImage(box, '');
+      return;
+    }
+    if (target.closest('[data-ve-undo]')) {
+      doUndo();
+      return;
+    }
+    if (target.closest('[data-ve-redo]')) {
+      doRedo();
+      return;
+    }
+    const row = target.closest<HTMLElement>('[data-ve-row]');
+    if (row && !target.closest('[data-drag-handle]')) {
+      const li = row.closest<HTMLElement>('[data-section-item]');
+      if (li) select(idOf(li));
+    }
+  });
+
+  savedEl?.addEventListener('click', () => {
+    if (state === 'error') void saveNow();
+  });
+
+  list.addEventListener('keydown', (event) => {
+    const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-ve-row]') : null;
+    if (!row || event.target !== row) return;
+    const li = row.closest<HTMLElement>('[data-section-item]');
+    if (!li) return;
+    if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      event.preventDefault();
+      runAction(event.key === 'ArrowUp' ? 'up' : 'down', idOf(li));
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      select(idOf(li));
+    }
+  });
+
+  // ---- drag to reorder (pointer events: mouse, pen and touch) ----
+
+  let dragging: HTMLElement | null = null;
+
+  list.addEventListener('pointerdown', (event) => {
+    const handle = event.target instanceof Element ? event.target.closest('[data-drag-handle]') : null;
+    const li = handle?.closest<HTMLElement>('[data-section-item]') ?? null;
+    if (!li) return;
+    event.preventDefault();
+    dragging = li;
+    li.classList.add('is-dragging');
+    list.setPointerCapture(event.pointerId);
+  });
+
+  list.addEventListener('pointermove', (event) => {
+    if (!dragging) return;
+    const others = items().filter((li) => li !== dragging);
+    const before = others.find((li) => {
+      const box = li.getBoundingClientRect();
+      return event.clientY < box.top + box.height / 2;
+    });
+    const anchor = before ?? list.querySelector(':scope > template');
+    if (dragging.nextElementSibling !== anchor) list.insertBefore(dragging, anchor);
+  });
+
+  function endDrag(): void {
+    if (!dragging) return;
+    dragging.classList.remove('is-dragging');
+    const order = items().map(idOf);
+    dragging = null;
+    const byId = new Map(doc().sections.map((s) => [s.id, s]));
+    const sections = order.flatMap((id) => (byId.has(id) ? [byId.get(id) as EditorSection] : []));
+    commit({ ...doc(), sections });
+    refreshOrderState();
+  }
+  list.addEventListener('pointerup', endDrag);
+  list.addEventListener('pointercancel', endDrag);
+
+  // ---- undo, redo, keyboard ----
+
+  function afterHistory(): void {
+    afterStructure();
+    changed();
+  }
+
+  function doUndo(): void {
+    history = undo(history);
+    afterHistory();
+  }
+
+  function doRedo(): void {
+    history = redo(history);
+    afterHistory();
+  }
+
+  document.addEventListener('keydown', (event) => {
+    const mod = event.ctrlKey || event.metaKey;
+    const key = event.key.toLowerCase();
+    if (mod && key === 'z') {
+      event.preventDefault();
+      if (event.shiftKey) doRedo();
+      else doUndo();
+    } else if (mod && key === 'y') {
+      event.preventDefault();
+      doRedo();
+    } else if (mod && key === 's') {
+      event.preventDefault();
+      void saveNow();
+    } else if (event.key === 'Escape') {
+      closeMenus();
+      if (side.dataset.screen === 'add') select(null);
+    }
+  });
+
+  window.addEventListener('beforeunload', (event) => {
+    if (state === 'error') event.preventDefault();
+  });
+
+  // ---- form submit, publish dialog, preview size ----
+
+  root.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const submitter = (event as SubmitEvent).submitter;
+    if (submitter instanceof HTMLButtonElement && submitter.value === 'publish') void publish();
+    else void saveNow();
+  });
+
+  const dialog = root.querySelector<HTMLDialogElement>('#publish-dialog');
+  root.querySelector('[data-open-publish]')?.addEventListener('click', () => dialog?.showModal());
+  for (const closer of root.querySelectorAll('[data-close-publish]')) closer.addEventListener('click', () => dialog?.close());
+
+  const body = root.querySelector<HTMLElement>('.sp-editor-body');
+  const frameBox = root.querySelector<HTMLElement>('[data-editor-frame-box]');
+  for (const btn of root.querySelectorAll<HTMLElement>('[data-editor-view]')) {
+    btn.addEventListener('click', () => {
+      for (const other of root.querySelectorAll('[data-editor-view]')) other.setAttribute('aria-pressed', 'false');
+      btn.setAttribute('aria-pressed', 'true');
+      body?.classList.toggle('is-preview', btn.dataset.editorView === 'preview');
+    });
+  }
+  for (const btn of root.querySelectorAll<HTMLElement>('[data-editor-frame]')) {
+    btn.addEventListener('click', () => {
+      for (const other of root.querySelectorAll('[data-editor-frame]')) other.setAttribute('aria-pressed', 'false');
+      btn.setAttribute('aria-pressed', 'true');
+      if (frameBox) frameBox.style.width = btn.dataset.editorFrame === '390' ? '390px' : '100%';
+    });
+  }
+  for (const el of document.querySelectorAll<HTMLElement>('[data-confirm]')) {
+    el.addEventListener('click', (event) => {
+      const message = el.dataset.confirm;
+      if (message && !confirm(message)) event.preventDefault();
+    });
+  }
+
+  // ---- start ----
+
+  for (const box of root.querySelectorAll('[data-ve-image]')) {
+    const key = box.querySelector<HTMLInputElement>('[data-ve-key]')?.value;
+    const src = box.querySelector<HTMLImageElement>('[data-ve-thumb]')?.getAttribute('src');
+    if (key && src) urls.set(key, src);
+    syncImage(box);
+  }
+  setTab(side.dataset.tab === 'settings' ? 'settings' : 'sections');
+  refreshOrderState();
+  syncHistoryButtons();
+}

@@ -1,0 +1,49 @@
+---
+import type { EditorSectionType } from '../../features/editor/state';
+
+/**
+ * The "Add section" screen of the visual editor: one card per section type the document's theme declares, each with a
+ * small CSS wireframe, the label and a one-line description. Clicking a card adds the section (the editor script does
+ * that). Only shown to the script; without JavaScript the old "Add a section" select and Add button are used instead.
+ */
+interface Props {
+  sectionTypes: EditorSectionType[];
+}
+
+const { sectionTypes } = Astro.props;
+
+const DESCRIPTIONS: Record<string, string> = {
+  hero: 'A large banner with a heading, text and buttons.',
+  'product-grid': 'A row of products from your catalog or one collection.',
+  'rich-text': 'A block of text with headings, links and images.',
+  categories: 'Tiles for your top-level collections.',
+  benefits: 'Four short selling points with icons.',
+  reviews: 'Customer quotes with star ratings.',
+  newsletter: 'A sign-up band with a heading and a button.',
+};
+---
+
+<div class="ve-add" data-ve-add-screen>
+  <div class="ve-fields-head">
+    <button type="button" class="ve-back" data-ve-back>
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+      Sections
+    </button>
+    <h2>Add section</h2>
+  </div>
+  <div class="ve-cards">
+    {
+      sectionTypes.map((t) => (
+        <button type="button" class="ve-card" data-ve-add-type={t.type}>
+          <span class={`ve-wire ve-wire-${t.type}`} aria-hidden="true">
+            <i></i><i></i><i></i><i></i>
+          </span>
+          <span class="ve-card-text">
+            <b>{t.label}</b>
+            <span>{DESCRIPTIONS[t.type] ?? `Adds a ${t.label.toLowerCase()} section.`}</span>
+          </span>
+        </button>
+      ))
+    }
+  </div>
+</div>

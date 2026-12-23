@@ -37,6 +37,17 @@ const MAX_RICHTEXT = 5000;
 export const settingName = (fieldId: string) => `s_${fieldId}`;
 export const sectionFieldName = (sectionId: string, fieldId: string) => `sec_${sectionId}_${fieldId}`;
 export const removeName = (name: string) => `${name}__remove`;
+/** The hidden input that carries an image chosen from the media library (the editor's "Choose from Media"). */
+export const pickedName = (name: string) => `${name}__key`;
+
+/** Every media-library key a posted form proposes for an image field, so the route can check them against the library. */
+export function pickedKeys(form: FormData): string[] {
+  const out = new Set<string>();
+  for (const [name, value] of form.entries()) {
+    if (name.endsWith('__key') && typeof value === 'string' && value !== '') out.add(value);
+  }
+  return [...out].slice(0, 200);
+}
 
 export function newSectionId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(3));
@@ -126,6 +137,8 @@ interface ReadContext {
   rejected: string[];
   /** Longest value of a `richtext` field. The home page keeps the default; a content page allows a whole page body. */
   maxRichText: number;
+  /** Media-library keys that exist in this store, for image fields set by `<field>__key`. */
+  mediaKeys: ReadonlySet<string>;
 }
 
 function readFields(
@@ -142,9 +155,18 @@ function readFields(
     const keep = displayValue(field, before, ctx.manifest, ctx.maxRichText);
 
     if (field.type === 'image') {
+      const picked = ctx.form.get(pickedName(name));
       if (ctx.uploads.has(name)) out[field.id] = ctx.uploads.get(name) ?? null;
       else if (ctx.form.has(removeName(name))) out[field.id] = null;
-      else out[field.id] = keep;
+      else if (typeof picked === 'string' && picked !== '' && picked !== keep) {
+        // A library pick: only a key that is in this store's media (or the one already stored) is accepted.
+        const key = themeImageKey(picked);
+        if (key && ctx.mediaKeys.has(key)) out[field.id] = key;
+        else {
+          ctx.rejected.push(`${labelPrefix}${field.label}`);
+          out[field.id] = keep;
+        }
+      } else out[field.id] = keep;
       continue;
     }
     if (field.type === 'toggle') {
@@ -208,12 +230,13 @@ export function readEditorForm(
   collections: ReadonlySet<string>,
   uploads: ReadonlyMap<string, string | null>,
   op: EditorOp,
+  mediaKeys: ReadonlySet<string> = new Set(),
 ): EditorResult {
   const rejected: string[] = [];
   const asked = String(form.get('theme_id') ?? '');
   const themeId = Object.hasOwn(themes, asked) ? asked : existing.themeId;
   const manifest = (Object.hasOwn(themes, themeId) ? themes[themeId] : Object.values(themes)[0]).manifest;
-  const ctx: ReadContext = { form, manifest, collections, uploads, rejected, maxRichText: MAX_RICHTEXT };
+  const ctx: ReadContext = { form, manifest, collections, uploads, rejected, maxRichText: MAX_RICHTEXT, mediaKeys };
 
   const rawName = String(form.get('name') ?? '').trim().slice(0, 60);
   const name = rawName || existing.name;
@@ -277,6 +300,6 @@ export function readPageSectionsForm(
   maxRichText: number,
 ): { sections: SectionInstance[]; rejected: string[] } {
   const rejected: string[] = [];
-  const ctx: ReadContext = { form, manifest, collections, uploads, rejected, maxRichText };
+  const ctx: ReadContext = { form, manifest, collections, uploads, rejected, maxRichText, mediaKeys: new Set() };
   return { sections: readSectionList(ctx, previous, op), rejected };
 }

@@ -1,0 +1,49 @@
+---
+import Badge from '../sp/Badge.astro';
+
+/**
+ * The visual editor's top bar: Exit, the document name, the Draft badge, Desktop / Mobile, the saved state, undo and
+ * redo, Preview and Publish. The Edit / Preview switch for phones sits directly below it. Rendered inside the editor
+ * form; the editor script drives the buttons.
+ */
+interface Props {
+  name: string;
+  exitHref: string;
+  previewHref: string;
+  savedText: string;
+  publishLabel: string;
+}
+
+const { name, exitHref, previewHref, savedText, publishLabel } = Astro.props;
+---
+
+<header class="sp-editor-bar ve-bar">
+  <div class="sp-editor-left">
+    <a class="btn btn-s btn-sm" href={exitHref}><span aria-hidden="true">&larr; </span><span class="sp-exit-word">Exit</span></a>
+    <h1>{name}</h1>
+    <Badge tone="wa">Draft</Badge>
+  </div>
+  <div class="sp-segmented sp-editor-size" role="group" aria-label="Preview size">
+    <button type="button" aria-pressed="true" data-editor-frame="desktop">Desktop</button>
+    <button type="button" aria-pressed="false" data-editor-frame="390">Mobile</button>
+  </div>
+  <div class="sp-editor-right">
+    <span class="s2 sp-editor-saved ve-saved" data-ve-saved role="status" aria-live="polite">{savedText}</span>
+    <span class="ve-undo ve-js-only" role="group" aria-label="History">
+      <button type="button" class="ve-iconbtn" data-ve-undo aria-label="Undo" title="Undo (Ctrl+Z)" disabled>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+      </button>
+      <button type="button" class="ve-iconbtn" data-ve-redo aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>
+      </button>
+    </span>
+    <a class="btn btn-s btn-sm sp-editor-preview" href={previewHref}>Preview</a>
+    <button type="button" class="btn btn-p" data-open-publish>{publishLabel}</button>
+  </div>
+</header>
+<div class="sp-editor-switch">
+  <div class="sp-segmented" role="group" aria-label="Editor view">
+    <button type="button" aria-pressed="true" data-editor-view="edit">Edit</button>
+    <button type="button" aria-pressed="false" data-editor-view="preview">Preview</button>
+  </div>
+</div>
