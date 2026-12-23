@@ -27,6 +27,11 @@ interface Props {
   allowUpload?: boolean;
   /** Trigger styling. Override to sit inside a dense toolbar. */
   buttonClass?: string;
+  /**
+   * No visible trigger at all: the host page opens the dialog itself by clicking [data-picker-open] (the visual editor
+   * does). The wrapper takes no space, so it cannot stretch the page or push the editor's own controls out of view.
+   */
+  bare?: boolean;
 }
 
 const {
@@ -34,10 +39,11 @@ const {
   label = 'Choose from Media',
   allowUpload = true,
   buttonClass = 'btn btn-s btn-sm',
+  bare = false,
 } = Astro.props;
 ---
 
-<div id={id} class="inline-flex" data-media-picker={id} data-media-api={adminApiPath('/media')}>
+<div id={id} class:list={[bare ? 'mp-bare' : 'inline-flex']} data-media-picker={id} data-media-api={adminApiPath('/media')} data-picker-bare={bare ? '' : undefined}>
   <button
     type="button"
     data-picker-open
@@ -51,36 +57,29 @@ const {
     data-picker-fallback
     href={adminPath('/media')}
     class={buttonClass}
+    hidden={bare}
   >
     {label}
   </a>
 
-  <dialog
-    data-picker-dialog
-    aria-label="Choose an image"
-    class="w-[min(56rem,92vw)] rounded-md border border-line p-0 backdrop:bg-black/40"
-  >
-    <div class="flex items-center justify-between border-b border-line px-5 py-4">
-      <h2 class="font-serif text-xl tracking-tight">Choose an image</h2>
-      <button
-        type="button"
-        data-picker-close
-        aria-label="Close"
-        class="text-2xl leading-none text-faint hover:text-brand"
-      >
-        &times;
+  {/* The shared admin .dialog (margin: auto, admin type and radius). .mp-dialog only widens it. */}
+  <dialog data-picker-dialog aria-label="Choose an image" class="dialog mp-dialog">
+    <div class="card-h">
+      <h2>Choose an image</h2>
+      <button type="button" data-picker-close aria-label="Close" class="sp-x">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
       </button>
     </div>
 
     {
       allowUpload && (
-        <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3">
+        <div class="mp-bar">
           <input
             type="file"
             data-picker-file
             form="media-picker-files"
             accept="image/jpeg,image/png,image/webp,image/gif"
-            class="block w-full text-sm text-muted file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-brand file:px-4 file:py-2.5 file:text-sm file:font-semibold file:text-on-brand hover:file:bg-brand-hover sm:w-auto"
+            class="mp-file"
           />
           <button
             type="button"
@@ -99,9 +98,9 @@ const {
       <p class="col-span-full py-8 text-center text-sm text-muted">Loading…</p>
     </div>
 
-    <div class="flex items-center justify-between border-t border-line px-5 py-3 text-xs">
-      <span data-picker-count class="text-muted"></span>
-      <span class="flex gap-2">
+    <div class="card-f mp-foot">
+      <span data-picker-count class="hint"></span>
+      <span class="mp-pager">
         <button
           type="button"
           data-picker-prev
@@ -152,8 +151,10 @@ const {
     // The endpoint is written by the server (adminApiPath), so this script holds no path of its own.
     const mediaApi = root.dataset.mediaApi!;
 
-    // JS is available, so swap the plain link for the dialog trigger.
-    openBtn.hidden = false;
+    // JS is available, so swap the plain link for the dialog trigger. A bare picker has no visible trigger: the host
+    // page clicks the (hidden) button itself, and click() works on a hidden button.
+    const bare = root.hasAttribute('data-picker-bare');
+    openBtn.hidden = bare;
     fallback.hidden = true;
 
     let offset = 0;

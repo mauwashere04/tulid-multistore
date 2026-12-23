@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400" role="img" aria-label="Go Fitness Gear template preview">
+  <!-- Illustrative preview drawn from the GFG theme defaults (src/themes/gfg/theme.json). Not a screenshot: replace with theme-gfg-desktop.jpg and update previews.ts when a real capture exists. -->
+  <defs>
+    <linearGradient id="hero" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#171A14"/>
+      <stop offset="1" stop-color="#2A3A22"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="400" fill="#F8F9FA"/>
+
+  <!-- announcement bar -->
+  <rect width="640" height="22" fill="#206602"/>
+  <rect x="236" y="9" width="168" height="4" rx="2" fill="#FFFFFF" opacity="0.85"/>
+
+  <!-- dark header -->
+  <rect y="22" width="640" height="48" fill="#171A14"/>
+  <circle cx="34" cy="46" r="9" fill="#6ED95D"/>
+  <text x="50" y="51" font-family="'Work Sans','Segoe UI',Roboto,Arial,sans-serif" font-size="13" font-weight="800" fill="#FFFFFF">Go Fitness Gear</text>
+  <rect x="236" y="43" width="44" height="6" rx="3" fill="#A9B0A2"/>
+  <rect x="294" y="43" width="52" height="6" rx="3" fill="#A9B0A2"/>
+  <rect x="360" y="43" width="40" height="6" rx="3" fill="#A9B0A2"/>
+  <circle cx="540" cy="46" r="6" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="574" cy="46" r="6" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+  <rect x="598" y="40" width="14" height="12" rx="2" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+
+  <!-- hero -->
+  <rect y="70" width="640" height="190" fill="url(#hero)"/>
+  <text x="48" y="116" font-family="'Work Sans','Segoe UI',Roboto,Arial,sans-serif" font-size="11" font-weight="700" letter-spacing="2" fill="#6ED95D">NEW SEASON</text>
+  <text x="48" y="154" font-family="'Work Sans','Segoe UI',Roboto,Arial,sans-serif" font-size="30" font-weight="800" fill="#FFFFFF">Train hard.</text>
+  <text x="48" y="188" font-family="'Work Sans','Segoe UI',Roboto,Arial,sans-serif" font-size="30" font-weight="800" fill="#FFFFFF">Recover smarter.</text>
+  <rect x="48" y="206" width="132" height="32" rx="6" fill="#206602"/>
+  <text x="114" y="226" text-anchor="middle" font-family="'Work Sans','Segoe UI',Roboto,Arial,sans-serif" font-size="11" font-weight="700" fill="#FFFFFF">Shop Best Sellers</text>
+  <rect x="192" y="206" width="148" height="32" rx="6" fill="none" stroke="#FFFFFF" stroke-width="1.5"/>
+  <text x="266" y="226" text-anchor="middle" font-family="'Work Sans','Segoe UI',Roboto,Arial,sans-serif" font-size="11" font-weight="700" fill="#FFFFFF">Explore Collections</text>
+
+  <!-- featured categories -->
+  <text x="48" y="292" font-family="'Work Sans','Segoe UI',Roboto,Arial,sans-serif" font-size="9" font-weight="700" letter-spacing="1.5" fill="#206602">SHOP BY CATEGORY</text>
+  <text x="48" y="312" font-family="'Work Sans','Segoe UI',Roboto,Arial,sans-serif" font-size="15" font-weight="800" fill="#2B2B2B">Featured Categories</text>
+  <rect x="48" y="326" width="128" height="74" rx="8" fill="#FFFFFF" stroke="#E2E5DE"/>
+  <rect x="192" y="326" width="128" height="74" rx="8" fill="#FFFFFF" stroke="#E2E5DE"/>
+  <rect x="336" y="326" width="128" height="74" rx="8" fill="#FFFFFF" stroke="#E2E5DE"/>
+  <rect x="480" y="326" width="112" height="74" rx="8" fill="#FFFFFF" stroke="#E2E5DE"/>
+  <rect x="48" y="326" width="128" height="46" rx="8" fill="#E2E5DE"/>
+  <rect x="192" y="326" width="128" height="46" rx="8" fill="#D5D9CF"/>
+  <rect x="336" y="326" width="128" height="46" rx="8" fill="#E2E5DE"/>
+  <rect x="480" y="326" width="112" height="46" rx="8" fill="#D5D9CF"/>
+</svg>

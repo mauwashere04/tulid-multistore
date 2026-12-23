@@ -1,7 +1,7 @@
 {
   "id": "gfg",
   "name": "Go Fitness Gear",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "contract": "storefront-1",
   "settings_schema": [
     { "id": "color_brand", "type": "color", "label": "Brand colour", "default": "#206602", "cssVar": "--color-brand" },
@@ -28,7 +28,7 @@
         { "id": "button_label", "type": "text", "label": "Primary button label", "default": "Shop Best Sellers" },
         { "id": "button_href", "type": "text", "label": "Primary button link", "default": "/products" },
         { "id": "secondary_label", "type": "text", "label": "Secondary button label", "default": "Explore Collections" },
-        { "id": "secondary_href", "type": "text", "label": "Secondary button link", "default": "/categories" }
+        { "id": "secondary_href", "type": "text", "label": "Secondary button link", "default": "/products" }
       ]
     },
     "categories": {
@@ -134,7 +134,7 @@
       "family": "Work Sans",
       "stack": "'Work Sans', 'Segoe UI', Roboto, Arial, sans-serif",
       "files": [],
-      "license": "System stack. Work Sans is not bundled."
+      "license": "SIL OFL 1.1. Loaded from Google Fonts, not bundled; the system stack shows until it loads."
     }
   ]
 }

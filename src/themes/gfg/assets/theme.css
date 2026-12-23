@@ -9,9 +9,15 @@
 .gfg-vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .gfg-wrap { width: 100%; }
 
-/* Full-bleed bands. The page shell caps and pads its content, so a band breaks out to the viewport edges. */
-html:has(.gfg-hero), html:has(.gfg-benefits), html:has(.gfg-news) { overflow-x: clip; }
-.gfg-hero, .gfg-benefits, .gfg-news { width: 100vw; margin-inline: calc(50% - 50vw); }
+/*
+ * Full-bleed bands. The home page's shell is let go of its cap and side padding, so a band is simply 100% wide and
+ * reaches both edges. (It used to be width: 100vw, which counts the scrollbar and pushed the page 8-15px sideways.)
+ * The cap and padding move onto .gfg-wrap, the inner column every non-band section already has. Other pages keep the
+ * normal shell.
+ */
+.page-shell:has([data-template="index"]) { max-width: none; padding-inline: 0; }
+.page-shell:has([data-template="index"]) .gfg-wrap { max-width: var(--page-max); margin-inline: auto; padding-inline: var(--page-pad-x); }
+.gfg-hero, .gfg-benefits, .gfg-news { width: 100%; }
 
 /* Buttons */
 .gfg-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 16px 30px; font: 700 14px / 1.2 var(--font-sans); letter-spacing: 0.04em; text-transform: uppercase; text-decoration: none; border-radius: var(--radius-md); border: 1.5px solid transparent; cursor: pointer; transition: background 0.2s, color 0.2s, border-color 0.2s; }
@@ -60,8 +66,18 @@ html:has(.gfg-hero), html:has(.gfg-benefits), html:has(.gfg-news) { overflow-x: 
 .gfg-icon-cart::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 7h12l-1 13H7L6 7z'/%3E%3Cpath d='M9 7a3 3 0 0 1 6 0'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 7h12l-1 13H7L6 7z'/%3E%3Cpath d='M9 7a3 3 0 0 1 6 0'/%3E%3C/svg%3E"); }
 .gfg-icon-cart [data-cart-count-label] { min-width: 0; font-size: 12px; font-weight: 700; color: var(--gfg-highlight); }
 .gfg-icon-cart [data-cart-count-label]:empty { display: none; }
-body:has([data-section="hero"]) .gfg-hdr { position: absolute; top: auto; left: 0; right: 0; background: transparent; box-shadow: none; }
-body:has([data-section="hero"]) .gfg-hdr.is-scrolled { position: fixed; top: 0; background: var(--gfg-dark); box-shadow: 0 2px 16px rgba(0, 0, 0, 0.15); }
+/*
+ * Over the hero the header floats on top of it. It stays IN the flow with no height, and only its inner bar is
+ * absolute, so it starts exactly where the page content starts: below the Draft preview bar and the announcement bar.
+ * (A bare position: absolute with top: auto sits at the top of the flex-column <body>, over both of those bars.)
+ * A dark gradient behind the bar keeps the white logo and links readable on any hero photo or a pale fallback.
+ */
+body:has([data-section="hero"]) .gfg-hdr { position: relative; top: auto; height: 0; background: transparent; box-shadow: none; }
+body:has([data-section="hero"]) .gfg-hdr::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 170px; z-index: -1; pointer-events: none; background: linear-gradient(180deg, rgba(23, 26, 20, 0.78) 0%, rgba(23, 26, 20, 0.4) 55%, rgba(23, 26, 20, 0) 100%); }
+body:has([data-section="hero"]) .gfg-hdr .gfg-hdr-in { position: absolute; top: 0; left: 0; right: 0; }
+body:has([data-section="hero"]) .gfg-hdr.is-scrolled { position: fixed; top: 0; left: 0; right: 0; height: auto; background: var(--gfg-dark); box-shadow: 0 2px 16px rgba(0, 0, 0, 0.15); }
+body:has([data-section="hero"]) .gfg-hdr.is-scrolled::before { display: none; }
+body:has([data-section="hero"]) .gfg-hdr.is-scrolled .gfg-hdr-in { position: static; }
 @media (min-width: 990px) {
   .gfg-nav { display: flex; }
   .gfg-nav-disc { display: none; }

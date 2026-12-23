@@ -1,3 +1,4 @@
+import { toPublicPath, toPublicSrcset, type LinkContext } from '../../config/addressing';
 import type { ThemeManifest } from '../../themes/types';
 import type { RenderedSection } from '../theme/sections';
 import type { ThemeSettings } from '../theme/installs';
@@ -45,11 +46,27 @@ export function previewThemeVars(manifest: ThemeManifest, settings: ThemeSetting
   return buildThemeVars(forced, settings);
 }
 
+const LINK_ATTRIBUTE = /(\s(?:href|src|action|formaction|poster|data-href)=)(["'])([^"']*)\2/g;
+const SRCSET_ATTRIBUTE = /(\ssrcset=)(["'])([^"']*)\2/g;
+
+/**
+ * Write a fragment's storefront links the way the draft preview page writes them: under /app/preview. The preview page
+ * itself is rewritten by the middleware (withPublicLinks), but this route answers JSON, which the middleware never
+ * touches, so a section re-rendered after an edit would otherwise ask for `/images/...` (404) instead of
+ * `/app/preview/images/...`. Same mapping function, so the two cannot drift. Applying it twice changes nothing.
+ */
+export function withPreviewLinks(html: string): string {
+  const ctx: LinkContext = { storeBase: '', preview: true };
+  return html
+    .replace(LINK_ATTRIBUTE, (_all, name: string, quote: string, value: string) => `${name}${quote}${toPublicPath(value, ctx)}${quote}`)
+    .replace(SRCSET_ATTRIBUTE, (_all, name: string, quote: string, value: string) => `${name}${quote}${toPublicSrcset(value, ctx)}${quote}`);
+}
+
 /** Render real theme section components to HTML with Astro's container API (no database access of its own). */
 export async function renderSectionsWithContainer(sections: RenderedSection[], locals: App.Locals): Promise<string> {
   const { experimental_AstroContainer: AstroContainer } = await import('astro/container');
   const container = await AstroContainer.create();
-  return renderFragment(sections, (section) =>
-    container.renderToString(section.Component, { props: { model: section.model }, locals }),
+  return renderFragment(sections, async (section) =>
+    withPreviewLinks(await container.renderToString(section.Component, { props: { model: section.model }, locals })),
   );
 }

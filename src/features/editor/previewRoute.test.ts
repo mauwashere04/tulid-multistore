@@ -21,7 +21,12 @@ vi.mock('astro/container', () => ({
     create: async () => {
       if (!state.containerUp) throw new Error('astro/container is not available in this runtime');
       return {
-        renderToString: async (_component: unknown, options: { props: { model: { id: string } } }) => `<p>${options.props.model.id}</p>`,
+        // A section whose id is IMAGE_SECTION_ID renders storefront-style markup, written against the page tree the
+        // way a theme's product card writes it. Every other section is a plain paragraph.
+        renderToString: async (_component: unknown, options: { props: { model: { id: string } } }) =>
+          options.props.model.id === 's_a1b2c4'
+            ? '<a href="/products/mug"><img src="/images/products/import/mug.jpg" srcset="/images/products/import/mug.jpg 1x, /images/products/import/mug-2x.jpg 2x" alt=""></a><link href="/_themes/gfg/1.0.0/theme.css"><img src="https://cdn.example.com/x.jpg">'
+            : `<p>${options.props.model.id}</p>`,
       };
     },
   },
@@ -139,6 +144,21 @@ describe('a page or post preview', () => {
         varsCss: '',
       });
     }
+  });
+
+  it('keeps product images and links inside /app/preview, so a re-render after an edit does not 404', async () => {
+    // Protects the editor: the preview page is rewritten by the middleware, but this route answers JSON, which is not.
+    // Without the prefix the swapped-in <img> asks for /images/products/... (404) instead of /app/preview/images/... (200).
+    const res = await call(doc('page', PAGE_ID, { sections: [{ ...section, id: 's_a1b2c4' }] }));
+    expect(res.status).toBe(200);
+    const { html } = (await res.json()) as { html: string };
+    expect(html).toContain('src="/app/preview/images/products/import/mug.jpg"');
+    expect(html).toContain('srcset="/app/preview/images/products/import/mug.jpg 1x, /app/preview/images/products/import/mug-2x.jpg 2x"');
+    expect(html).toContain('href="/app/preview/products/mug"');
+    // Static assets and other hosts are left alone, and nothing is left unprefixed.
+    expect(html).toContain('href="/_themes/gfg/1.0.0/theme.css"');
+    expect(html).toContain('src="https://cdn.example.com/x.jpg"');
+    expect(html).not.toMatch(/(?:src|href)="\/(?:images|products)\//);
   });
 
   it('renders no sections as an empty fragment', async () => {

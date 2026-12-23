@@ -6,8 +6,15 @@ interface Props {
 }
 
 const { cssHref, varsCss = '', fontPreloads = [] } = Astro.props;
+// Anton and Barlow are not bundled in this repo, so they are loaded from Google Fonts (SIL OFL). display=swap keeps text
+// visible on the system stack in tokens.css while they load, and if they never load. To self-host later, add the woff2
+// to public/fonts, declare @font-face in assets/theme.css, and delete these three lines.
+const fontsHref = 'https://fonts.googleapis.com/css2?family=Anton&family=Barlow:wght@400;500;600;700&display=swap';
 ---
 
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href={fontsHref} />
 {fontPreloads.map((href) => <link rel="preload" as="font" type="font/woff2" href={href} crossorigin />)}
 <link rel="stylesheet" href={cssHref} />
 {varsCss && <style is:inline set:html={varsCss} />}

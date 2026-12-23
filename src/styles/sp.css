@@ -524,16 +524,18 @@
 .sp .switch[aria-disabled="true"] b,
 .sp .switch[aria-disabled="true"] span span { color: var(--sp-text-disabled); }
 
+/* A note is a block of running text. Only a note that starts with an icon is a two-column row: otherwise every text
+   run, <code> and <a> inside a sentence became its own flex column and split the sentence apart. */
 .sp .note {
-  display: flex;
-  gap: 10px;
+  display: block;
   padding: var(--sp-space-3) 14px;
   border-radius: var(--sp-radius-btn);
   background: var(--sp-info-bg);
   color: var(--sp-note-info);
   font-size: var(--sp-size-sm);
-  align-items: flex-start;
+  line-height: 1.5;
 }
+.sp .note:has(> svg:first-child) { display: flex; gap: 10px; align-items: flex-start; }
 .sp .note.ok { background: var(--sp-success-bg); color: var(--sp-note-ok); }
 .sp .note.wa { background: var(--sp-warning-bg); color: var(--sp-note-wa); }
 .sp .note.er { background: var(--sp-danger-bg); color: var(--sp-note-er); }
@@ -1617,6 +1619,12 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 .sp .sp-domain-host .sp-copy { grid-column: 2; grid-row: 1; display: inline-flex; align-items: center; gap: 6px; }
 @media (max-width: 767px) {
   .sp .sp-editor-bar { display: flex; flex-wrap: nowrap; }
+  /* The left group (Exit, title, Draft chip) takes what the right group leaves and the TITLE truncates; the right group
+     (undo, redo, Publish) keeps its width and the chip never shrinks, so at 390px they cannot overlap. */
+  .sp .sp-editor-left { flex: 1 1 0; min-width: 0; }
+  .sp .sp-editor-left > * { flex-shrink: 0; }
+  .sp .sp-editor-left h1 { flex: 0 1 auto; min-width: 0; }
+  .sp .sp-editor-right { flex: none; }
   .sp .sp-editor-size,
   .sp .sp-editor-saved,
   .sp .sp-editor-preview,
@@ -2139,11 +2147,10 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 /* Theme page, template cards and theme upload (M8C-A) */
 .sp .tp-live-card,
 .sp .tp-card,
-.sp .tp-upload,
 .sp .sp-themes { box-sizing: border-box; min-width: 0; max-width: 100%; }
 .sp .tp-live-card *,
 .sp .tp-card *,
-.sp .tp-upload * { box-sizing: border-box; }
+.sp .tp-upload-dialog * { box-sizing: border-box; }
 .sp .tp-live {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2157,6 +2164,7 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 .sp .tp-live-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .sp .tp-wire {
   position: relative;
+  isolation: isolate; /* keeps the picture's z-index inside the thumbnail, under the "Sample products" badge */
   width: 100%;
   min-height: 148px;
   height: 160px;
@@ -2166,9 +2174,11 @@ html.sp:has(.sp-shell) .content { padding: 0; }
   padding: 12px;
   overflow: hidden;
 }
-/* A real screenshot, laid over the wireframe. A file that is missing (alt="") draws nothing, so the wireframe shows. */
-.sp .tp-thumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+/* The picture is the visible layer: above the wireframe (z-index), filling it, its own block so no baseline gap. */
+.sp .tp-thumb { position: absolute; inset: 0; z-index: 1; display: block; width: 100%; height: 100%; max-width: none; object-fit: cover; object-position: top center; }
 .sp .tp-wire-label { font: 700 18px / 1.1 var(--sp-font-display); }
+/* The wireframe label is only the fallback: hidden while a picture is there, back if the file failed to load (onerror). */
+.sp .tp-wire-has-img:not(.tp-wire-miss) .tp-wire-label { visibility: hidden; }
 .sp .tp-wire-sari { background: #FFF4D9; color: #12352B; }
 .sp .tp-wire-court { background: #171717; color: #C8F03C; }
 .sp .tp-wire-bloom { background: #F6E4DD; color: #2B1D1A; }
@@ -2183,8 +2193,8 @@ html.sp:has(.sp-shell) .content { padding: 0; }
   flex-wrap: wrap;
   min-width: 0;
 }
-.sp .tp-templates-h h2 { margin: 0; }
-.sp .tp-templates-note { margin: 0; max-width: 280px; }
+.sp .tp-templates-h h2 { margin: 0; font: 700 var(--sp-size-lg) / 1.25 var(--sp-font-display); }
+.sp .tp-templates-note { margin: 0; max-width: 340px; }
 .sp .tp-card { overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
 .sp .tp-card-prev { position: relative; background: #E3E9E4; padding: 16px; min-width: 0; }
 .sp .tp-card-prev .tp-wire { height: 140px; min-height: 140px; border-radius: 8px; }
@@ -2213,11 +2223,13 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 .sp .tp-card-fonts { margin: 0; font-size: 12px; color: var(--sp-text-2); }
 .sp .tp-card-foot { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 10px; align-items: center; }
 .sp .tp-card-foot form { margin: 0; }
-.sp .tp-upload { min-width: 0; }
-.sp .tp-upload-title { margin: 0; font: 700 18px / 1.2 var(--sp-font-display); }
+/* Upload theme modal. Opened from the page header; the dialog look itself is the shared .dialog. */
+.sp dialog.tp-upload-dialog { width: min(560px, calc(100% - 32px)); }
+.sp .tp-upload-form { display: flex; flex-direction: column; min-width: 0; margin: 0; }
+.sp .tp-upload-dialog .card-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--sp-border); }
 .sp .tp-upload-line { margin: 0; color: var(--sp-text-2); }
-.sp .tp-upload-form { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.sp .tp-upload-act { display: flex; flex-wrap: wrap; }
+.sp .tp-upload-f { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--sp-border); }
+.sp .tp-upload-dialog .dm-drop { width: 100%; }
 @media (min-width: 1024px) {
   .sp .tp-live {
     grid-template-columns: 240px minmax(0, 1fr);
@@ -2231,6 +2243,17 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 @media (max-width: 639px) {
   .sp .tp-templates-h { flex-direction: column; align-items: flex-start; }
   .sp .tp-templates-note { max-width: none; }
+  /* 390px: the dialog is a bottom sheet, the actions stack with the main one first under the dropzone. */
+  .sp dialog.tp-upload-dialog[open] {
+    inset: auto 0 0 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 92dvh;
+    margin: 0;
+    border-radius: 16px 16px 0 0;
+  }
+  .sp .tp-upload-f { flex-direction: column-reverse; align-items: stretch; }
+  .sp .tp-upload-f .btn { width: 100%; flex: none; min-height: 44px; }
 }
 
 /* Visual editor (M8C-B) */
@@ -2355,7 +2378,27 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 .sp .ve-rt-bar { display: flex; flex-wrap: wrap; gap: 4px; }
 .sp .ve-rt-bar button { min-width: 32px; height: 30px; padding: 0 8px; border: 1px solid var(--sp-border); border-radius: 6px; background: var(--sp-surface); color: var(--sp-text); font: 600 var(--sp-size-sm) / 1 var(--sp-font-sans); cursor: pointer; }
 .sp .ve-rt-bar button:hover { background: var(--sp-sunken); }
-.sp .ve-rt-text { width: 100%; min-height: 140px; resize: vertical; }
+.sp .ve-rt-text { box-sizing: border-box; display: block; width: 100%; min-height: 140px; margin: 0; padding: 10px 12px; font: 400 var(--sp-size-base) / 1.5 var(--sp-font-sans); resize: vertical; }
+
+/* Media picker dialog (shared by the editors and the settings forms). The look is the admin .dialog; this only sizes it. */
+.sp .mp-bare { display: contents; }
+.sp dialog.mp-dialog { width: min(56rem, calc(100% - 32px)); }
+.sp .mp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px var(--sp-space-5); border-bottom: 1px solid var(--sp-border); }
+.sp .mp-file { min-width: 0; max-width: 100%; font: 400 var(--sp-size-sm) / 1.3 var(--sp-font-sans); color: var(--sp-text-2); }
+.sp .mp-file::file-selector-button {
+  height: 32px;
+  margin-right: 12px;
+  padding: 0 10px;
+  border: 1px solid var(--sp-border-input);
+  border-radius: var(--sp-radius-btn);
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  font: 600 var(--sp-size-sm) / 1 var(--sp-font-sans);
+  cursor: pointer;
+}
+.sp .mp-file::file-selector-button:hover { background: var(--sp-canvas); }
+.sp .mp-foot { justify-content: space-between; align-items: center; }
+.sp .mp-pager { display: flex; gap: var(--sp-space-2); }
 
 @media (max-width: 767px) {
   .sp .ve-bar { padding: 0 8px; gap: 4px; }
@@ -2523,6 +2566,21 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 .sp .ve-rt-bar .ve-rt-md[aria-pressed="true"] { background: var(--sp-forest-50); border-color: var(--sp-forest); }
 .sp .ve-rt[data-md] .ve-rt-bar button:not(.ve-rt-md) { display: none; }
 .sp .ve-rt[data-md] .ve-rt-text { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: var(--sp-size-sm); }
+
+/* Navigation: a caption sits 6px above its control, and each menu gets an admin heading (not the storefront serif). The
+   picker and search fields are shown and hidden by base.css (display), so only the plain labels get display here. */
+.sp .nav-field { flex-direction: column; gap: 6px; }
+.sp label.nav-field:not([data-target-picker]) { display: flex; }
+.sp .nav-menu-h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-space-3); margin-top: var(--sp-space-2); }
+.sp .nav-menu-h h2 { margin: 0; font: 700 var(--sp-size-lg) / 1.25 var(--sp-font-display); }
+.sp .nav-count { font-size: var(--sp-size-xs); font-weight: 600; color: var(--sp-text-2); }
+.sp .nav-menu-note { margin: var(--sp-space-1) 0 var(--sp-space-4); font-size: var(--sp-size-sm); color: var(--sp-text-2); }
+
+/* Settings: the sub-sections inside one card (Logo / Home page, Announcement / Shipping / Shippo) read as separate
+   blocks, with a rule and room between them, instead of stacking flush. */
+.sp .st-sections { gap: var(--sp-space-5); }
+.sp .st-sections > * + * { border-top: 1px solid var(--sp-border); padding-top: var(--sp-space-5); }
+.sp .st-sub { margin: 0; font-weight: 600; }
 
 /* Small helpers used by the swept screens. */
 .sp .af-opt { font-weight: 400; color: var(--sp-text-2); }

@@ -7,7 +7,7 @@ import { shippingFor } from '../features/shipping/effective';
 import { shipmentWeightFor } from '../features/shipping/lines';
 import { stripeDestination } from '../features/shipping/destination';
 import ProductImage from '../features/products/ProductImage.astro';
-import { enabledMethods, isMethodAvailable } from '../features/payments';
+import { checkoutAvailable, enabledMethods, isMethodAvailable } from '../features/payments';
 import { catalogPath } from '../features/settings/home';
 
 // Cart switched off in Settings → browse-only catalog, no cart page.
@@ -162,7 +162,7 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
               <span class="text-lg tabular-nums">{formatPrice(subtotalCents)}</span>
             </div>
 
-            {methods.length === 0 ? (
+            {!checkoutAvailable(settings) ? (
               <p class="mt-4 rounded-lg border border-dashed border-line px-5 py-4 text-center text-sm text-muted">
                 Checkout is currently unavailable.
               </p>

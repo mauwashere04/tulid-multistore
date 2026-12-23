@@ -20,7 +20,7 @@ export const THEME_CARD_COPY: Record<string, { description: string; fontPair: st
     fontPair: 'Instrument Serif + Instrument Sans',
   },
   gfg: {
-    description: 'Clean, athletic fitness gear with a dark header and forest-green accents',
+    description: 'Clean, athletic fitness and training gear',
     fontPair: 'Work Sans',
   },
 };

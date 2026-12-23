@@ -152,6 +152,9 @@ describe('classify: the platform host', () => {
     expect(classify('/favicon.svg', 'store')).toEqual({ kind: 'passthrough' });
     expect(isStaticPath('/fonts/figtree-latin.woff2')).toBe(true);
     expect(isStaticPath('/sp-fonts.css')).toBe(true);
+    // Template thumbnails on /app/theme must stay root-relative in path mode, never /s/<slug>/theme-previews/...
+    expect(isStaticPath('/theme-previews/theme-gfg-desktop.svg')).toBe(true);
+    expect(toPublicPath('/theme-previews/theme-sari-desktop.jpg', { storeBase: '/s/gofitnessgear' })).toBe('/theme-previews/theme-sari-desktop.jpg');
     expect(isStaticPath('/auth.css')).toBe(true);
     expect(classify('/auth.css', 'platform')).toEqual({ kind: 'passthrough' });
     expect(classify('/fonts/figtree-latin.woff2', 'store')).toEqual({ kind: 'passthrough' });

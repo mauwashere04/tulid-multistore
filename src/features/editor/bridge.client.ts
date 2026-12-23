@@ -21,10 +21,25 @@ function sections(): HTMLElement | null {
 
 let selected: string | null = null;
 
+/** "product-grid" -> "Product grid": the placeholder's name for a section that rendered nothing. */
+function sectionLabel(type: string | undefined): string {
+  const words = (type ?? 'section').replace(/[-_]+/g, ' ').trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 function mark(): void {
   for (const el of document.querySelectorAll<HTMLElement>('[data-ve-section]')) {
     if (selected !== null && el.dataset.veSection === selected) el.setAttribute('data-ve-selected', '');
     else el.removeAttribute('data-ve-selected');
+    // A section with nothing to show (no categories yet, no newsletter address) renders no markup, so it would be a
+    // zero-height strip that cannot be seen or clicked. Give it a plain placeholder in the editor only.
+    if (el.children.length === 0 && !el.textContent?.trim()) {
+      el.setAttribute('data-ve-empty', '');
+      el.setAttribute('data-ve-label', sectionLabel(el.dataset.veType));
+    } else {
+      el.removeAttribute('data-ve-empty');
+      el.removeAttribute('data-ve-label');
+    }
   }
 }
 
@@ -34,7 +49,10 @@ function addStyle(): void {
   style.textContent =
     '[data-ve-section]{cursor:pointer}' +
     '[data-ve-section]:hover{outline:2px solid #5b9a7c;outline-offset:-2px}' +
-    '[data-ve-section][data-ve-selected]{outline:2px solid #14532d;outline-offset:-2px}';
+    '[data-ve-section][data-ve-selected]{outline:2px solid #14532d;outline-offset:-2px}' +
+    '[data-ve-section][data-ve-empty]{display:flex;align-items:center;justify-content:center;min-height:88px;margin:12px 16px;' +
+    'border:1px dashed #9aa5a0;border-radius:8px;background:#f4f6f5;color:#55605b;font:500 13px/1.4 system-ui,sans-serif;text-align:center}' +
+    '[data-ve-section][data-ve-empty]::before{content:attr(data-ve-label) " \\2014  nothing to show yet"}';
   document.head.appendChild(style);
 }
 
@@ -50,6 +68,7 @@ function setVars(css: string): void {
 
 if (framed) {
   addStyle();
+  mark();
 
   window.addEventListener('message', (event) => {
     if (event.source !== window.parent || !sameOrigin(event.origin, location.origin) || !isEditorMessage(event.data)) return;

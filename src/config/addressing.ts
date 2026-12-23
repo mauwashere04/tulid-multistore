@@ -68,6 +68,9 @@ const STATIC_PREFIXES = [
   '/apple-touch-icon',
   '/placeholder.',
   '/fonts/',
+  // Template thumbnails on /app/theme. A static file, not a store page: without this, path mode rewrites the <img src>
+  // to /s/<slug>/theme-previews/..., which is a 404.
+  '/theme-previews/',
   '/sp-fonts.css',
   '/auth.css',
   '/@vite/',

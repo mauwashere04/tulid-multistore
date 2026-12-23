@@ -116,6 +116,15 @@ export function enabledMethods(
 }
 
 /**
+ * Can a shopper check out right now? The ONE answer for every surface that shows a Checkout control: the /cart page
+ * ("Checkout is currently unavailable.") and the cart drawer (/partials/cart) both call this, so they cannot disagree.
+ * No settings means no answer, which is "not available".
+ */
+export function checkoutAvailable(settings: StoreSettings | undefined, vault = vaultReady()): boolean {
+  return !!settings && enabledMethods(settings, vault).length > 0;
+}
+
+/**
  * Methods the checkout UI shows as buttons — Card, Lightning, Demo (plus any
  * other configured rail, e.g. OpenNode), minus any the admin disabled. Unlike
  * enabledMethods, this keeps UNconfigured-but-not-disabled real rails so they can

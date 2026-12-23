@@ -1,0 +1,37 @@
+---
+import { themePreviewSrc, themeWireId } from '../../themes/previews';
+
+interface Props {
+  /** The theme id, or null/undefined for a store with no live theme (draws the plain wireframe). */
+  id?: string | null;
+  /** Lazy-load below-the-fold thumbnails; the live panel at the top of the page loads eagerly. */
+  lazy?: boolean;
+}
+
+const { id, lazy = false } = Astro.props;
+const wire = themeWireId(id);
+const src = themePreviewSrc(id);
+---
+
+<!--
+  One thumbnail for every place the theme page shows a template. The image is the visible layer; the wireframe and its
+  label are only the fallback, so "Preview" text never shows behind or beside a picture that loaded. If the file fails
+  to load, onerror removes it and the label comes back.
+-->
+<div class:list={['tp-wire', `tp-wire-${wire}`, src && 'tp-wire-has-img']} aria-hidden="true">
+  <span class="tp-wire-label">Preview</span>
+  {
+    src && (
+      <img
+        class="tp-thumb"
+        src={src}
+        alt=""
+        width="640"
+        height="400"
+        loading={lazy ? 'lazy' : 'eager'}
+        decoding="async"
+        onerror="this.closest('.tp-wire').classList.add('tp-wire-miss');this.remove()"
+      />
+    )
+  }
+</div>

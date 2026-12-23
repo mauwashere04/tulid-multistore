@@ -4,13 +4,23 @@ import FileDrop from './FileDrop.astro';
 import { adminApiPath } from '../../config/addressing';
 ---
 
-<section class="card tp-upload">
-  <div class="card-b stack">
-    <h2 class="tp-upload-title">Upload a theme</h2>
-    <p class="tp-upload-line">Upload a StorePier theme-data .zip or .json. It becomes a draft you can preview before publishing.</p>
-    <form method="POST" action={adminApiPath('/theme')} class="tp-upload-form">
-      <input type="hidden" name="_action" value="upload_theme" />
-      <textarea id="theme-package" name="theme_package" hidden></textarea>
+<!--
+  The theme upload, as a modal. The page header owns the opener (a button with data-open-theme-upload), so the dropzone
+  no longer takes up the bottom of /app/theme. A native <dialog> gives Esc-to-close, a focus trap and an inert page
+  behind it; the script below adds focus-in on open, focus-back on close, and backdrop click.
+-->
+<dialog id="theme-upload-dialog" class="dialog tp-upload-dialog" aria-labelledby="theme-upload-title" tabindex="-1">
+  <form method="POST" action={adminApiPath('/theme')} class="tp-upload-form">
+    <input type="hidden" name="_action" value="upload_theme" />
+    <textarea id="theme-package" name="theme_package" hidden></textarea>
+    <div class="card-h">
+      <h2 id="theme-upload-title">Upload theme</h2>
+      <button type="button" class="sp-x" data-close-theme-upload aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+      </button>
+    </div>
+    <div class="card-b stack">
+      <p class="tp-upload-line">Upload a StorePier theme-data .zip or .json. It becomes a draft you can preview before publishing.</p>
       <FileDrop
         id="theme-upload"
         target="theme-package"
@@ -18,9 +28,55 @@ import { adminApiPath } from '../../config/addressing';
         label="Upload a theme"
         accept=".zip,.json,application/zip,application/json"
       />
-      <div class="tp-upload-act">
-        <Button type="submit" dataNeeds="theme-package" disabled>Upload as draft</Button>
-      </div>
-    </form>
-  </div>
-</section>
+    </div>
+    <div class="card-f tp-upload-f">
+      <button type="button" class="btn btn-s" data-close-theme-upload>Cancel</button>
+      <Button type="submit" dataNeeds="theme-package" disabled>Upload as draft</Button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  const dialog = document.getElementById('theme-upload-dialog');
+  if (dialog instanceof HTMLDialogElement && dialog.dataset.bound !== '1') {
+    dialog.dataset.bound = '1';
+    const box = dialog;
+    let opener: HTMLElement | null = null;
+
+    function open(from: HTMLElement) {
+      opener = from;
+      from.setAttribute('aria-expanded', 'true');
+      box.showModal();
+      // The dropzone's Browse button is the first useful thing to reach, not the close button.
+      requestAnimationFrame(() => {
+        (box.querySelector<HTMLElement>('.dm-drop-browse') ?? box).focus({ preventScroll: true });
+      });
+    }
+
+    document.querySelectorAll<HTMLElement>('[data-open-theme-upload]').forEach((trigger) => {
+      trigger.setAttribute('aria-expanded', 'false');
+      trigger.addEventListener('click', () => open(trigger));
+    });
+    box.querySelectorAll('[data-close-theme-upload]').forEach((closer) => {
+      closer.addEventListener('click', () => box.close());
+    });
+
+    // Close on a click on the backdrop, but not when a drag that began inside the panel ends outside it.
+    let pressedBackdrop = false;
+    box.addEventListener('pointerdown', (event) => {
+      pressedBackdrop = event.target === box;
+    });
+    box.addEventListener('click', (event) => {
+      if (event.target === box && pressedBackdrop) box.close();
+      pressedBackdrop = false;
+    });
+
+    box.addEventListener('close', () => {
+      if (opener) {
+        opener.setAttribute('aria-expanded', 'false');
+        // preventScroll: a plain focus() on a control in a sticky region would jump the page.
+        opener.focus({ preventScroll: true });
+      }
+    });
+  }
+</script>

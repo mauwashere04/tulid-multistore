@@ -346,6 +346,7 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
       </script>
 
       <Card title="Logo and home page">
+        <div class="stack st-sections">
           <form method="POST" class="stack">
             <input type="hidden" name="_action" value="save_logo" />
             <p class="lb" style="font-weight:600;margin:0">Logo</p>
@@ -431,9 +432,11 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
               <Button type="submit">Save</Button>
             </div>
           </form>
+        </div>
       </Card>
 
       <Card title="Shipping and labels">
+        <div class="stack st-sections">
           <a href={adminPath('/announcement')} style="color:var(--sp-text);text-decoration:none">
             <b>Announcement bar</b>
             <span class="hint" style="display:block">
@@ -468,7 +471,7 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
           </div>
 
           <div class="stack">
-            <p style="font-weight:600;margin:0">Shipping labels (Shippo)</p>
+            <p class="st-sub">Shipping labels (Shippo)</p>
             <p class="hint">
               Buy carrier labels from the order page using the recorded address and weight — tracking is filled in
               and the shipped email sent automatically. A <code>shippo_test_…</code> token buys fake labels for
@@ -492,6 +495,7 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
               }
             </form>
           </div>
+        </div>
       </Card>
 
       <Card title="Storefront features">

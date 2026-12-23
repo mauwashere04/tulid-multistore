@@ -4,13 +4,14 @@ import AdminLayout from '../../layouts/AdminLayout.astro';
 import Alert from '../../components/sp/Alert.astro';
 import Badge from '../../components/sp/Badge.astro';
 import Button from '../../components/sp/Button.astro';
+import OpIcon from '../../components/sp/OpIcon.astro';
 import ThemeTemplateCard from '../../components/sp/ThemeTemplateCard.astro';
+import ThemeThumb from '../../components/sp/ThemeThumb.astro';
 import ThemeUpload from '../../components/sp/ThemeUpload.astro';
 import { formatDate, getConfig } from '../../config';
 import { tenantDb } from '../../features/tenant/context';
 import { listInstalls } from '../../features/theme/db';
 import { THEME_CARD_COPY, pickerThemes } from '../../themes/picker';
-import { themePreviewSrc, themeWireId } from '../../themes/previews';
 import { adminPath } from '../../config/addressing';
 
 const installs = await listInstalls(tenantDb());
@@ -21,8 +22,6 @@ const error = Astro.url.searchParams.get('error');
 const storeName = Astro.locals.settings?.storeName ?? getConfig().storeName;
 const editorHref = draft ? adminPath(`/theme/editor?install=${encodeURIComponent(draft.id)}`) : adminPath('/theme/editor');
 const settingsHref = adminPath('/theme/editor?tab=settings');
-const liveWire = themeWireId(live?.themeId);
-const livePreview = themePreviewSrc(live?.themeId);
 ---
 
 <AdminLayout title="Theme" active="theme">
@@ -31,6 +30,12 @@ const livePreview = themePreviewSrc(live?.themeId);
       <div>
         <h1 id="theme-picker">Theme</h1>
         <p class="sub">How {storeName} looks to shoppers</p>
+      </div>
+      <div class="acts">
+        <button type="button" class="btn btn-s" data-open-theme-upload aria-haspopup="dialog" aria-controls="theme-upload-dialog">
+          <OpIcon name="upload" size={16} />
+          Upload theme
+        </button>
       </div>
     </div>
     {notice && <Alert tone="success">{notice}</Alert>}
@@ -41,10 +46,7 @@ const livePreview = themePreviewSrc(live?.themeId);
         {
           live && (
             <div class="tp-live-thumb">
-              <div class={`tp-wire tp-wire-${liveWire}`} aria-hidden="true">
-                <span class="tp-wire-label">Preview</span>
-                {livePreview && <img class="tp-thumb" src={livePreview} alt="" width="640" height="400" decoding="async" />}
-              </div>
+              <ThemeThumb id={live.themeId} />
             </div>
           )
         }
@@ -62,7 +64,7 @@ const livePreview = themePreviewSrc(live?.themeId);
               <p>This store has no live theme yet. It is using its default theme.</p>
             )
           }
-          {draft && <p>Draft saved {formatDate(draft.updatedAt)}</p>}
+          {draft && <p class="s2">{draft.name} draft saved {formatDate(draft.updatedAt)}</p>}
           <div class="acts tp-live-acts">
             <Button href={editorHref}>Customize</Button>
             <Button href={settingsHref} variant="secondary">Theme settings</Button>
@@ -76,7 +78,7 @@ const livePreview = themePreviewSrc(live?.themeId);
     <div class="stack tp-templates">
       <div class="tp-templates-h">
         <h2>Templates</h2>
-        <p class="sub tp-templates-note">Previews use sample products, not your catalogue.</p>
+        <p class="sub tp-templates-note">Thumbnails are illustrations with sample products. Your own products show when you preview or customize.</p>
       </div>
       <div class="sp-themes">
         {
@@ -96,7 +98,7 @@ const livePreview = themePreviewSrc(live?.themeId);
           })
         }
       </div>
-      <ThemeUpload />
     </div>
   </div>
+  <ThemeUpload />
 </AdminLayout>

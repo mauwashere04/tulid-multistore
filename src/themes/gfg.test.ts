@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { THEMES, THEME_IDS } from './registry';
 import { THEME_CARD_COPY, HIDDEN_FROM_PICKER, pickerThemes } from './picker';
@@ -61,16 +62,29 @@ describe('gfg in the theme picker', () => {
     expect(THEME_CARD_COPY.gfg?.fontPair).toBe('Work Sans');
   });
 
-  it('shows a real thumbnail for Sari, Court and Bloom, and the CSS wireframe for gfg', () => {
-    expect(THEMES_WITH_PREVIEW_IMAGE).toEqual(['sari', 'court', 'bloom']);
+  it('shows a thumbnail for Sari, Court, Bloom and gfg, and the CSS wireframe for anything else', () => {
+    expect(THEMES_WITH_PREVIEW_IMAGE).toEqual(['sari', 'court', 'bloom', 'gfg']);
     expect(themePreviewSrc('sari')).toBe('/theme-previews/theme-sari-desktop.jpg');
     expect(themePreviewSrc('court')).toBe('/theme-previews/theme-court-desktop.jpg');
     expect(themePreviewSrc('bloom')).toBe('/theme-previews/theme-bloom-desktop.jpg');
-    expect(themePreviewSrc('gfg')).toBeNull();
+    expect(themePreviewSrc('gfg')).toBe('/theme-previews/theme-gfg-desktop.svg');
+    expect(themePreviewSrc('essentials')).toBeNull();
+    expect(themePreviewSrc('constructor')).toBeNull();
     expect(themePreviewSrc(undefined)).toBeNull();
     expect(themeWireId('gfg')).toBe('gfg');
     expect(themeWireId('essentials')).toBe('plain');
     expect(themeWireId(undefined)).toBe('plain');
+  });
+
+  it('has a real, non-empty file in public/ behind every thumbnail it points at', () => {
+    // Protects against the card pointing at a picture that was never copied in, which leaves only the wireframe.
+    const folder = new URL('../../public/theme-previews/', import.meta.url);
+    const present = readdirSync(folder);
+    for (const id of THEMES_WITH_PREVIEW_IMAGE) {
+      const name = themePreviewSrc(id)!.replace('/theme-previews/', '');
+      expect(present, name).toContain(name);
+      expect(readFileSync(new URL(name, folder), 'utf8').length, name).toBeGreaterThan(500);
+    }
   });
 });
 

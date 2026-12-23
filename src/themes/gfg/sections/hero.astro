@@ -7,8 +7,11 @@ interface Props {
 }
 
 const { model } = Astro.props;
+// There is no /categories index page (only /categories/<slug>), so the old default of "/categories" was a 404. A store
+// that saved it keeps working: the bare path is sent to the catalog, which has the category filters.
+const secondaryHref = model.secondaryHref === '/categories' || model.secondaryHref === '/categories/' ? '/products' : model.secondaryHref;
 const hasPrimary = !!model.buttonLabel && !!model.buttonHref;
-const hasSecondary = !!model.secondaryLabel && !!model.secondaryHref;
+const hasSecondary = !!model.secondaryLabel && !!secondaryHref;
 ---
 
 <section class="gfg-hero" data-section="hero">
@@ -24,7 +27,7 @@ const hasSecondary = !!model.secondaryLabel && !!model.secondaryHref;
       (hasPrimary || hasSecondary) && (
         <div class="gfg-hero-actions">
           {hasPrimary && <a href={model.buttonHref} class="gfg-btn gfg-btn-primary">{model.buttonLabel}</a>}
-          {hasSecondary && <a href={model.secondaryHref} class="gfg-btn gfg-btn-ghost">{model.secondaryLabel}</a>}
+          {hasSecondary && <a href={secondaryHref} class="gfg-btn gfg-btn-ghost">{model.secondaryLabel}</a>}
         </div>
       )
     }

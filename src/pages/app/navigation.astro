@@ -133,11 +133,11 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
           min-h holds the row's height when Home/Catalog hide both the picker and
           the search, which would otherwise nudge the second row up by 2px. */}
       <div class="flex min-h-[3.65rem] flex-wrap items-end gap-3">
-      <label class="af-cap">
+      <label class="af-cap nav-field">
         Type
         <select
           name="target_type"
-          class="sel mt-1 af-w-auto"
+          class="sel af-w-auto"
         >
           {
             (Object.keys(TARGET_TYPE_LABELS) as MenuTargetType[]).map((t) => (
@@ -149,9 +149,9 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
         </select>
       </label>
 
-      <div data-target-search class="flex-col af-cap">
+      <div data-target-search class="flex-col af-cap nav-field">
         <label for="nav-target-search">Search</label>
-        <div class="mt-1 flex gap-2">
+        <div class="flex gap-2">
           <input
             id="nav-target-search"
             type="search"
@@ -181,12 +181,12 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
           <label
             data-target-picker={t}
             data-truncated={choices[t].remaining > 0 ? '1' : '0'}
-            class="flex-col af-cap"
+            class="flex-col af-cap nav-field"
           >
             {TARGET_TYPE_LABELS[t]}
             <select
               name={`target_id_${t}`}
-              class="sel mt-1 af-w-56"
+              class="sel af-w-56"
             >
               {choices[t].options.length === 0 && (
                 <option value="">
@@ -203,7 +203,7 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
       </div>
 
       <div class="flex flex-wrap items-end gap-3">
-        <label class="af-cap">
+        <label class="af-cap nav-field">
         Label (optional)
         <input
           type="text"
@@ -213,15 +213,15 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
           placeholder={
             initialDefaultLabel ? `Defaults to “${initialDefaultLabel}”` : 'Defaults to its name'
           }
-          class="in mt-1 af-w-56"
+          class="in af-w-56"
         />
       </label>
 
-      <label class="af-cap">
+      <label class="af-cap nav-field">
         Add to
         <select
           name="location"
-          class="sel mt-1 af-w-auto"
+          class="sel af-w-auto"
         >
           <option value="header" selected={pickerLocation === 'header'}>Header</option>
           <option value="footer" selected={pickerLocation === 'footer'}>Footer</option>
@@ -257,14 +257,14 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
   <div class="grid gap-10 lg:grid-cols-2">
     {
       locations.map((loc) => (
-        <section class="min-w-0">
-          <div class="mb-1 flex items-baseline justify-between">
-            <h2 class="font-serif text-xl tracking-tight">{loc.title}</h2>
-            <span class="text-xs text-gray-400">
+        <section class="min-w-0 nav-menu">
+          <div class="nav-menu-h">
+            <h2>{loc.title}</h2>
+            <span class="nav-count">
               {menus[loc.key].length} / {MENU_CAPS[loc.key]}
             </span>
           </div>
-          <p class="mb-4 text-xs text-gray-500">{loc.note}</p>
+          <p class="nav-menu-note">{loc.note}</p>
 
           {bothRootLinks(loc.key) && (
             <p class="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
