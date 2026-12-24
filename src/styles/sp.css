@@ -3,9 +3,9 @@
 @import "../../public/sp-fonts.css";
 
 :root { /* admin + operator */
-  --sp-canvas:#F3F6F2;
+  --sp-canvas:#F8F9FA;
   --sp-surface:#FFFFFF;
-  --sp-sunken:#EAF0E9;
+  --sp-sunken:#F3F4F6;
   --sp-border:#D5DED6;
   --sp-border-strong:#7C8E83;
   --sp-text:#16201B;
@@ -84,7 +84,7 @@
   --sp-border-input:#B9C6BD;
   --sp-mango-edge:#D99A22;
   --sp-focus-halo:#CFE1D8;
-  --sp-row-hover:#F8FAF7;
+  --sp-row-hover:#F9FAFB;
   --sp-radius-dialog:16px;
   --sp-shadow-dialog:0 24px 64px rgba(18,32,27,.28);
   --sp-danger-hover:#8E1B12;
@@ -410,7 +410,13 @@
 .sp .cell .nm { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .sp .stock-ok { font-weight: 500; color: var(--sp-text); font-size: var(--sp-size-sm); }
 .sp .units { display: inline-flex; align-items: center; gap: 6px; }
-.sp .tbl-wrap { min-width: 0; }
+/* PR1: a table wider than its card scrolls inside the card (keyboard-focusable region) instead of pushing the last column
+   (Delete) off-screen. The Product cell may shrink and wrap so the row usually fits at 1024-1136px without scrolling. */
+.sp .tbl-wrap { min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+.sp .tbl-wrap:focus-visible { outline: 2px solid var(--sp-focus); outline-offset: -2px; }
+.sp .tbl td.k { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.sp .tbl td.k .cell { min-width: 0; }
+.sp .tbl td.acts { white-space: nowrap; }
 .sp .tbl-wrap > .note { margin-bottom: var(--sp-space-3); }
 
 .sp .empty {
@@ -1319,7 +1325,7 @@
 .sp img.thumb { object-fit: cover; }
 .sp .row-actions { display: flex; justify-content: flex-end; gap: 4px; flex-wrap: wrap; }
 .sp [data-sp-dialog] { display: inline-flex; }
-.sp .in.ta { height: auto; min-height: 112px; padding: 10px 12px; line-height: 1.55; resize: vertical; }
+/* <textarea> sizing lives in ONE rule at the end of this file (G1). */
 .sp .pre-in {
   display: flex;
   align-items: center;
@@ -1928,7 +1934,6 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 .sp .op-body .card-f { padding: 12px 16px; }
 .sp .op-body .section-gap { margin-top: 24px; }
 .sp .op-body form .ph.acts { justify-content: flex-end; gap: 8px; margin-bottom: 0; }
-.sp .op-body textarea.in { height: auto; min-height: 120px; padding: 10px 12px; line-height: 1.4; }
 .sp .op-body #activity { padding: 16px; }
 .sp .op-body #activity li { grid-template-columns: 32px minmax(0, 1fr); gap: 12px; }
 .sp .op-body #invites td { padding: 14px 16px; vertical-align: bottom; }
@@ -2495,7 +2500,7 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 .sp .em-tab:hover { background: var(--sp-sunken); color: var(--sp-text); border-color: var(--sp-border-strong); }
 .sp .em-tab:focus-visible { outline: 2px solid var(--sp-focus); outline-offset: 2px; }
 .sp .em-tab[aria-current="true"] { background: var(--sp-forest-50); color: var(--sp-forest-600); border-color: var(--sp-forest-600); }
-.sp .em-list { display: flex; flex-direction: column; gap: 24px; }
+.sp .em-list { display: flex; flex-direction: column; gap: 24px; max-width: 1120px; }
 .sp .em-card { padding: 24px; scroll-margin-top: calc(var(--sp-layout-topbar-h) + 16px); }
 .sp .em-title { margin: 0; font: 700 var(--sp-size-lg, 18px) / 1.3 var(--sp-font-sans); }
 .sp .em-when { margin: 4px 0 0; font-size: var(--sp-size-sm); color: var(--sp-text-2); }
@@ -2503,6 +2508,7 @@ html.sp:has(.sp-shell) .content { padding: 0; }
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 16px 0 20px; padding: 10px 12px;
   border-radius: var(--sp-radius-btn); background: var(--sp-sunken); font-size: var(--sp-size-xs); color: var(--sp-text-2);
 }
+.sp .em-fields > .em-tags { margin: 0; }
 .sp .em-tags-lb { font-weight: 700; margin-right: 4px; }
 .sp .em-tag {
   padding: 2px 8px; border: 1px solid var(--sp-border); border-radius: 999px; background: var(--sp-surface);
@@ -2511,18 +2517,25 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 .sp .em-tag[role="button"] { cursor: pointer; }
 .sp .em-tag[role="button"]:hover { border-color: var(--sp-focus); }
 .sp .em-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
-@media (min-width: 1024px) { .sp .em-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.sp .em-fields { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
-.sp .em-field { display: flex; flex-direction: column; gap: 8px; }
+@media (min-width: 1024px) { .sp .em-grid { grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr); } }
+/* Spacing rhythm: 6px inside a field (label, input, helper), 20px between fields. */
+.sp .em-fields { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.sp .em-field { display: flex; flex-direction: column; gap: 6px; }
 .sp .em-label-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.sp .em-reset { padding: 0; border: 0; background: none; font: 500 var(--sp-size-xs) / 1.3 var(--sp-font-sans); color: var(--sp-text-2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.sp .em-reset:hover { color: var(--sp-link); }
+.sp .em-reset { height: 28px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--sp-radius-sm); background: none; font: 600 var(--sp-size-xs) / 1 var(--sp-font-sans); color: var(--sp-text-2); text-decoration: none; cursor: pointer; }
+.sp .em-reset:hover { background: var(--sp-sunken); color: var(--sp-text); }
+.sp .em-reset[hidden] { display: none; }
 .sp .em-field .in { max-width: none; }
-.sp .em-help { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: var(--sp-size-xs); line-height: 1.45; color: var(--sp-text-2); }
+.sp .em-help { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin: 0; font-size: var(--sp-size-xs); line-height: 1.45; color: var(--sp-text-2); }
+.sp .em-help-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 65ch; overflow-wrap: anywhere; }
+.sp .em-help-text [hidden] { display: none; }
+.sp .em-count { flex: none; font-size: var(--sp-size-xs); color: var(--sp-text-2); font-variant-numeric: tabular-nums; }
 .sp .em-err { margin: 0; font-size: var(--sp-size-xs); font-weight: 600; color: var(--sp-danger); }
 .sp .em-err[hidden] { display: none; }
 .sp .em-note { margin: 0; font-size: var(--sp-size-xs); color: var(--sp-text-2); }
 .sp .em-preview { align-self: start; padding: 16px; border-radius: var(--sp-radius-card); background: var(--sp-sunken); }
+/* The preview is the shorter column: it follows the form instead of leaving a void beside it. */
+@media (min-width: 1024px) { .sp .em-preview { position: sticky; top: calc(var(--sp-layout-topbar-h) + 24px); } }
 
 @media (max-width: 767px) {
   .sp .ve-bar { padding: 0 8px; gap: 4px; }
@@ -2533,7 +2546,7 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 
 /* Owner-admin form system (M8C-C) */
 /* Cards, grid, labels, helper text. */
-.sp .af-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.sp .af-stack { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 .sp .af-page { width: 100%; max-width: 960px; min-width: 0; }
 .sp .af-card { margin: 0; }
 .sp .af-card .card-h { min-height: 52px; box-sizing: border-box; }
@@ -2547,7 +2560,7 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 .sp .af-narrow { max-width: 360px; }
 .sp .af-field-block { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .sp .af-lbl { margin: 0; font-weight: 600; font-size: var(--sp-size-sm); line-height: 1.3; color: var(--sp-text); }
-.sp .af-help { display: flex; justify-content: space-between; gap: 12px; margin: -2px 0 0; font-size: var(--sp-size-xs); font-weight: 400; line-height: 1.4; color: var(--sp-text-2); }
+.sp .af-help { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: var(--sp-size-xs); font-weight: 400; line-height: 1.4; color: var(--sp-text-2); }
 .sp .af-err { color: var(--sp-danger); font-weight: 600; }
 .sp .af-textarea,
 .sp .af-field textarea {
@@ -2719,3 +2732,50 @@ html.sp:has(.sp-shell) .content { padding: 0; }
 .sp :is(.sel, .in).af-multi { height: 180px; min-height: 180px; padding: 6px 8px; }
 .sp .af-field :is(.text-red-700, .text-red-600) { color: var(--sp-danger); font-weight: 600; }
 .sp .af-field[hidden], .sp .af-card [hidden], .sp .af-bar [hidden] { display: none !important; }
+
+/* ---- Shared form rules (audit pass 1) ---------------------------------------------------------------------------- */
+
+/* G1: a <textarea> is never sized like a single-line <input>. `.in` pins height (40px, 48px on a phone) and zero vertical
+   padding, which clipped the first line against the top border. Every textarea gets room above its text and grows with it.
+   (.ve-rt-text, the rich-text editor's own 140px box, keeps its size.) */
+.sp textarea:not(.ve-rt-text),
+.sp textarea.in:not(.ve-rt-text),
+.sp textarea.af-textarea,
+.sp .af-field textarea:not(.ve-rt-text) {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 88px;
+  padding: 10px 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.sp textarea.ve-rt-text { height: auto; line-height: 1.5; resize: vertical; }
+
+/* Primary actions: a Save / Create button is its own width on a desktop, never stretched across a column. (A phone keeps
+   full-width buttons for the 44px touch target.) Rows (flex-direction: row) are unaffected: only direct children of the
+   column containers that used to stretch them. */
+@media (min-width: 768px) {
+  .sp :is(.af-card .card-b, .af-stack, .em-fields, .af-field-block) > .btn:not(.ib32) {
+    align-self: flex-start;
+    width: auto;
+    min-width: 96px;
+  }
+}
+
+/* A standalone confirmation (features/ui/confirmDialog.ts) keeps its text readable and its buttons even. */
+.sp dialog.sp-confirm .card-f { display: flex; justify-content: flex-end; gap: 8px; }
+.sp dialog.sp-confirm .card-f .btn { min-width: 96px; }
+
+/* FT1: /app/footer social-link rows. A desktop row is [grip + network name] [link field] [up] [down]. On a phone the field
+   gets its own full-width line (never less than 250px) and the arrows sit beside the name. */
+.sp .ft-social { display: flex; align-items: center; gap: 8px; }
+.sp .ft-id { display: flex; align-items: center; gap: 8px; flex: none; width: 8.5rem; min-width: 0; }
+.sp .ft-lbl { font-size: var(--sp-size-sm); font-weight: 600; }
+.sp .ft-social > .in { flex: 1 1 0; min-width: 0; width: auto; max-width: none; }
+@media (max-width: 767px) {
+  .sp .ft-social { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "id up down" "field field field"; row-gap: 8px; }
+  .sp .ft-id { grid-area: id; width: auto; }
+  .sp .ft-social > .in { grid-area: field; width: 100%; min-width: min(250px, 100%); }
+  .sp .ft-up { grid-area: up; }
+  .sp .ft-down { grid-area: down; }
+}

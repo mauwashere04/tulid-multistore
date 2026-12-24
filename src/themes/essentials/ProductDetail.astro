@@ -80,13 +80,13 @@ const { model, purchase } = Astro.props;
         </p>
       )
     }
+    <ProductPurchaseForm model={purchase} />
+
     {
       model.descriptionHtml && (
-        <div class="markdown-content mt-6 max-w-prose text-muted" set:html={model.descriptionHtml} />
+        <div class="markdown-content mt-8 max-w-prose text-muted" set:html={model.descriptionHtml} />
       )
     }
-
-    <ProductPurchaseForm model={purchase} />
 
     {/* Share — hidden until JS confirms the browser can share or copy. Uses the
         Web Share API (mobile/native sheet) with a clipboard-copy fallback. */}

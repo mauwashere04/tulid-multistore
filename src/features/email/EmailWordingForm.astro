@@ -44,15 +44,6 @@ const defaultLine = (field: keyof WordingValues) =>
   <h2 class="em-title">{spec.label}</h2>
   <p class="em-when">{spec.when}</p>
 
-  {/* The tags this email can use, listed ONCE here instead of under every input. Click one to put it in the part you
-      were last editing (the script keeps track; without scripting they are just a reference). */}
-  <p class="em-tags" role="group" aria-label="Tags available in this email">
-    <span class="em-tags-lb">Tags</span>
-    {spec.tags.map((tag) => (
-      <code data-tag={tagText(tag.name)} title={tag.description} class="em-tag">{tagText(tag.name)}</code>
-    ))}
-  </p>
-
   <form
     method="POST"
     action={action}
@@ -67,6 +58,15 @@ const defaultLine = (field: keyof WordingValues) =>
     <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>
 
     <div class="em-fields">
+      {/* The tags this email can use, listed ONCE here instead of under every input, and kept in the form column (not
+          stretched over the preview). Click one to put it in the part you were last editing (the script keeps track;
+          without scripting they are just a reference). */}
+      <p class="em-tags" role="group" aria-label="Tags available in this email">
+        <span class="em-tags-lb">Tags</span>
+        {spec.tags.map((tag) => (
+          <code data-tag={tagText(tag.name)} title={tag.description} class="em-tag">{tagText(tag.name)}</code>
+        ))}
+      </p>
       {
         WORDING_FIELDS.map((field) => {
           const rule = FIELD_RULES[field];
@@ -83,6 +83,7 @@ const defaultLine = (field: keyof WordingValues) =>
                   value={field}
                   formnovalidate
                   data-reset={field}
+                  hidden={value === ''}
                   class="em-reset"
                 >
                   Reset to default
@@ -112,12 +113,14 @@ const defaultLine = (field: keyof WordingValues) =>
                   class={`${input} ${border(field)}`}
                 />
               )}
+              {/* One short line under the field: a note about the part (its own sentence), and the built-in text only while the
+                  field holds something else (an empty field already shows it as its placeholder). */}
               <p id={`${id}-help`} class="em-help">
-                <span>
-                  Built-in: <span class="font-mono">{defaultLine(field)}</span>
-                  {spec.notes[field] && <span> {spec.notes[field]}</span>}
+                <span class="em-help-text">
+                  {spec.notes[field] && <span class="em-help-note">{spec.notes[field]}</span>}
+                  <span data-default-for={field} hidden={value === ''}>Built-in text: <span class="font-mono">{defaultLine(field)}</span></span>
                 </span>
-                <span data-count={field} class="shrink-0">{value.length}/{rule.max}</span>
+                <span data-count={field} class="em-count">{value.length}/{rule.max}</span>
               </p>
               <p data-error-for={field} role="alert" class="em-err" hidden={!errors[field]}>{errors[field] ?? ''}</p>
             </div>
@@ -176,6 +179,12 @@ const defaultLine = (field: keyof WordingValues) =>
         const message = form.querySelector(`[data-error-for="${name}"]`);
         message.textContent = errors[name] ?? '';
         message.hidden = !errors[name];
+        // "Reset to default" and the built-in text only matter while the part holds something of its own.
+        const own = cleaned[name] !== '';
+        const reset = form.querySelector(`[data-reset="${name}"]`);
+        if (reset) reset.hidden = !own;
+        const builtIn = form.querySelector(`[data-default-for="${name}"]`);
+        if (builtIn) builtIn.hidden = !own;
         field(name).setAttribute('aria-invalid', errors[name] ? 'true' : 'false');
         field(name).classList.toggle('border-red-400', !!errors[name]);
         field(name).classList.toggle('border-gray-300', !errors[name]);

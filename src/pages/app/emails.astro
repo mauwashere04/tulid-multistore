@@ -38,12 +38,16 @@ const tagExample = '{{order_number}}';
 ---
 
 <AdminLayout title="Emails" active="emails">
-  <h1 class="mb-1 font-serif text-3xl tracking-tight">Emails</h1>
-  <p class="mb-2 max-w-3xl text-sm text-gray-500">
-    Change the wording of the emails your store sends to customers. Leave a part empty to keep the built-in text. Use tags such
-    as <code class="rounded bg-gray-100 px-1 py-0.5 text-gray-600">{tagExample}</code> to put the order number, your store name and
-    so on into the text. Your From name and address are not changed here.
-  </p>
+  <div class="ph">
+    <div>
+      <h1>Emails</h1>
+      <p class="sub">
+        Change the wording of the emails your store sends to customers. Leave a part empty to keep the built-in text. Use tags such
+        as <code class="rounded bg-gray-100 px-1 py-0.5 text-gray-600">{tagExample}</code> to put the order number, your store name and
+        so on into the text. Your From name and address are not changed here.
+      </p>
+    </div>
+  </div>
 
   {
     !emailReady && (

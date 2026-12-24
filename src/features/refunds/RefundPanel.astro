@@ -171,7 +171,9 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
                 <form
                   method="POST"
                   action={adminApiPath(`/orders/${order.public_id}`)}
-                  onsubmit="return confirm('Void this recorded refund? This corrects minshop’s records only and moves no money.')"
+                  data-confirm="Void this recorded refund? This corrects minshop’s records only and moves no money."
+                  data-confirm-title="Void refund"
+                  data-confirm-label="Void refund"
                 >
                   <input type="hidden" name="_action" value="void_refund" />
                   <input type="hidden" name="refund_id" value={r.public_id} />
@@ -198,7 +200,9 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
           <form
             method="POST"
             action={adminApiPath(`/orders/${order.public_id}`)}
-            onsubmit={`return confirm('Refund ${formatPrice(remaining, order.currency)} through the payment provider? This sends money back to the customer.')`}
+            data-confirm={`Refund ${formatPrice(remaining, order.currency)} through the payment provider? This sends money back to the customer.`}
+            data-confirm-title="Refund through the payment provider"
+            data-confirm-label="Refund"
           >
             <input type="hidden" name="_action" value="refund" />
             {/* `remaining`, not the order total: the provider refunds only what

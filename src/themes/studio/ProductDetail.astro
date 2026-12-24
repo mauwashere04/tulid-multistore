@@ -76,13 +76,13 @@ const { model, purchase } = Astro.props;
 
     {model.lowStock && <p data-low-stock class="mt-2 text-xs tracking-[0.16em] text-brand">Low stock</p>}
 
+    <ProductPurchaseForm model={purchase} />
+
     {
       model.descriptionHtml && (
         <div class="markdown-content mt-8 max-w-[38ch] leading-[1.8] text-[#b9b2a5]" set:html={model.descriptionHtml} />
       )
     }
-
-    <ProductPurchaseForm model={purchase} />
 
     <button
       type="button"

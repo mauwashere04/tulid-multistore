@@ -558,6 +558,7 @@ const linkedFromMenu = (await menuReferencesFor(tenantDb(), 'product', [product.
       auto-update as rows reorder. */}
   <script>
     // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
+    import { confirmDialog } from '../../../../features/ui/confirmDialog';
     const list = document.querySelector('[data-gallery]');
     if (list instanceof HTMLElement) {
       const action = list.dataset.action || '';
@@ -617,7 +618,7 @@ const linkedFromMenu = (await menuReferencesFor(tenantDb(), 'product', [product.
           list.insertBefore(li, list.firstElementChild);
           await persistOrder();
         } else if (type === 'delete') {
-          if (!confirm('Delete this image?')) return;
+          if (!(await confirmDialog({ message: 'Delete this image?', title: 'Delete image', label: 'Delete', tone: 'danger' }))) return;
           await send({ _action: 'delete', image_id: li.dataset.imageId });
           li.remove();
         } else if (type === 'alt') {

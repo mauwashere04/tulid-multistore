@@ -7,6 +7,7 @@ import {
   type ThemeSettingValue,
   type ThemeSettings,
 } from './installs';
+import { LINK_ERROR, isAllowedLink, isLinkFieldId } from './links';
 
 /**
  * Admin → Theme: turning a posted form into a validated install (tulid M2).
@@ -93,8 +94,12 @@ export function coerceField(
       if (raw.trim() === '' || !Number.isFinite(n)) return undefined;
       return Math.min(field.max ?? n, Math.max(field.min ?? n, Math.round(n)));
     }
-    case 'text':
+    case 'text': {
+      // A link field (button link, sign-up address) takes only a path, an anchor, https:, mailto: or tel:. A script link
+      // is refused here, so it is never stored and the editor can say which field is wrong.
+      if (isLinkFieldId(field.id)) return isAllowedLink(raw) ? raw.trim().slice(0, MAX_TEXT) : undefined;
       return raw.slice(0, MAX_TEXT);
+    }
     case 'richtext':
       return raw.slice(0, maxRichText);
     case 'select': {
@@ -135,6 +140,8 @@ interface ReadContext {
   /** Storage keys for files uploaded in this request, by form field name. null = removed. */
   uploads: ReadonlyMap<string, string | null>;
   rejected: string[];
+  /** Form field name -> message, for a value the owner must fix (a bad link). These block the save. */
+  fieldErrors: Record<string, string>;
   /** Longest value of a `richtext` field. The home page keeps the default; a content page allows a whole page body. */
   maxRichText: number;
   /** Media-library keys that exist in this store, for image fields set by `<field>__key`. */
@@ -185,6 +192,7 @@ function readFields(
     const value = coerceField(field, raw, ctx.manifest, ctx.collections, ctx.maxRichText);
     if (value === undefined) {
       ctx.rejected.push(`${labelPrefix}${field.label}`);
+      if (field.type === 'text' && isLinkFieldId(field.id)) ctx.fieldErrors[name] = LINK_ERROR;
       out[field.id] = keep;
     } else {
       out[field.id] = value;
@@ -217,6 +225,8 @@ export interface EditorResult {
   sections: SectionInstance[];
   /** Labels of fields whose submitted value was invalid and was ignored. */
   rejected: string[];
+  /** Form field name -> message for each field the owner has to fix before anything is saved or published. */
+  fieldErrors: Record<string, string>;
 }
 
 /**
@@ -233,10 +243,11 @@ export function readEditorForm(
   mediaKeys: ReadonlySet<string> = new Set(),
 ): EditorResult {
   const rejected: string[] = [];
+  const fieldErrors: Record<string, string> = {};
   const asked = String(form.get('theme_id') ?? '');
   const themeId = Object.hasOwn(themes, asked) ? asked : existing.themeId;
   const manifest = (Object.hasOwn(themes, themeId) ? themes[themeId] : Object.values(themes)[0]).manifest;
-  const ctx: ReadContext = { form, manifest, collections, uploads, rejected, maxRichText: MAX_RICHTEXT, mediaKeys };
+  const ctx: ReadContext = { form, manifest, collections, uploads, rejected, fieldErrors, maxRichText: MAX_RICHTEXT, mediaKeys };
 
   const rawName = String(form.get('name') ?? '').trim().slice(0, 60);
   const name = rawName || existing.name;
@@ -244,7 +255,7 @@ export function readEditorForm(
   const settings = readFields(ctx, manifest.settings_schema, existing.settings, settingName, '');
   const sections = readSectionList(ctx, existing.sections, op);
 
-  return { name, themeId, settings, sections, rejected };
+  return { name, themeId, settings, sections, rejected, fieldErrors };
 }
 
 /**
@@ -301,6 +312,6 @@ export function readPageSectionsForm(
   mediaKeys: ReadonlySet<string> = new Set(),
 ): { sections: SectionInstance[]; rejected: string[] } {
   const rejected: string[] = [];
-  const ctx: ReadContext = { form, manifest, collections, uploads, rejected, maxRichText, mediaKeys };
+  const ctx: ReadContext = { form, manifest, collections, uploads, rejected, fieldErrors: {}, maxRichText, mediaKeys };
   return { sections: readSectionList(ctx, previous, op), rejected };
 }

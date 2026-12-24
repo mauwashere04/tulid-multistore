@@ -177,11 +177,13 @@ const helpClass = (name: string) => (errors[name] ? `${plain} text-red-700` : `$
             return (
               <li data-social-row data-network={id} class="rounded-md border border-gray-200 p-2">
                 <input type="hidden" name="social_network" value={id} />
-                <div class="flex items-center gap-2">
-                  <span data-drag-handle aria-hidden="true" title="Drag to reorder" class="hidden size-6 shrink-0 cursor-grab select-none items-center justify-center text-gray-400">
-                    &#8942;&#8942;
-                  </span>
-                  <label for={`footer-${name}`} class="w-24 shrink-0 text-sm font-medium">{network.label}</label>
+                <div class="ft-social">
+                  <div class="ft-id">
+                    <span data-drag-handle aria-hidden="true" title="Drag to reorder" class="hidden size-6 shrink-0 cursor-grab select-none items-center justify-center text-gray-400">
+                      &#8942;&#8942;
+                    </span>
+                    <label for={`footer-${name}`} class="ft-lbl">{network.label}</label>
+                  </div>
                   <input
                     id={`footer-${name}`}
                     type="text"
@@ -196,8 +198,8 @@ const helpClass = (name: string) => (errors[name] ? `${plain} text-red-700` : `$
                     aria-describedby={`footer-${name}-error`}
                     class={`${input} ${border(name)}`}
                   />
-                  <button type="submit" name="_move" value={`${id}:up`} data-move="up" aria-label={`Move ${network.label} up`} class={arrow} disabled={index === 0}>&uarr;</button>
-                  <button type="submit" name="_move" value={`${id}:down`} data-move="down" aria-label={`Move ${network.label} down`} class={arrow} disabled={index === order.length - 1}>&darr;</button>
+                  <button type="submit" name="_move" value={`${id}:up`} data-move="up" aria-label={`Move ${network.label} up`} class={`${arrow} ft-up`} disabled={index === 0}>&uarr;</button>
+                  <button type="submit" name="_move" value={`${id}:down`} data-move="down" aria-label={`Move ${network.label} down`} class={`${arrow} ft-down`} disabled={index === order.length - 1}>&darr;</button>
                 </div>
                 <p id={`footer-${name}-error`} data-error-for={name} class="mt-1 text-xs text-red-700" hidden={!errors[name]}>{errors[name]}</p>
               </li>

@@ -47,8 +47,8 @@ const { model, purchase } = Astro.props;
         Low stock
       </p>
     )}
-    {model.descriptionHtml && <div class="markdown-content mt-6 max-w-prose" set:html={model.descriptionHtml} />}
     <ProductPurchaseForm model={purchase} />
+    {model.descriptionHtml && <div class="markdown-content mt-8 max-w-prose" set:html={model.descriptionHtml} />}
     <button
       type="button"
       data-share

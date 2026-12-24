@@ -291,12 +291,16 @@ describe('every theme renders the component', () => {
   const themeFiles = import.meta.glob('/src/themes/**/*.astro', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>;
   const page = import.meta.glob('/src/pages/categories/*.astro', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>;
 
-  it('has five themes', () => {
+  it('has nine themes', () => {
     expect(Object.keys(themeFooters).sort()).toEqual([
+      '/src/themes/bloom/Footer.astro',
+      '/src/themes/court/Footer.astro',
       '/src/themes/default/Footer.astro',
       '/src/themes/essentials-fork/Footer.astro',
       '/src/themes/essentials/Footer.astro',
+      '/src/themes/gfg/Footer.astro',
       '/src/themes/market/Footer.astro',
+      '/src/themes/sari/Footer.astro',
       '/src/themes/studio/Footer.astro',
     ]);
   });

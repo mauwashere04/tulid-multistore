@@ -22,6 +22,7 @@ import { THEME_PACKAGE_MESSAGES, THEME_ZIP_LIMITS, themePackageImageKeys, valida
 import { findMediaByKeys } from '../../../features/media/db';
 import { pickerThemes } from '../../../themes/picker';
 import { parseOp, pickedKeys, readEditorForm } from '../../../features/theme/editor';
+import { LINK_ERROR } from '../../../features/theme/links';
 import { THEME_IMAGE_PREFIX } from '../../../features/theme/installs';
 import { docToFormData, isEditorDoc } from '../../../features/editor/state';
 import type { TenantDb } from '../../../features/tenant/tenantDb';
@@ -217,6 +218,19 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
   const mediaKeys = new Set((await findMediaByKeys(db, picked)).map((item) => item.image_key));
   const result = readEditorForm(form, existing, THEMES, collections, uploads, op, mediaKeys);
   const entry = getTheme(result.themeId);
+
+  // A value the owner must fix (a bad link) blocks the whole save, autosave and publish included: nothing is written, and
+  // the answer names the fields so the editor can mark them. The previous good value stays in the draft.
+  const badFields = Object.keys(result.fieldErrors);
+  if (badFields.length > 0) {
+    for (const key of uploads.values()) if (key) await getStorage().delete(key).catch(() => {});
+    const message = `Not saved. Fix the highlighted link${badFields.length === 1 ? '' : 's'}: ${LINK_ERROR}.`;
+    if (!asJson) return back(redirect, installId, { error: message }, form);
+    return Response.json(
+      { ok: false, published: false, savedAt: null, errors: [message], fields: result.fieldErrors, redirect: null },
+      { status: 422, headers: NO_STORE },
+    );
+  }
 
   // An uploaded file that did not end up in the saved install (a field the schema does not have) is deleted again.
   const serialized = JSON.stringify([result.settings, result.sections]);

@@ -248,6 +248,9 @@ const icon: Record<Section, string> = {
       </div>
     </div>
     <script>
+      import { installConfirmHandlers } from '../features/ui/confirmDialog';
+      // One styled confirmation for every [data-confirm] form or button (replaces native window.confirm()).
+      installConfirmHandlers();
       const button = document.querySelector<HTMLButtonElement>('#admin-account');
       const menu = document.querySelector<HTMLElement>('#admin-account-menu');
       if (button && menu) {

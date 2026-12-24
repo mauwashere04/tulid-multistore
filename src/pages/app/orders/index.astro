@@ -350,7 +350,7 @@ function methodLabel(method: string | null): string {
               <input type="search" name="q" value={rawQuery ?? ''} placeholder="Order number or email" />
             </label>
           </form>
-          <div class="tbl-wrap">
+          <div class="tbl-wrap" tabindex="0" role="region" aria-label="Orders table">
             <table class="tbl">
               <thead>
                 <tr>

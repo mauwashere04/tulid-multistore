@@ -69,7 +69,7 @@ const sid = `${switchId}-s`;
     {previewHref && <a href={previewHref} class="btn btn-s" target="_blank" rel="noopener">{previewLabel}</a>}
     <slot />
     {publishLabel && (
-      <button type="submit" class="btn btn-p" name={publishName} value={publishValue} data-confirm={publishConfirm}>{publishLabel}</button>
+      <button type="submit" class="btn btn-p" name={publishName} value={publishValue} data-confirm={publishConfirm} data-confirm-title={publishLabel} data-confirm-label={publishLabel} data-confirm-tone="primary">{publishLabel}</button>
     )}
   </div>
 </div>
@@ -82,13 +82,5 @@ const sid = `${switchId}-s`;
         status.textContent = (input.checked ? status.dataset.on : status.dataset.off) ?? '';
       };
       input.addEventListener('change', sync);
-    });
-  </script>
-<script>
-    document.querySelectorAll<HTMLElement>('[data-af-bar] [data-confirm]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        const msg = btn.getAttribute('data-confirm');
-        if (msg && !window.confirm(msg)) e.preventDefault();
-      });
     });
   </script>

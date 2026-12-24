@@ -89,11 +89,13 @@ const formatDate = (iso: string) => dateFmt.format(new Date(`${iso.replace(' ', 
                     <form
                       method="POST"
                       action={adminApiPath(`/pages/${page.public_id}`)}
-                      onsubmit={`return confirm('${
+                      data-confirm={
                         menuRefs.has(page.id)
                           ? 'This page is linked from your navigation. Deleting it hides that link on the storefront. Continue?'
                           : 'Delete this page?'
-                      }')`}
+                      }
+                      data-confirm-title="Delete page"
+                      data-confirm-label="Delete"
                     >
                       <input type="hidden" name="_action" value="delete" />
                       <button

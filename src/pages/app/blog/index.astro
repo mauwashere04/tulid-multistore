@@ -98,8 +98,9 @@ const statusOf = (post: (typeof posts)[number]) =>
                     <form
                       method="POST"
                       action={adminApiPath(`/blog/${post.public_id}`)}
-                      data-confirm-delete
-                      data-title={post.title}
+                      data-confirm={`Delete “${post.title}”? This cannot be undone.`}
+                      data-confirm-title="Delete post"
+                      data-confirm-label="Delete"
                     >
                       <input type="hidden" name="_action" value="delete" />
                       <button
@@ -120,12 +121,3 @@ const statusOf = (post: (typeof posts)[number]) =>
   }
 </AdminLayout>
 
-<script>
-  // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
-  // Deleting a post cannot be undone, so ask first and name the post.
-  for (const form of document.querySelectorAll('form[data-confirm-delete]')) {
-    form.addEventListener('submit', (event) => {
-      if (!confirm(`Delete “${form.dataset.title}”? This cannot be undone.`)) event.preventDefault();
-    });
-  }
-</script>

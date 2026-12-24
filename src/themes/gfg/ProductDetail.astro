@@ -37,18 +37,10 @@ const firstCategory = model.categories[0];
   )
 }
 
+{/* Gallery, buy box and description are siblings so CSS can order them: gallery, then the buy box (price, options, Add to
+    cart), then the description, on a phone; the description sits under the gallery beside the buy box on a desktop. */}
 <div class="gfg-detail">
-  <div class="gfg-detail-left">
-    <ProductGallery images={model.images} hero={model.heroImage} soldOut={model.soldOut} class="reveal gfg-gallery" />
-    {
-      model.descriptionHtml && (
-        <div class="gfg-desc">
-          <h2>Description</h2>
-          <div class="markdown-content" set:html={model.descriptionHtml} />
-        </div>
-      )
-    }
-  </div>
+  <ProductGallery images={model.images} hero={model.heroImage} soldOut={model.soldOut} class="reveal gfg-gallery" />
 
   <div class="gfg-detail-right reveal" style="animation-delay:90ms">
     <div class="gfg-buybox">
@@ -86,6 +78,15 @@ const firstCategory = model.categories[0];
       </button>
     </div>
   </div>
+
+  {
+    model.descriptionHtml && (
+      <div class="gfg-desc">
+        <h2>Description</h2>
+        <div class="markdown-content" set:html={model.descriptionHtml} />
+      </div>
+    )
+  }
 </div>
 
 {

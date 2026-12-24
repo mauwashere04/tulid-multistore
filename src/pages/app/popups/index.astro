@@ -141,6 +141,8 @@ const typeLabel = { newsletter: 'Newsletter', promo: 'Promo', announcement: 'Ann
                             ? `Delete this popup and its ${count} sign-up${count === 1 ? '' : 's'}? Export them first if you need them. This cannot be undone.`
                             : 'Delete this popup?'
                         }
+                        data-confirm-title="Delete popup"
+                        data-confirm-label="Delete"
                       >
                         <input type="hidden" name="_action" value="delete" />
                         <button type="submit" class="af-link af-link-d">Delete</button>
@@ -159,12 +161,7 @@ const typeLabel = { newsletter: 'Newsletter', promo: 'Promo', announcement: 'Ann
 
 <script>
   // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
-  // Confirmations, and drag-and-drop priority. Both are extras: the arrow buttons and the plain forms work without it.
-  for (const form of document.querySelectorAll('form[data-confirm]')) {
-    form.addEventListener('submit', (event) => {
-      if (!confirm(form.dataset.confirm)) event.preventDefault();
-    });
-  }
+  // Drag-and-drop priority (an extra: the arrow buttons work without it). Delete is confirmed by the shared styled dialog.
 
   const table = document.querySelector('[data-popup-list]');
   if (table) {

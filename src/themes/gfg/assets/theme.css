@@ -247,12 +247,11 @@ body:has([data-section="hero"]) .gfg-hdr.is-scrolled .gfg-hdr-in { position: sta
 .gfg-crumbs a { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-muted); text-decoration: none; }
 .gfg-crumbs a:hover { color: var(--color-brand); }
 .gfg-alert { margin-top: 12px; padding: 8px 12px; border-radius: var(--radius-md); font-size: 14px; }
-.gfg-detail { display: grid; grid-template-columns: 1.1fr 0.9fr; align-items: start; gap: 56px; padding: 12px 0 60px; }
-.gfg-detail-left { min-width: 0; }
-.gfg-gallery { border-radius: var(--radius-lg); overflow: hidden; background: #EEF0EB; }
-.gfg-desc { margin-top: 64px; }
+.gfg-detail { display: grid; grid-template-columns: 1.1fr 0.9fr; grid-template-rows: auto 1fr; grid-template-areas: "gallery buy" "desc buy"; align-items: start; column-gap: 56px; row-gap: 0; padding: 12px 0 60px; }
+.gfg-gallery { grid-area: gallery; min-width: 0; border-radius: var(--radius-lg); overflow: hidden; background: #EEF0EB; }
+.gfg-desc { grid-area: desc; min-width: 0; margin-top: 64px; }
 .gfg-desc h2 { margin: 0 0 24px; font-size: 26px; font-weight: 800; color: var(--gfg-dark); }
-.gfg-detail-right { min-width: 0; }
+.gfg-detail-right { grid-area: buy; min-width: 0; }
 .gfg-buybox { padding: 32px; background: var(--color-surface); border-radius: var(--radius-lg); box-shadow: var(--gfg-shadow); }
 .gfg-badge { display: inline-block; margin-bottom: 14px; padding: 5px 10px; border-radius: 4px; background: var(--gfg-dark); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
 .gfg-buybox-title { margin: 0 0 14px; font-family: var(--font-serif); font-size: 30px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.15; color: var(--gfg-dark); }
@@ -264,8 +263,9 @@ body:has([data-section="hero"]) .gfg-hdr.is-scrolled .gfg-hdr-in { position: sta
 .gfg-related { margin-top: 24px; padding-bottom: 60px; }
 .gfg-related .gfg-section-title { margin-bottom: 28px; }
 @media (max-width: 989px) {
-  .gfg-detail { grid-template-columns: minmax(0, 1fr); gap: 32px; }
-  .gfg-desc { margin-top: 32px; }
+  /* One column: Gallery, then the buy box (price, options, Add to cart), then the description. */
+  .gfg-detail { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "gallery" "buy" "desc"; row-gap: 32px; }
+  .gfg-desc { margin-top: 0; }
 }
 @media (max-width: 549px) {
   .gfg-buybox { padding: 20px; }

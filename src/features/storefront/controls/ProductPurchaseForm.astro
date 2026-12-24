@@ -41,6 +41,13 @@ const axes = model.optionAxes
       })),
     }
   : null;
+// Add to cart is THE action: a solid brand button with readable text. Only when it is unavailable (disabled) does it fade, so
+// an active one never looks disabled. When Buy now shows beside it, Buy now is the outlined second choice; alone it is solid.
+const solid =
+  'inline-flex min-h-11 items-center justify-center rounded-md border border-brand bg-brand px-8 py-3 text-sm font-medium uppercase tracking-wider text-on-brand transition hover:border-brand-hover hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50';
+const outline =
+  'inline-flex min-h-11 items-center justify-center rounded-md border border-brand bg-transparent px-8 py-3 text-sm font-medium uppercase tracking-wider text-brand transition hover:bg-brand hover:text-on-brand disabled:cursor-not-allowed disabled:opacity-50';
+const buyNowClass = model.showAddToCart ? outline : solid;
 const initialVariant = model.variants.find((variant) => variant.defaultSelected) ?? model.variants[0];
 const selection = initialVariant?.optionValues ?? [];
 ---
@@ -172,7 +179,7 @@ const selection = initialVariant?.optionValues ?? [];
               <button
                 type="submit"
                 data-purchase-button
-                class="rounded-md border border-line px-8 py-3 text-sm font-medium uppercase tracking-wider text-muted transition hover:border-brand hover:text-brand disabled:cursor-not-allowed disabled:text-faint disabled:hover:border-line"
+                class={solid}
               >
                 Add to cart
               </button>
@@ -184,7 +191,7 @@ const selection = initialVariant?.optionValues ?? [];
                 formaction={model.expressAction}
                 formmethod="GET"
                 data-fullpage
-                class="rounded-md bg-brand px-8 py-3 text-sm font-medium uppercase tracking-wider text-on-brand transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+                class={buyNowClass}
               >
                 Buy now
               </button>
@@ -205,7 +212,7 @@ const selection = initialVariant?.optionValues ?? [];
             <input type="hidden" name="product_id" value={model.productId} />
             <button
               type="submit"
-              class="rounded-md border border-line px-8 py-3 text-sm font-medium uppercase tracking-wider text-muted transition hover:border-brand hover:text-brand"
+              class={solid}
             >
               Add to cart
             </button>
@@ -216,7 +223,7 @@ const selection = initialVariant?.optionValues ?? [];
             <input type="hidden" name="product_id" value={model.productId} />
             <button
               type="submit"
-              class="rounded-md bg-brand px-8 py-3 text-sm font-medium uppercase tracking-wider text-on-brand transition hover:bg-brand-hover"
+              class={buyNowClass}
             >
               Buy now
             </button>

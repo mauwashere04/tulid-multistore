@@ -219,7 +219,7 @@ const post = adminApiPath(`/orders/${order.public_id}`);
             }
             {items.length === 0 && <p class="hint">No line items recorded for this order.</p>}
           </div>
-          <div class="tbl-wrap sp-items-table">
+          <div class="tbl-wrap sp-items-table" tabindex="0" role="region" aria-label="Order items table">
             <table class="tbl tbl-static">
               <thead>
                 <tr>
@@ -520,7 +520,14 @@ const post = adminApiPath(`/orders/${order.public_id}`);
         )}
         {canReissue && (
           <Card title="Customer link">
-            <form method="POST" action={post} onsubmit={`return confirm('Email ${order.email} a fresh order link? Every previously shared link for this order stops working immediately.')`}>
+            <form
+              method="POST"
+              action={post}
+              data-confirm={`Email ${order.email} a fresh order link? Every previously shared link for this order stops working immediately.`}
+              data-confirm-title="Email a new order link"
+              data-confirm-label="Email link"
+              data-confirm-tone="primary"
+            >
               <input type="hidden" name="_action" value="reissue_link" />
               <Button type="submit" variant="secondary">Email a new order link</Button>
               <p class="s2">Use this if the customer reports a forwarded or leaked link. The old links stop working the moment the new one is issued.</p>

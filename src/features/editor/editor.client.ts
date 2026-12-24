@@ -1,4 +1,5 @@
 import { mediaUrl } from '../media/url';
+import { LINK_ERROR, isAllowedLink } from '../theme/links';
 import { isPreviewMessage, sameOrigin, type EditorMessage } from './bridge';
 import { VE_FETCH_HEADER, VE_FETCH_VALUE, isContentReply } from './contentReply';
 import {
@@ -62,6 +63,8 @@ interface SaveReply {
   ok: boolean;
   published: boolean;
   errors: string[];
+  /** Form field name -> message for each field the server refused (a bad link). Nothing was saved. */
+  fields?: Record<string, string>;
   redirect: string | null;
 }
 
@@ -123,6 +126,63 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
     const text = (messages ?? []).join(' ');
     noticeEl.textContent = text;
     noticeEl.hidden = text === '';
+  }
+
+  // ---- link fields: a bad link blocks Save and Publish, and says so on the field itself ----
+
+  const linkControls = (): Control[] => controlsIn(root, '[data-link]');
+  const invalidLinks = (): Control[] => linkControls().filter((el) => el.getAttribute('aria-invalid') === 'true');
+  const NOT_SAVED = `Not saved. Fix the highlighted link: ${LINK_ERROR}.`;
+
+  /** Mark (or clear) one link field: aria-invalid, a visible message and aria-describedby pointing at it. */
+  function setInvalid(el: Control, message: string | null): void {
+    const id = `${el.name}-err`;
+    let msg = root.querySelector<HTMLElement>(`[id="${id}"]`);
+    if (message) {
+      if (!msg) {
+        msg = document.createElement('span');
+        msg.id = id;
+        msg.className = 'err';
+        msg.setAttribute('role', 'alert');
+        el.insertAdjacentElement('afterend', msg);
+      }
+      msg.textContent = message;
+      el.setAttribute('aria-invalid', 'true');
+      el.setAttribute('aria-describedby', id);
+    } else {
+      msg?.remove();
+      el.removeAttribute('aria-invalid');
+      el.removeAttribute('aria-describedby');
+    }
+    // Publish cannot be reached while any link is wrong.
+    const gate = invalidLinks().length > 0;
+    for (const btn of root.querySelectorAll<HTMLButtonElement>('[data-open-publish]')) {
+      btn.disabled = gate;
+      btn.title = gate ? 'Fix the highlighted link before publishing' : '';
+    }
+  }
+
+  /** Check one link field in the browser (the server checks again on every save). */
+  function checkLink(el: Control): boolean {
+    const ok = isAllowedLink(el.value);
+    setInvalid(el, ok ? null : LINK_ERROR);
+    return ok;
+  }
+
+  function revalidateLinks(): void {
+    for (const el of linkControls()) checkLink(el);
+  }
+
+  /** Show the server's per-field refusals and move focus to the first. */
+  function applyFieldErrors(fields: Record<string, string>): void {
+    let first: Control | null = null;
+    for (const [name, message] of Object.entries(fields)) {
+      const el = controlsIn(root, `[name="${name}"]`)[0];
+      if (!el) continue;
+      setInvalid(el, message);
+      first ??= el;
+    }
+    first?.focus();
   }
 
   function setState(next: SaveState, messages?: string[]): void {
@@ -217,12 +277,20 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
     const snapshot = cloneDoc(doc());
     if (!dirty() && state !== 'error') return true;
     if (asForm) return doSaveContent();
+    // A link the editor already knows is wrong is not posted at all: the server would refuse it, and nothing is saved.
+    if (invalidLinks().length > 0) {
+      setState('error', [NOT_SAVED]);
+      if (savedEl) savedEl.textContent = 'Not saved';
+      return false;
+    }
     setState('saving');
     try {
       const res = await post(adapter.saveUrl, { install: installId, op: 'save', doc: snapshot });
       const data = (await res.json().catch(() => null)) as SaveReply | null;
       if (!res.ok || !data?.ok) {
+        if (data?.fields) applyFieldErrors(data.fields);
         setState('error', data?.errors);
+        if (data?.fields && savedEl) savedEl.textContent = 'Not saved';
         return false;
       }
       saved = snapshot;
@@ -250,6 +318,14 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
   async function publish(): Promise<void> {
     window.clearTimeout(saveTimer);
     await chain;
+    // Publishing is blocked while a link field is wrong.
+    if (invalidLinks().length > 0) {
+      setState('error', [NOT_SAVED]);
+      if (savedEl) savedEl.textContent = 'Not saved';
+      root.querySelector<HTMLDialogElement>('#publish-dialog')?.close();
+      invalidLinks()[0]?.focus();
+      return;
+    }
     setState('saving');
     if (asForm) {
       // "Save and publish": the server publishes, then the page reloads on its saved state, as the plain form did.
@@ -277,7 +353,9 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
         location.assign(data.redirect);
         return;
       }
+      if (data?.fields) applyFieldErrors(data.fields);
       setState('error', data?.errors);
+      if (data?.fields && savedEl) savedEl.textContent = 'Not saved';
     } catch {
       setState('error');
     }
@@ -461,6 +539,7 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
     const nameEl = root.querySelector<HTMLInputElement>('input[name="name"]');
     if (nameEl && nameEl.value !== d.name) nameEl.value = d.name;
     refreshOrderState();
+    revalidateLinks();
   }
 
   function refreshOrderState(): void {
@@ -520,6 +599,7 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
     const li = el.closest<HTMLElement>('[data-section-item]');
     const field = fieldOf(el.name, li);
     if (!field) return;
+    if (el.hasAttribute('data-link') && checkLink(el) && invalidLinks().length === 0) notice(undefined);
     const value = readControl(el);
     const hex = el.closest('.sp-swatch')?.querySelector('.hex');
     if (hex) hex.textContent = el.value;
@@ -862,12 +942,7 @@ export function startEditor(root: HTMLFormElement, boot: EditorBoot): void {
       if (frameBox) frameBox.style.width = btn.dataset.editorFrame === '390' ? '390px' : '100%';
     });
   }
-  for (const el of document.querySelectorAll<HTMLElement>('[data-confirm]')) {
-    el.addEventListener('click', (event) => {
-      const message = el.dataset.confirm;
-      if (message && !confirm(message)) event.preventDefault();
-    });
-  }
+  // [data-confirm] buttons are asked by the shared styled dialog (features/ui/confirmDialog.ts), installed by AdminLayout.
 
   // ---- start ----
 

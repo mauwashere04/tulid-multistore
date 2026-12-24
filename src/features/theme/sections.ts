@@ -18,6 +18,7 @@ import { listProducts } from '../products/db';
 import { orderByClause, parseStoreSortQuery } from '../products/sort';
 import { addCacheTags, productCacheTags } from '../cache/tags';
 import { renderMarkdown } from '../pages/markdown';
+import { isAllowedLink } from './links';
 import { themeImageKey, type SectionInstance, type ThemeSettingValue, type ThemeSettings } from './installs';
 
 /**
@@ -102,13 +103,17 @@ export function resolveSection(
 
 const str = (value: ThemeSettingValue | undefined): string => (typeof value === 'string' ? value : '');
 
-/** A button link: a root-relative path or an https URL. Anything else (javascript:, //host, data:) is dropped. */
+/**
+ * A button link as the shopper gets it: a path on the store, an anchor, or an https:, mailto: or tel: link (the same set
+ * the editor accepts, links.ts). Anything else (javascript:, //host, data:) is dropped, whatever was stored.
+ */
 export function safeHref(value: string): string {
   const href = value.trim();
-  if (href.startsWith('/') && !href.startsWith('//') && !href.includes('\\')) return href;
+  if (href === '' || !isAllowedLink(href)) return '';
+  if (href.startsWith('/') || href.startsWith('#')) return href;
   try {
     const url = new URL(href);
-    return url.protocol === 'https:' ? url.href : '';
+    return url.protocol === 'https:' ? url.href : href;
   } catch {
     return '';
   }

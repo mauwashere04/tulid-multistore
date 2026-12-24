@@ -61,7 +61,7 @@ function stockCell(qty: number): { cls: string; text: string } {
 ---
 {
   storeMode ? (
-    <div class="tbl-wrap">
+    <div class="tbl-wrap" tabindex="0" role="region" aria-label="Stores table">
       {error && <p class="note er" role="alert">{error}</p>}
       <table class="tbl" id={tableId} aria-busy={loading ? 'true' : undefined}>
         <thead>
@@ -146,7 +146,7 @@ function stockCell(qty: number): { cls: string; text: string } {
   ) : empty ? (
     <slot name="empty" />
   ) : (
-    <div class="tbl-wrap">
+    <div class="tbl-wrap" tabindex="0" role="region" aria-label="Products table">
       {error && <p class="note er" role="alert">{error}</p>}
       <table class="tbl" aria-busy={loading ? 'true' : undefined}>
         <thead>

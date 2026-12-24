@@ -381,7 +381,9 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
                       <form
                         method="POST"
                         action={adminApiPath('/navigation')}
-                        onsubmit={`return confirm('Remove ${(item.text || 'this item').replace(/'/g, "\\'")} from the ${loc.title.toLowerCase()} menu?')`}
+                        data-confirm={`Remove ${item.text || 'this item'} from the ${loc.title.toLowerCase()} menu?`}
+                        data-confirm-title="Remove menu item"
+                        data-confirm-label="Remove"
                       >
                         <input type="hidden" name="_action" value="remove" />
                         <input type="hidden" name="id" value={item.publicId} />

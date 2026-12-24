@@ -5,6 +5,7 @@ import { mediaUrl } from '../features/media/url';
 import { currentTenant } from '../features/tenant/context';
 import { storeBasePath } from '../features/tenant/storeUrl';
 import { pickedName, removeName } from '../features/theme/editor';
+import { isLinkFieldId } from '../features/theme/links';
 import EditorRichText from './editor/EditorRichText.astro';
 
 /**
@@ -112,7 +113,9 @@ const collectionOptions = [{ value: '', label: 'All products' }, ...categories.m
           {field.unit && <span class="text-gray-500">{field.unit}</span>}
         </span>
       )}
-      {field.type === 'text' && <input type="text" name={name} value={text} maxlength="200" class={control} />}
+      {field.type === 'text' && (isLinkFieldId(field.id)
+        ? <input type="text" inputmode="url" name={name} value={text} maxlength="200" class={control} data-link spellcheck="false" autocomplete="off" />
+        : <input type="text" name={name} value={text} maxlength="200" class={control} />)}
       {field.type === 'richtext' && <textarea name={name} rows="6" maxlength={maxRichText} data-richtext class={control}>{text}</textarea>}
       {field.type === 'select' && field.source === 'collections' && (
         <select name={name} class={control}>

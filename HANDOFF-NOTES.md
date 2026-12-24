@@ -1,5 +1,11 @@
 # Handoff notes (newest first, keep 3, max 60 lines)
 
+## 2026-12-24 — Audit fix pass 1: P1 High + shared CSS root causes (not committed)
+- The audit report file (storepier-qa-ui-audit-report.md) was not on disk. Work follows the pasted P1 list plus the design rules in storepier-full-qa-and-ui-audit-spec.md. G2-G5 are not mapped to report IDs.
+- G1 one textarea rule at the end of sp.css. PR1 .tbl-wrap scrolls (tabindex, role=region, aria-label) and td.k shrinks. T1 src/features/theme/links.ts, rejected on save (422 with fields), editor marks aria-invalid and shows Not saved, Publish gated. FT1 .ft-social rows. SF4 gfg grid areas, other themes put the description under the form. SF5 Add to cart is solid brand.
+- Native confirm() gone: src/features/ui/confirmDialog.ts, installed by AdminLayout, forms use data-confirm. Neutral canvas/sunken tokens. Emails: tags in form column, sticky preview, Reset hidden until dirty. footer.test and category-intro.test list nine themes.
+- test:changed 412 passed, check 0 errors, build passed. e2e not run. Not visually checked at 1440 or 390. Check first: /app/products at 1024-1136, /app/footer at 390, /app/emails, a confirm on Pages delete, gfg product page at 390.
+
 ## 2026-12-24 — M8C part C pages and blog on the visual editor, one form system (not committed)
 - /app/pages/<id>/edit and /app/blog/<id>/edit use the shared editor; Title, Slug, Layout, Excerpt, Cover, Publish date and Search & sharing are cards behind a "Page settings" / "Post settings" row. Save posts the form with X-Requested-With: ve-fetch and gets JSON back; `_op` values and validators are unchanged. Owner-admin forms use FormCard, FieldGrid, ActionBar and the `af-` block at the end of sp.css.
 - test:changed 191 passed, check 0 errors, build passed. e2e not run. Not visually checked. Check first after deploy: the pages and posts live preview in the Worker, and e2e c7-pages / c8-blog (old DOM selectors). Mau commits and deploys.

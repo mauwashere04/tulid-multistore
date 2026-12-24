@@ -5,6 +5,10 @@ import EssentialsFork from '../../src/themes/essentials-fork/Footer.astro';
 import DefaultTheme from '../../src/themes/default/Footer.astro';
 import Market from '../../src/themes/market/Footer.astro';
 import Studio from '../../src/themes/studio/Footer.astro';
+import Bloom from '../../src/themes/bloom/Footer.astro';
+import Court from '../../src/themes/court/Footer.astro';
+import Sari from '../../src/themes/sari/Footer.astro';
+import Gfg from '../../src/themes/gfg/Footer.astro';
 import StoreFooterInfo from '../../src/features/storefront/controls/StoreFooterInfo.astro';
 import { buildShellModel, type ShellInput } from '../../src/features/storefront/shell';
 import { footerInfoHtml } from '../../src/features/footer/render';
@@ -45,7 +49,17 @@ const withFooter = (f: FooterSettings = footer) => buildShellModel(input({ foote
 
 const render = async (component: unknown, props: Record<string, unknown>) => (await AstroContainer.create()).renderToString(component as never, { props });
 
-const themes = { essentials: Essentials, 'essentials-fork': EssentialsFork, default: DefaultTheme, market: Market, studio: Studio };
+// Themes whose footer composes <StoreFooterInfo>. GFG draws the same footerInfo with its own markup, so it has its own block below.
+const themes = {
+  essentials: Essentials,
+  'essentials-fork': EssentialsFork,
+  default: DefaultTheme,
+  market: Market,
+  studio: Studio,
+  bloom: Bloom,
+  court: Court,
+  sari: Sari,
+};
 
 describe.each(Object.entries(themes))('%s footer', (_id, Footer) => {
   it('renders the shared footer-info component', async () => {
@@ -103,6 +117,50 @@ describe.each(Object.entries(themes))('%s footer', (_id, Footer) => {
   });
 });
 
+// GFG's footer reads the same shell model (footerInfo) but lays it out itself: a Support column and its own bottom bar.
+describe('gfg footer', () => {
+  it('shows the store\'s about text, contact line, social links and copyright', async () => {
+    const html = await render(Gfg, { model: withFooter() });
+    expect(html).toContain('Hand-made mugs from Cebu.');
+    expect(html).toContain('href="mailto:hello@acme.com"');
+    expect(html).toContain('href="tel:+639171234567"');
+    expect(html).toContain('aria-label="Acme Mugs on Instagram"');
+    expect(html).toContain('aria-label="Acme Mugs on Facebook"');
+    expect(html).toContain('© 2026 Acme Mugs');
+  });
+
+  it('opens each social link in a new tab with noopener, and keeps the merchant footer links', async () => {
+    const html = await render(Gfg, { model: withFooter() });
+    const links = [...html.matchAll(/<a [^>]*aria-label="Acme Mugs on [^"]*"[^>]*>/g)].map((m) => m[0]);
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link).toContain('target="_blank"');
+      expect(link).toContain('rel="noopener"');
+    }
+    expect(html).toContain('href="/pages/privacy"');
+  });
+
+  it('shows no Support column for a store that set no contact or social links', async () => {
+    const html = await render(Gfg, { model: withFooter(DEFAULT_FOOTER) });
+    expect(html).toContain('© 2026 Acme Mugs');
+    for (const absent of ['Support', 'mailto:', 'tel:', 'aria-label="Acme Mugs on']) expect(html, absent).not.toContain(absent);
+  });
+
+  it('falls back to its own plain copyright line when the shell carries no footer info', async () => {
+    const html = await render(Gfg, { model: buildShellModel(input()) });
+    expect(html).toContain('Acme Mugs');
+    expect(html).not.toContain('Hand-made mugs');
+  });
+
+  it('never shows one store\'s links in another store\'s footer', async () => {
+    const other = withFooter({ ...DEFAULT_FOOTER, socials: [{ network: 'tiktok', url: 'https://tiktok.com/@other' }] });
+    const html = await render(Gfg, { model: other });
+    expect(html).toContain('https://tiktok.com/@other');
+    expect(html).not.toContain('instagram.com/acme');
+    expect(html).not.toContain('hello@acme.com');
+  });
+});
+
 describe('StoreFooterInfo', () => {
   it('renders nothing for no info', async () => {
     expect((await render(StoreFooterInfo, { info: null })).trim()).toBe('');
@@ -125,20 +183,27 @@ describe('every theme renders the component', () => {
   const sources = import.meta.glob('/src/themes/*/Footer.astro', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>;
   const layout = import.meta.glob('/src/layouts/Layout.astro', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>;
 
-  it('has exactly five theme footers, and each imports and uses it', () => {
+  it('has exactly nine theme footers: eight import and use the component, gfg draws footerInfo itself', () => {
     const files = Object.keys(sources).sort();
     expect(files).toEqual([
+      '/src/themes/bloom/Footer.astro',
+      '/src/themes/court/Footer.astro',
       '/src/themes/default/Footer.astro',
       '/src/themes/essentials-fork/Footer.astro',
       '/src/themes/essentials/Footer.astro',
+      '/src/themes/gfg/Footer.astro',
       '/src/themes/market/Footer.astro',
+      '/src/themes/sari/Footer.astro',
       '/src/themes/studio/Footer.astro',
     ]);
-    for (const file of files) {
+    for (const file of files.filter((f) => f !== '/src/themes/gfg/Footer.astro')) {
       expect(sources[file], file).toMatch(/import StoreFooterInfo from '\.\.\/\.\.\/features\/storefront\/controls\/StoreFooterInfo\.astro'/);
       expect(sources[file], file).toMatch(/<StoreFooterInfo\b[^>]*info=\{model\.footerInfo\}/);
     }
-    expect(Object.keys(themes)).toHaveLength(5);
+    // GFG has its own layout for the same data: it must still read the shell model's footerInfo, not a copy of the settings.
+    expect(sources['/src/themes/gfg/Footer.astro']).toMatch(/model\.footerInfo/);
+    // The eight component-based themes are exactly the ones the per-theme block above renders.
+    expect(Object.keys(themes)).toHaveLength(8);
   });
 
   it('is fed by Layout.astro from the store\'s own settings, in the shell model', () => {
