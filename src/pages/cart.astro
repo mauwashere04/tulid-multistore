@@ -11,9 +11,11 @@ import { checkoutAvailable, enabledMethods, isMethodAvailable } from '../feature
 import { catalogPath } from '../features/settings/home';
 import { themeFor } from '../themes/resolve';
 import CategoryPills from '../themes/gfg/snippets/CategoryPills.astro';
+import { loadCategoryPills } from '../features/storefront/categoryPills';
 
 // Only the Go Fitness Gear theme gets its designed empty state; every other theme keeps the plain line.
 const isGfg = themeFor(Astro.locals).id === 'gfg';
+const categoryPills = isGfg ? await loadCategoryPills() : [];
 
 // Cart switched off in Settings → browse-only catalog, no cart page.
 if (!(Astro.locals.settings?.cartEnabled ?? true)) return Astro.redirect('/', 302);
@@ -78,7 +80,7 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
         <a href="/products" class="gfg-btn gfg-btn-primary gfg-es-cta">
           Shop best sellers
         </a>
-        <CategoryPills />
+        <CategoryPills pills={categoryPills} />
       </section>
     ) : lines.length === 0 ? (
       <p class="text-muted">

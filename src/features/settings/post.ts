@@ -13,7 +13,7 @@ import { getStoreSettings, setSetting, setPaymentMethodDisabled, setFeatureEnabl
 import { discountCodeFromFields, removeDiscountCode, upsertDiscountCode } from '../discounts/codes';
 import { getSecret, setSecret, vaultReady, type SecretName } from '../secrets/store';
 import { lightningConfigurationError, semanticSearchAvailable, type RuntimeCapabilities } from './availability';
-import { getEmailProvider } from '../email';
+import { getEmailProvider, getPlatformEmailProvider } from '../email';
 import { normalizeTimeZone } from './timeZone';
 import { isWeightUnit } from '../shipping/weight';
 import { onDemandImageDeliveryAvailable } from '../products/image';
@@ -236,7 +236,8 @@ export async function handleSettingsPost(
     await setSetting(tenantDb(), 'email_from_name', String(form.get('email_from_name') ?? '').trim() || null);
     await setSetting(tenantDb(), 'email_notify_to', String(form.get('email_notify_to') ?? '').trim() || null);
     await applySecrets(['resend_api_key']);
-    const ready = provider === 'cloudflare' ? !!env.EMAIL : !!(await getSecret(tenantDb(), 'resend_api_key'));
+    const providerReady = provider === 'cloudflare' ? !!env.EMAIL : !!(await getSecret(tenantDb(), 'resend_api_key'));
+    const ready = providerReady || Boolean(getPlatformEmailProvider());
     await setSetting(tenantDb(), 'email_enabled', requestedEnabled && ready ? null : '0');
     if (requestedEnabled && !ready) {
       validationError =

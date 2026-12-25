@@ -8,11 +8,13 @@ import Layout from '../../layouts/Layout.astro';
 import { catalogPath } from '../settings/home';
 import { themeFor } from '../../themes/resolve';
 import CategoryPills from '../../themes/gfg/snippets/CategoryPills.astro';
+import { loadCategoryPills } from './categoryPills';
 
 // The catalog is at / until the home page is pointed elsewhere.
 const shopHref = catalogPath(Astro.locals.settings?.homePage);
 // Go Fitness Gear only: two 48px buttons (full width on a phone) and the category pills. Other themes keep their own look.
 const isGfg = themeFor(Astro.locals).id === 'gfg';
+const categoryPills = isGfg ? await loadCategoryPills() : [];
 ---
 
 <Layout title="Page not found" description="The page you're looking for doesn't exist.">
@@ -33,7 +35,7 @@ const isGfg = themeFor(Astro.locals).id === 'gfg';
               Search the catalog
             </a>
           </div>
-          <CategoryPills />
+          <CategoryPills pills={categoryPills} />
         </div>
       ) : (
         <div class="mt-10 flex flex-wrap items-center justify-center gap-x-8 gap-y-4">

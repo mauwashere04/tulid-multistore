@@ -1,18 +1,14 @@
 ---
 /**
  * The store's top-level categories as 44px pills, for the pages that would otherwise dead-end (empty cart, search with no
- * results, 404). It reads its own list so those shared pages only have to drop it in. A store with no categories renders
+ * results, 404). The page loads the list so this snippet stays presentation-only. A store with no categories renders
  * nothing.
  */
-import { tenantDb } from '../../../features/tenant/context';
-import { childrenOf, listCategories } from '../../../features/categories/db';
-
 interface Props {
-  limit?: number;
+  pills: { name: string; slug: string }[];
 }
 
-const { limit = 5 } = Astro.props;
-const pills = childrenOf(await listCategories(tenantDb()), null).slice(0, limit);
+const { pills } = Astro.props;
 ---
 
 {

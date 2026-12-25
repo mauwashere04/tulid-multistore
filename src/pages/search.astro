@@ -12,9 +12,11 @@ import Pagination from '../components/Pagination.astro';
 import { normalizeSearchQuery } from '../features/search/query';
 import { addCacheTags, productCacheTags } from '../features/cache/tags';
 import CategoryPills from '../themes/gfg/snippets/CategoryPills.astro';
+import { loadCategoryPills } from '../features/storefront/categoryPills';
 
 // Only the Go Fitness Gear theme gets the bordered 48px search field, its Search button and the category pills.
 const isGfg = themeFor(Astro.locals).id === 'gfg';
+const categoryPills = isGfg ? await loadCategoryPills() : [];
 const ProductCard = themeFor(Astro.locals).components.ProductCard;
 const q = normalizeSearchQuery(Astro.url.searchParams.get('q') ?? '');
 const PAGE_SIZE = 24;
@@ -143,7 +145,7 @@ const fillerCards = fillers.map((product) => buildProductCard(product, cardOptio
         <h2 class="gfg-browse-h" id="gfg-browse-h">
           Browse categories
         </h2>
-        <CategoryPills />
+        <CategoryPills pills={categoryPills} />
         {q && (
           <a href="/products" class="gfg-btn gfg-btn-secondary">
             Shop all

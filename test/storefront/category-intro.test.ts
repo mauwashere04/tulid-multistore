@@ -312,10 +312,10 @@ describe('every theme renders the component', () => {
     expect(source).toMatch(/import CategoryIntro from '\.\.\/\.\.\/features\/storefront\/controls\/CategoryIntro\.astro'/);
     expect(source.match(/<CategoryIntro\b/g)).toHaveLength(1);
     expect(source).toMatch(/<CategoryIntro\s+intro=\{intro\}\s*\/>/);
-    // Not inside a condition, and the only thing the page takes from the theme is its product card.
+    // Not inside a condition, and the only thing the page takes from the theme is its catalog.
     expect(source).not.toMatch(/\{[^{}]*&&\s*<CategoryIntro/);
     expect(source.match(/themeFor\(/g)).toHaveLength(1);
-    expect(source).toMatch(/themeFor\(Astro\.locals\)\.components\.ProductCard/);
+    expect(source).toMatch(/themeFor\(Astro\.locals\)\.components\.Catalog/);
   });
 
   it('is fed from the category itself: the media row, its alt text, banner switch and description', () => {

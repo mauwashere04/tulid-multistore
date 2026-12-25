@@ -24,7 +24,7 @@ describe('the page tree', () => {
   });
 
   it('has the admin at src/pages/app and its API at src/pages/app/api', () => {
-    for (const page of ['index.astro', 'login.astro', 'verify.astro', 'jump.ts', 'orders/index.astro', 'theme.astro']) {
+    for (const page of ['index.astro', 'login.astro', 'verify.astro', 'jump.astro', 'orders/index.astro', 'theme.astro']) {
       expect(existsSync(`${pages}app/${page}`), `src/pages/app/${page}`).toBe(true);
     }
     for (const api of ['products.ts', 'orders/[id].ts', 'theme.ts', 'users.ts']) {

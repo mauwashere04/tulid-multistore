@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contactActions, enhanceContentHtml, faqAccordions } from './contentEnhance';
+import { contactActions, enhanceContentHtml, faqAccordions } from '../../src/themes/gfg/contentEnhance';
 
 // The shape the Go Fitness Gear FAQ page renders to (markdown -> HTML), trimmed.
 const FAQ = [
