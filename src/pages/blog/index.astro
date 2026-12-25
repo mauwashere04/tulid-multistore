@@ -21,6 +21,8 @@ if (outOfRange) {
 
 const posts = await listPublishedPosts(tenantDb(), page);
 const storeName = Astro.locals.settings?.storeName ?? getConfig().storeName;
+// The Go Fitness Gear theme has its own designed "coming soon" block for a store with no posts yet.
+const gfgEmpty = theme.id === 'gfg' && posts.length === 0;
 const layout = normalizePageLayout('wide');
 const layoutStyle = pageLayoutStyle(layout);
 ---
@@ -32,6 +34,18 @@ const layoutStyle = pageLayoutStyle(layout);
 >
   <ContentPage model={{ title: 'Blog', html: '', layout, layoutStyle }} />
   <div data-blog data-page-layout={layout} style={layoutStyle}>
-    <BlogList posts={posts} page={page} totalPages={totalPages} imageBaseUrl={getConfig().images.baseUrl} />
+    {
+      gfgEmpty ? (
+        <section class="gfg-es" data-blog-empty>
+          <p class="gfg-es-title">Guides are coming soon</p>
+          <p class="gfg-es-sub">Training tips and buying guides are on the way. Browse the gear in the meantime.</p>
+          <a href="/products" class="gfg-btn gfg-btn-primary gfg-es-cta">
+            Shop best sellers
+          </a>
+        </section>
+      ) : (
+        <BlogList posts={posts} page={page} totalPages={totalPages} imageBaseUrl={getConfig().images.baseUrl} />
+      )
+    }
   </div>
 </Layout>

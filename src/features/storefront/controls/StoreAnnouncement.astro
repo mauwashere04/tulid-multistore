@@ -17,10 +17,21 @@ interface Props {
   class?: string;
   /** Horizontal and vertical padding when there is no close button. */
   padding?: string;
+  /** Opt-in: split the message on " · " so a theme can hide one segment (the returns note) on a narrow phone. Off = text untouched. */
+  segments?: boolean;
 }
 
-const { announcement: a, class: themeClass = 'bg-brand text-on-brand text-xs tracking-wide', padding = 'px-6 py-2' } =
-  Astro.props;
+const {
+  announcement: a,
+  class: themeClass = 'bg-brand text-on-brand text-xs tracking-wide',
+  padding = 'px-6 py-2',
+  segments = false,
+} = Astro.props;
+
+// Each piece of the message; only a "returns" piece is marked removable, so the offer and the link label always stay.
+const pieces = (a?.text ?? '')
+  .split(segments ? /\s+·\s+/ : /(?!)/)
+  .map((text, i) => ({ text, lead: i > 0, extra: segments && /returns/i.test(text) }));
 
 const style = a
   ? [a.bgColor && `background-color:${a.bgColor}`, a.textColor && `color:${a.textColor}`].filter(Boolean).join(';')
@@ -52,10 +63,14 @@ const relValue = a?.external ? 'noopener noreferrer' : undefined;
           {
             wholeLink ? (
               <a href={a.href} class={linkClass} target={newTab} rel={relValue}>
-                {a.text}
+                {pieces.map((piece) =>
+                  piece.extra ? <span class="gfg-ann-extra">{piece.lead ? ' · ' : ''}{piece.text}</span> : <>{piece.lead ? ' · ' : ''}{piece.text}</>,
+                )}
               </a>
             ) : (
-              a.text
+              pieces.map((piece) =>
+                piece.extra ? <span class="gfg-ann-extra">{piece.lead ? ' · ' : ''}{piece.text}</span> : <>{piece.lead ? ' · ' : ''}{piece.text}</>,
+              )
             )
           }
           {

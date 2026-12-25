@@ -12,6 +12,7 @@ import { menuReferencesFor } from '../navigation/admin';
 import { adminApiPath, adminPath } from '../../config/addressing';
 import Button from '../../components/sp/Button.astro';
 import Dialog from '../../components/sp/Dialog.astro';
+import Alert from '../../components/sp/Alert.astro';
 import CategoryForm from './CategoryForm.astro';
 import type { Category, CategoryOption } from './db';
 import type { CategoryContentFieldsProps } from './contentEditor';
@@ -43,8 +44,16 @@ const openCategory = panel?.category;
 const deleteWarning = openCategory
   ? menuRefs.has(openCategory.id)
     ? 'This category is linked from your navigation. Deleting it hides that link on the storefront. Sub-categories move up to its parent.'
-    : 'Delete this category? Sub-categories move up to its parent.'
+    : 'Sub-categories move up to its parent. Products in it stay in your catalog.'
   : '';
+// C1: the list says what just happened (create, save, delete), as Products does. Errors from create land here too.
+const SAVED_NOTICES: Record<string, string> = {
+  created: 'Category created.',
+  updated: 'Changes saved.',
+  deleted: 'Category deleted.',
+};
+const savedNotice = panel ? null : (SAVED_NOTICES[Astro.url.searchParams.get('saved') ?? ''] ?? null);
+const listError = panel ? null : Astro.url.searchParams.get('error');
 ---
 
 <AdminLayout title="Categories" active="categories">
@@ -61,6 +70,9 @@ const deleteWarning = openCategory
         <Button href={adminPath('/categories/new')} variant={panel ? 'secondary' : 'primary'}>New category</Button>
       </div>
     </div>
+
+    {savedNotice && <Alert tone="success">{savedNotice}</Alert>}
+    {listError && <Alert tone="error">{listError}</Alert>}
 
     <div class="cats">
       <section class="card">
@@ -93,14 +105,14 @@ const deleteWarning = openCategory
                       <Button href={adminPath(`/categories/${c.public_id}/edit`)} variant="secondary" size="sm">Edit</Button>
                       <Dialog
                         id={`del-${c.public_id}`}
-                        title="Delete this category?"
+                        title={`Delete “${c.name}”?`}
                         action={adminApiPath(`/categories/${c.public_id}`)}
                         trigger="Delete"
                         triggerVariant="danger"
                       >
                         {menuRefs.has(c.id)
                           ? 'This category is linked from your navigation. Deleting it hides that link on the storefront. Sub-categories move up to its parent.'
-                          : 'Delete this category? Sub-categories move up to its parent.'}
+                          : 'Sub-categories move up to its parent. Products in it stay in your catalog. This can’t be undone.'}
                       </Dialog>
                     </div>
                   </td>
@@ -145,7 +157,7 @@ const deleteWarning = openCategory
                     </span>
                     <Dialog
                       id="delete-open-category"
-                      title="Delete this category?"
+                      title={openCategory ? `Delete “${openCategory.name}”?` : 'Delete this category?'}
                       action={panel.deleteAction}
                       trigger="Delete"
                       triggerVariant="danger"

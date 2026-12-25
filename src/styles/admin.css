@@ -14,7 +14,6 @@
    Tailwind scans test baselines and docs for class names. */
 @import "tailwindcss" source(none);
 @source "../../src";
-@import "./sp.css";
 
 /* Exclude every theme from THIS compilation's source scan (generated;
    covers all themes, unlike the per-theme files which keep their own). Theme
@@ -30,8 +29,9 @@
   --color-brand-hover: #374151;
   --color-ink: #111827;
   --color-accent: #2563eb;
-  --color-paper: #faf8f4;
-  --color-line: #e7e2d9;
+  /* Neutral, matching the sp canvas/border (audit G13: no cream wells in Admin). */
+  --color-paper: #f9fafb;
+  --color-line: #d1d5db;
   --color-surface: #ffffff;
   --color-muted: #4b5563;
   --color-faint: #6b7280;
@@ -81,6 +81,10 @@
 }
 
 @import "./base.css";
+
+/* The admin design system, imported ONCE and last, so its unlayered rules win
+   ties with base.css (audit G20: AdminLayout used to import it a second time). */
+@import "./sp.css";
 
 /* Entry marker — see the note in global.css. */
 :root {

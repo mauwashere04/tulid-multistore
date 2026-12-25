@@ -5,8 +5,7 @@ import { acceptInvite } from '../../features/auth/users';
 import { audit } from '../../features/auth/audit';
 import { adminPath } from '../../config/addressing';
 import OperatorAuth from '../../components/op/OperatorAuth.astro';
-import { asStoreScreen, operatorInvalidScreen, type OperatorScreen } from '../../features/auth/operatorScreen';
-import { SIGNIN_HEADERS, confirmBody, neutralDocument } from '../../features/auth/signinPages';
+import { asStoreScreen, operatorConfirmScreen, operatorInvalidScreen, type OperatorScreen } from '../../features/auth/operatorScreen';
 
 // GET never signs anyone in. A login link only opens this page, which tells the person to request a code.
 // An invitation shows a confirm button. POST accepts the invitation and sends them to sign in with a code.
@@ -30,26 +29,26 @@ if (Astro.request.method === 'POST') {
 const preview = failed ? null : await readLink(token);
 const login = adminPath('/login');
 const invite = Boolean(preview && preview.k === 'invite');
-let screen: OperatorScreen | null = null;
-let html = '';
-if (!invite) {
-  const tenant = Astro.locals.tenant;
-  const domain = tenant?.hostnames?.[0] || (tenant ? `/s/${tenant.urlSlug || tenant.slug}` : '');
-  const store = tenant?.name && domain ? { name: tenant.name, domain } : undefined;
-  screen = asStoreScreen(operatorInvalidScreen({ loginHref: login }), store);
-} else if (preview && preview.k === 'invite') {
-  html = neutralDocument(
-    'Accept your invitation',
-    confirmBody({
-      heading: 'Accept your invitation',
-      action: adminPath('/verify'),
-      token: token ?? '',
-      summary: `Join as ${preview.r ?? 'staff'} using ${preview.e}. Then sign in with a code and set a password.`,
-      button: 'Accept invitation',
-    }),
-  );
-  for (const [name, value] of Object.entries(SIGNIN_HEADERS)) Astro.response.headers.set(name, value);
-}
+const tenant = Astro.locals.tenant;
+const domain = tenant?.hostnames?.[0] || (tenant ? `/s/${tenant.urlSlug || tenant.slug}` : '');
+const store = tenant?.name && domain ? { name: tenant.name, domain } : undefined;
+Astro.response.headers.set('cache-control', 'no-store');
+Astro.response.headers.set('referrer-policy', 'no-referrer');
+const screen: OperatorScreen =
+  invite && preview
+    ? asStoreScreen(
+        operatorConfirmScreen({
+          title: 'Accept your invitation',
+          heading: 'Accept your invitation',
+          lead: `Join as ${preview.r ?? 'staff'} using ${preview.e}. Then sign in with a code and set a password.`,
+          action: adminPath('/verify'),
+          token: token ?? '',
+          button: 'Accept invitation',
+          pending: 'Accepting…',
+        }),
+        store,
+      )
+    : asStoreScreen(operatorInvalidScreen({ loginHref: login }), store);
 ---
 
-{screen ? <OperatorAuth screen={screen} /> : <Fragment set:html={html} />}
+<OperatorAuth screen={screen} />

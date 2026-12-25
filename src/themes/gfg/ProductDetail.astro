@@ -72,8 +72,14 @@ const firstCategory = model.categories[0];
         type="button"
         data-share
         data-share-title={model.name}
-        class="mt-6 hidden w-fit items-center gap-2 text-xs uppercase tracking-widest text-faint transition hover:text-brand"
+        class="hidden"
       >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="18" cy="5" r="3"></circle>
+          <circle cx="6" cy="12" r="3"></circle>
+          <circle cx="18" cy="19" r="3"></circle>
+          <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"></path>
+        </svg>
         <span data-share-label>Share</span>
       </button>
     </div>
@@ -88,6 +94,35 @@ const firstCategory = model.categories[0];
     )
   }
 </div>
+
+{/* Marks the thumbnail of the picture on screen (aria-current), which the stylesheet rings in the brand colour. */}
+<script is:inline>
+  (function () {
+    var gallery = document.querySelector('.gfg-gallery');
+    var track = gallery && gallery.querySelector('[data-hero-track]');
+    if (!track || !('IntersectionObserver' in window)) return;
+    var thumbs = gallery.querySelectorAll('a[href^="#pi-"]');
+    var mark = function (id) {
+      thumbs.forEach(function (a) {
+        if (a.getAttribute('href') === '#' + id) a.setAttribute('aria-current', 'true');
+        else a.removeAttribute('aria-current');
+      });
+    };
+    var frames = track.querySelectorAll('img[id^="pi-"]');
+    if (frames[0]) mark(frames[0].id);
+    var observer = new IntersectionObserver(
+      function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) mark(entry.target.id);
+        });
+      },
+      { root: track, threshold: 0.6 },
+    );
+    frames.forEach(function (frame) {
+      observer.observe(frame);
+    });
+  })();
+</script>
 
 {
   model.related.length > 0 && (

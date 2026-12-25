@@ -1,7 +1,7 @@
 {
   "id": "court",
   "name": "Court",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "contract": "storefront-1",
   "settings_schema": [
     { "id": "color_brand", "type": "color", "label": "Brand colour", "default": "#C8F03C", "cssVar": "--color-brand" },

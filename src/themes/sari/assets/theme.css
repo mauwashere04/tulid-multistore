@@ -69,6 +69,8 @@
 .th-cat { margin-bottom: 40px; }
 .th-cat-ey { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-muted); }
 .th-cat-h { margin: 8px 0 0; font-size: 40px; }
+/* SF9: shared pages (category, search, cart, 404) mark their h1 .store-title: the theme's display face, spacing kept. */
+.store-title { font-family: var(--font-serif); font-weight: var(--display-weight); text-transform: var(--display-case); letter-spacing: var(--display-track); line-height: 1.05; }
 .th-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 24px; }
 .th-chips a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--color-line); text-decoration: none; color: inherit; background: var(--color-paper); }
 .th-detail { margin-top: 24px; display: grid; gap: 40px; }

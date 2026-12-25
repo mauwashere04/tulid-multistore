@@ -64,7 +64,7 @@ const defaultLine = (field: keyof WordingValues) =>
       <p class="em-tags" role="group" aria-label="Tags available in this email">
         <span class="em-tags-lb">Tags</span>
         {spec.tags.map((tag) => (
-          <code data-tag={tagText(tag.name)} title={tag.description} class="em-tag">{tagText(tag.name)}</code>
+          <button type="button" data-tag={tagText(tag.name)} title={tag.description} aria-label={`Insert ${tagText(tag.name)}: ${tag.description}`} class="em-tag">{tagText(tag.name)}</button>
         ))}
       </p>
       {
@@ -210,16 +210,9 @@ const defaultLine = (field: keyof WordingValues) =>
       render();
     };
     for (const tagEl of form.querySelectorAll('[data-tag]')) {
-      tagEl.setAttribute('role', 'button');
-      tagEl.setAttribute('tabindex', '0');
-      tagEl.classList.add('cursor-pointer', 'hover:bg-gray-200');
+      // A mouse press must not take focus (and the caret) away from the part being edited.
+      tagEl.addEventListener('mousedown', (event) => event.preventDefault());
       tagEl.addEventListener('click', () => insert(tagEl));
-      tagEl.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          insert(tagEl);
-        }
-      });
     }
 
     form.addEventListener('submit', (event) => {

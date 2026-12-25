@@ -150,7 +150,7 @@ test.describe('design round 4', () => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(`${A.origin}/app/products`);
       await mug.getByRole('button', { name: 'Delete', exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'Delete this product?' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: /^Delete “.+”\?$/ })).toBeVisible();
       const deleteWide = await shot(page, 1440);
       const deleteNarrow = await shot(page, 390);
       await page.keyboard.press('Escape');

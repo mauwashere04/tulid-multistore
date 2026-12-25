@@ -1,5 +1,6 @@
 ---
-import { tenantDb } from '../../../features/tenant/context';
+import { currentTenant, tenantDb } from '../../../features/tenant/context';
+import { storeBasePath } from '../../../features/tenant/storeUrl';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { formatPrice, formatDate, getConfig } from '../../../config';
 import { countCustomers, type CustomerSummary } from '../../../features/customers/db';
@@ -104,8 +105,9 @@ function initials(email: string): string {
           reason="People who check out show here, with their orders and total spent."
           action="Copy store link"
           actionHref="/"
+          copyUrl={`${storeBasePath(currentTenant())}/`}
           steps={[
-            { title: 'Share your store link', detail: 'Every checkout creates a customer record', action: 'Copy link', href: '/' },
+            { title: 'Share your store link', detail: 'Every checkout creates a customer record', action: 'Open store', href: '/' },
             { title: 'Add an email sign-up to your theme', detail: 'Collect subscribers before the first sale', action: 'Theme', href: adminPath('/theme') },
           ]}
         >
@@ -127,7 +129,7 @@ function initials(email: string): string {
                   <b>Maria Lopez</b>
                   <p class="s2" style="margin:0">2 orders · last on 2 Nov</p>
                 </div>
-                <b>₱3,540.00</b>
+                <b>{formatPrice(354000)}</b>
               </div>
             </section>
           </div>

@@ -3,7 +3,6 @@ import { tenantDb } from '../../features/tenant/context';
 import Layout from '../../layouts/Layout.astro';
 import {
   getCategoryBySlug,
-  ancestors,
   listCategories,
   childrenOf,
   productsInCategory,
@@ -14,23 +13,17 @@ import { buildProductCard } from '../../features/storefront/productCard';
 import { loadCardExtras } from '../../features/storefront/cardExtras';
 import { getConfig } from '../../config';
 import { orderByClause, parseStoreSortQuery } from '../../features/products/sort';
-import {
-  MAX_PUBLIC_PAGE,
-  paginate,
-  queryHref,
-} from '../../pagination';
-import Pagination from '../../components/Pagination.astro';
-import CatalogSort from '../../features/storefront/controls/CatalogSort.astro';
-import { buildSortModel } from '../../features/storefront/catalog';
-import { catalogPath } from '../../features/settings/home';
+import { MAX_PUBLIC_PAGE, paginate } from '../../pagination';
+import { buildPaginationModel, buildSortModel } from '../../features/storefront/catalog';
 import { addCacheTags, productCacheTags } from '../../features/cache/tags';
 import { getMediaByKey } from '../../features/media/db';
 import { buildCategoryIntro, categorySeoFallbacks } from '../../features/storefront/categoryIntro';
 import CategoryIntro from '../../features/storefront/controls/CategoryIntro.astro';
 import CategoryTile from '../../features/storefront/controls/CategoryTile.astro';
 import { buildCategoryTile } from '../../features/storefront/categoryTile';
+import type { CatalogPageModel } from '../../features/storefront/models';
 
-const ProductCard = themeFor(Astro.locals).components.ProductCard;
+const Catalog = themeFor(Astro.locals).components.Catalog;
 const { slug } = Astro.params;
 const category = slug ? await getCategoryBySlug(tenantDb(), slug) : null;
 
@@ -45,14 +38,11 @@ const { sort, dir } = parseStoreSortQuery(
 const order = orderByClause(sort, dir);
 
 const PAGE_SIZE = 24;
-const [trail, categories, total, imageMedia] = await Promise.all([
-  ancestors(tenantDb(), category.id),
+const [categories, total, imageMedia] = await Promise.all([
   listCategories(tenantDb()),
   countProductsInCategory(tenantDb(), category.id),
-  // The category's image: its media row (the file's size), in THIS store's library. Only read when there is one.
   category.image_key ? getMediaByKey(tenantDb(), category.image_key) : Promise.resolve(null),
 ]);
-// An image whose file is gone is treated as no image, for the banner and for sharing alike.
 const imageKey = imageMedia ? imageMedia.image_key : null;
 const intro = buildCategoryIntro(
   {
@@ -66,15 +56,12 @@ const intro = buildCategoryIntro(
   },
   { baseUrl: getConfig().images.baseUrl, delivery: Astro.locals.settings?.imageDelivery },
 );
-// Search and sharing: the category's own meta fields win; then its description (plain text) and its image.
 const seoFallbacks = categorySeoFallbacks({
   description: category.description,
   imageKey,
   baseUrl: getConfig().images.baseUrl,
 });
 const subcats = childrenOf(categories, category.id);
-// Sub-category tiles: each one's own image (when its file is still in this store's library) and description. A
-// sub-category with no image costs no read; one read per sub-category that has one.
 const tileMedia = await Promise.all(
   subcats.map((c) => (c.image_key ? getMediaByKey(tenantDb(), c.image_key) : Promise.resolve(null))),
 );
@@ -92,8 +79,6 @@ const { page, offset, totalPages } = paginate(
 );
 const products = await productsInCategory(tenantDb(), category.id, PAGE_SIZE, offset, order);
 addCacheTags(Astro.response.headers, productCacheTags(products.map((product) => product.public_id)));
-// Presentation models are built here, where the store's image settings are
-// known; only the first card is the LCP image.
 const cardExtras = await loadCardExtras(tenantDb(), products.map((p) => p.id));
 const cards = products.map((product, i) =>
   buildProductCard(product, {
@@ -101,21 +86,21 @@ const cards = products.map((product, i) =>
     currency: getConfig().currency,
     delivery: Astro.locals.settings?.imageDelivery,
     sizes: '(min-width: 1024px) 352px, calc(50vw - 36px)',
-    // The banner, when there is one, is the page's likely largest image, so the first card is no longer.
     priority: i === 0 && !intro?.banner,
   }, cardExtras.get(product.id)),
 );
 const base = `/categories/${category.slug}`;
-const hrefFor = (p: number) =>
-  queryHref(base, {
-    sort: sort === 'newest' ? undefined : sort,
-    dir: dir === 'desc' ? undefined : dir,
-    page: p > 1 ? p : undefined,
-  });
-const shopHref = catalogPath(
-  Astro.locals.settings?.homePage,
-  (Astro.locals.theme?.sections.length ?? 0) > 0,
-);
+const catalog: CatalogPageModel = {
+  eyebrow: 'Shop',
+  heading: category.name,
+  categories: childrenOf(categories, null).map((item) => ({
+    text: item.name,
+    href: `/categories/${item.slug}`,
+  })),
+  products: cards,
+  sort: buildSortModel(base, sort, dir),
+  pagination: buildPaginationModel(base, page, totalPages, sort, dir),
+};
 ---
 
 <Layout
@@ -128,23 +113,9 @@ const shopHref = catalogPath(
     shareImageKey: category.share_image_key ?? '',
   }}
 >
-  <nav class="mb-4 flex flex-wrap gap-x-2 text-xs uppercase tracking-widest text-faint">
-    <a href={shopHref} class="hover:text-brand">Shop</a>
-    {
-      trail.map((c) => (
-        <span class="flex gap-x-2">
-          <span aria-hidden="true">/</span>
-          <a href={`/categories/${c.slug}`} class="hover:text-brand">
-            {c.name}
-          </a>
-        </span>
-      ))
-    }
-  </nav>
-
-  <h1 class="mb-8 font-serif text-4xl tracking-tight sm:text-5xl">{category.name}</h1>
-
-  <CategoryIntro intro={intro} />
+  <div class="gfg-cat-banner">
+    <CategoryIntro intro={intro} />
+  </div>
 
   {
     tiles.length > 0 && (
@@ -156,17 +127,5 @@ const shopHref = catalogPath(
     )
   }
 
-  <CatalogSort model={buildSortModel(base, sort, dir)} />
-
-  {products.length === 0 && <p class="text-muted">No products in this category yet.</p>}
-
-  <ul class="grid grid-cols-2 gap-x-6 gap-y-12 lg:grid-cols-3">
-    {
-      cards.map((card, i) => (
-        <ProductCard card={card} index={i} />
-      ))
-    }
-  </ul>
-
-  <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} />
+  <Catalog model={catalog} />
 </Layout>

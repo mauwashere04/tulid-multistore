@@ -372,8 +372,8 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
               }
             </div>
             <p class="hint">
-              Replaces the store name in the header. Removing it restores the text name. Saving purges affected
-              storefront pages; a 10-minute TTL bounds a transient purge failure.
+              Replaces the store name in the header. Removing it restores the text name. Changes show on your store
+              within a few minutes.
             </p>
           </form>
 
@@ -426,8 +426,8 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
             }
             <p class="hint">
               Only published pages and active products are listed. If the one you pick is later unpublished or
-              deleted, the home page falls back to the product list rather than breaking. Saving purges affected
-              storefront pages; a 10-minute TTL bounds a transient purge failure.
+              deleted, the home page falls back to the product list rather than breaking. Changes show on your store
+              within a few minutes.
             </p>
             <div class="row">
               <Button type="submit">Save</Button>
@@ -659,7 +659,7 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
                   <span class="hint" style={onDemandImagesReady ? undefined : 'color:var(--sp-warning)'}>
                     {onDemandImagesReady
                       ? 'Responsive AVIF/WebP delivery with automatic format negotiation and original-image fallback.'
-                      : 'Connect an HTTPS R2 custom domain, set IMAGE_BASE_URL, and enable Transformations for the storefront zone.'}
+                      : 'Not set up for this store yet. Ask your platform operator to turn on image transformations.'}
                   </span>
                   {
                     onDemandImagesReady && (
@@ -674,7 +674,7 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
             </fieldset>
             <div class="row">
               <Button type="submit">Save image delivery</Button>
-              <p class="hint">Saving purges affected public pages; a 10-minute TTL bounds a transient purge failure.</p>
+              <p class="hint">Changes show on your store within a few minutes.</p>
             </div>
             <p class="hint">
               This controls delivery. <strong>Optimize images on upload</strong> in General is a separate option that
@@ -757,14 +757,13 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
             </div>
             <div data-email-when="cloudflare" hidden={email.provider !== 'cloudflare'}>
               <Alert tone={emailBindingReady ? 'info' : 'warning'}>
-                Cloudflare email requires a <strong>Workers Paid plan</strong> and an onboarded sender domain (
-                <code>wrangler email sending enable &lt;domain&gt;</code>).
+                Cloudflare email needs a paid Cloudflare plan and a verified sender domain, set up by your platform
+                operator.
                 {
                   !emailBindingReady && (
                     <>
                       {' '}
-                      The <code>send_email</code> binding isn't declared in <code>wrangler.jsonc</code> yet, so nothing
-                      will send until you add it and redeploy.
+                      It is not set up for this store yet, so nothing will send until your platform operator turns it on.
                     </>
                   )
                 }
@@ -824,8 +823,8 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
       <Card title="Search">
         <div class="stack">
           <p class="hint">
-            Keyword search (SQLite FTS5) works out of the box. Switch on semantic search to also match by meaning
-            using Workers AI + Vectorize — applies immediately, no redeploy.
+            Keyword search works out of the box. Switch on semantic search to also match by meaning — it applies
+            immediately.
           </p>
           <div class="row" style="justify-content:space-between;align-items:center">
             <div style="min-width:0;flex:1">
@@ -835,12 +834,12 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
                   <p class="hint">
                     {searchProvider === 'vector'
                       ? 'On — results are ranked by meaning (hybrid with keyword). Reindex after turning on or after bulk product changes.'
-                      : 'Off — using keyword search (FTS5). Turn on to also match by meaning.'}
+                      : 'Off — using keyword search. Turn on to also match by meaning.'}
                   </p>
                 ) : (
                   <p class="hint" style="color:var(--sp-warning)">
-                    Needs the <code>AI</code> + <code>VECTORIZE</code> bindings (declared in <code>wrangler.jsonc</code>
-                    ). Search stays on keyword until they're present.
+                    Not available for this store yet (your platform operator turns it on). Search stays on keyword
+                    until then.
                   </p>
                 )
               }
@@ -891,27 +890,32 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
       </Card>
     </section>
 
-    <section id="build-time">
-      <Card title="Build-time">
-        <div class="stack">
-          <Alert tone="warning">
-            The settings below are <strong>build-time</strong> (kept in code so the template clones cleanly). Change
-            the value shown, then redeploy with <code>npm run deploy</code>.
-          </Alert>
-          <div class="row" style="align-items:flex-start">
-            <img src="/favicon.svg" alt="Current favicon" width="40" height="40" style="width:40px;height:40px;border-radius:8px" />
-            <div>
-              <p style="font-weight:600;margin:0">Favicon</p>
-              <p class="hint">
-                Replace <code>public/favicon.svg</code> and regenerate <code>public/favicon.ico</code> for clients
-                that still request the legacy icon.
-              </p>
-            </div>
-          </div>
-        </div>
+    <section id="favicon">
+      <Card title="Favicon">
+        <p class="hint">
+          Your store icon is set in <a href={adminPath('/seo')} class="underline">SEO</a>, where you can pick
+          it from Media.
+        </p>
       </Card>
     </section>
   </SettingsShell>
+
+  <script is:inline>
+    // G7: this page has one Save per card. Only a card with unsaved changes shows its Save as the primary
+    // (amber) button; the rest read as secondary. Without JS every Save stays primary, as before.
+    (function () {
+      var editable = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]), select, textarea';
+      document.querySelectorAll('form[method="POST"]').forEach(function (form) {
+        if (form.hasAttribute('data-reindex-form') || !form.querySelector(editable)) return;
+        var save = form.querySelector('button[type="submit"].btn-p');
+        if (!save) return;
+        save.classList.replace('btn-p', 'btn-s');
+        var mark = function () { save.classList.replace('btn-s', 'btn-p'); };
+        form.addEventListener('input', mark, { once: true });
+        form.addEventListener('change', mark, { once: true });
+      });
+    })();
+  </script>
 
   <script is:inline>
     (function () {

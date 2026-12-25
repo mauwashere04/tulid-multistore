@@ -9,7 +9,6 @@ import { adminPath } from '../config/addressing';
 import Alert from '../components/sp/Alert.astro';
 import Button from '../components/sp/Button.astro';
 import '../styles/admin.css';
-import '../styles/sp.css';
 
 type Section =
   | 'dashboard'
@@ -119,7 +118,7 @@ const icon: Record<Section, string> = {
   <body class="bg-paper text-ink antialiased">
     <div class="app">
       <input type="checkbox" id="admin-nav" data-admin-nav-toggle class="vh" />
-      <aside class="side">
+      <aside class="side" id="admin-side" aria-label="Admin menu">
         <a class="brand" href={adminPath()}>
           <span class="mk" aria-hidden="true">
             <svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 4.5 4h15L21 9"></path><path d="M3 9h18v1.5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"></path><path d="M5 13v8h14v-8"></path></svg>
@@ -181,7 +180,7 @@ const icon: Record<Section, string> = {
       </aside>
       <div class="main">
         <header class="top">
-          <label for="admin-nav" class="ibtn menu" aria-label="Open menu">
+          <label for="admin-nav" class="ibtn menu" aria-label="Open menu" data-admin-nav-button>
             <svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
           </label>
           <span class="ttl">{currentLabel}</span>
@@ -251,6 +250,64 @@ const icon: Record<Section, string> = {
       import { installConfirmHandlers } from '../features/ui/confirmDialog';
       // One styled confirmation for every [data-confirm] form or button (replaces native window.confirm()).
       installConfirmHandlers();
+
+      // G9: the phone/tablet drawer. Without JS it is a CSS checkbox toggle; with JS it behaves as a modal dialog: the
+      // menu button is a real button (aria-expanded), focus moves into the drawer, the page behind is inert and does not
+      // scroll, and Esc or a tap outside closes it and returns focus to the button.
+      const navToggle = document.querySelector<HTMLInputElement>('#admin-nav');
+      const navButton = document.querySelector<HTMLElement>('[data-admin-nav-button]');
+      const side = document.querySelector<HTMLElement>('#admin-side');
+      const content = document.querySelector<HTMLElement>('.main > .content');
+      const drawerMedia = window.matchMedia('(max-width: 1023px)');
+      if (navToggle && navButton && side) {
+        navButton.setAttribute('role', 'button');
+        navButton.setAttribute('tabindex', '0');
+        navButton.setAttribute('aria-controls', 'admin-side');
+        navButton.setAttribute('aria-expanded', 'false');
+        navToggle.tabIndex = -1;
+        navToggle.setAttribute('aria-hidden', 'true');
+        const sync = () => {
+          const open = navToggle.checked && drawerMedia.matches;
+          navButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+          navButton.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+          if (open) {
+            side.setAttribute('role', 'dialog');
+            side.setAttribute('aria-modal', 'true');
+          } else {
+            side.removeAttribute('role');
+            side.removeAttribute('aria-modal');
+          }
+          if (content) content.inert = open;
+          document.documentElement.style.overflow = open ? 'hidden' : '';
+        };
+        const setOpen = (open: boolean, restoreFocus = true) => {
+          navToggle.checked = open;
+          sync();
+          if (open) side.querySelector<HTMLElement>('a, button')?.focus();
+          else if (restoreFocus) navButton.focus();
+        };
+        navButton.addEventListener('click', (event) => {
+          event.preventDefault();
+          setOpen(!navToggle.checked);
+        });
+        navButton.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            setOpen(!navToggle.checked);
+          }
+        });
+        navToggle.addEventListener('change', sync);
+        document.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape' && navToggle.checked && drawerMedia.matches) setOpen(false);
+        });
+        document.addEventListener('click', (event) => {
+          if (!navToggle.checked || !drawerMedia.matches || !(event.target instanceof Node)) return;
+          if (side.contains(event.target) || navButton.contains(event.target)) return;
+          setOpen(false, false);
+        });
+        drawerMedia.addEventListener('change', sync);
+        sync();
+      }
       const button = document.querySelector<HTMLButtonElement>('#admin-account');
       const menu = document.querySelector<HTMLElement>('#admin-account-menu');
       if (button && menu) {

@@ -150,7 +150,7 @@ describe('favicon', () => {
 
 // ── where the head comes from ───────────────────────────────────────────────────────────────────────────────────
 
-describe('one shared head for all five themes', () => {
+describe('one shared head for every theme', () => {
   const sources = import.meta.glob('/src/{layouts,themes}/**/*.{astro,ts}', { eager: true, query: '?raw', import: 'default' }) as Record<
     string,
     string
@@ -169,7 +169,9 @@ describe('one shared head for all five themes', () => {
 
   it("is not written by any theme, so a theme can never bypass the owner's SEO settings or the noindex switch", () => {
     expect(themeFiles.length).toBeGreaterThan(20);
-    expect(themeFiles.filter((f) => /\/Header\.astro$/.test(f))).toHaveLength(5);
+    const packaged = Object.keys(import.meta.glob('/src/themes/*/theme.json')).map((f) => f.replace('theme.json', 'Header.astro'));
+    expect(packaged.length).toBeGreaterThan(0);
+    expect(themeFiles.filter((f) => /\/Header\.astro$/.test(f))).toEqual(expect.arrayContaining(packaged));
     const owners = themeFiles.filter((f) =>
       /<title[\s>]|rel=["']canonical|property=["']og:|name=["']twitter:|name=["']description["']|name=["']robots["']|rel=["'](shortcut )?icon["']|apple-touch-icon|SeoHead|buildHead/.test(
         sources[f],

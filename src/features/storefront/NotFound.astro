@@ -1,0 +1,56 @@
+---
+/**
+ * The themed "Page not found" page. Rendered for unmatched routes (src/pages/404.astro) and by every storefront route
+ * whose row is missing (product, category, page, blog post), so a shopper never sees a bare "Not found" (audit SF8).
+ * The route that renders it sets the 404 status and no-store in its own frontmatter, before anything streams.
+ */
+import Layout from '../../layouts/Layout.astro';
+import { catalogPath } from '../settings/home';
+import { themeFor } from '../../themes/resolve';
+import CategoryPills from '../../themes/gfg/snippets/CategoryPills.astro';
+
+// The catalog is at / until the home page is pointed elsewhere.
+const shopHref = catalogPath(Astro.locals.settings?.homePage);
+// Go Fitness Gear only: two 48px buttons (full width on a phone) and the category pills. Other themes keep their own look.
+const isGfg = themeFor(Astro.locals).id === 'gfg';
+---
+
+<Layout title="Page not found" description="The page you're looking for doesn't exist.">
+  <section class="reveal mx-auto max-w-xl py-16 text-center sm:py-24">
+    <p class="text-xs uppercase tracking-[0.25em] text-muted">Error 404</p>
+    <h1 class="store-title mt-3 font-serif text-5xl tracking-tight sm:text-6xl">Page not found</h1>
+    <p class="mx-auto mt-5 max-w-md text-sm text-muted">
+      The page you're looking for moved, sold out, or never existed.
+    </p>
+    {
+      isGfg ? (
+        <div class="gfg-es mt-6" style="padding-bottom:0">
+          <div class="gfg-es-actions">
+            <a href={shopHref} class="gfg-btn gfg-btn-primary">
+              Back to shop
+            </a>
+            <a href="/search" class="gfg-btn gfg-btn-secondary">
+              Search the catalog
+            </a>
+          </div>
+          <CategoryPills />
+        </div>
+      ) : (
+        <div class="mt-10 flex flex-wrap items-center justify-center gap-x-8 gap-y-4">
+          <a
+            href={shopHref}
+            class="rounded-md bg-brand px-5 py-2.5 text-xs font-medium uppercase tracking-wider text-on-brand transition hover:bg-brand-hover"
+          >
+            Back to shop
+          </a>
+          <a
+            href="/search"
+            class="border-b border-transparent pb-0.5 text-xs uppercase tracking-widest text-muted transition hover:border-brand hover:text-brand"
+          >
+            Search the catalog
+          </a>
+        </div>
+      )
+    }
+  </section>
+</Layout>

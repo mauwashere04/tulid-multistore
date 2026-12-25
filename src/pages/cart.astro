@@ -9,6 +9,11 @@ import { stripeDestination } from '../features/shipping/destination';
 import ProductImage from '../features/products/ProductImage.astro';
 import { checkoutAvailable, enabledMethods, isMethodAvailable } from '../features/payments';
 import { catalogPath } from '../features/settings/home';
+import { themeFor } from '../themes/resolve';
+import CategoryPills from '../themes/gfg/snippets/CategoryPills.astro';
+
+// Only the Go Fitness Gear theme gets its designed empty state; every other theme keeps the plain line.
+const isGfg = themeFor(Astro.locals).id === 'gfg';
 
 // Cart switched off in Settings → browse-only catalog, no cart page.
 if (!(Astro.locals.settings?.cartEnabled ?? true)) return Astro.redirect('/', 302);
@@ -55,7 +60,7 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
 ---
 
 <Layout title="Cart">
-  <h1 class="mb-10 font-serif text-4xl tracking-tight">Your cart</h1>
+  <h1 class="store-title mb-10 font-serif text-4xl tracking-tight">Your cart</h1>
 
   {
     error && (
@@ -66,7 +71,16 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
   }
 
   {
-    lines.length === 0 ? (
+    lines.length === 0 && isGfg ? (
+      <section class="gfg-es" data-cart-empty>
+        <p class="gfg-es-title">Your cart is empty</p>
+        <p class="gfg-es-sub">Find gear for strength, yoga, cardio, boxing, and recovery.</p>
+        <a href="/products" class="gfg-btn gfg-btn-primary gfg-es-cta">
+          Shop best sellers
+        </a>
+        <CategoryPills />
+      </section>
+    ) : lines.length === 0 ? (
       <p class="text-muted">
         Your cart is empty.{' '}
         <a href={shopHref} class="border-b border-brand text-brand">

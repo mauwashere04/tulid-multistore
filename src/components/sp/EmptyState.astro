@@ -11,9 +11,11 @@ interface Props {
   reason: string;
   action: string;
   actionHref?: string;
+  /** O2: when set, the main action COPIES this store-relative URL (made absolute in the browser) instead of opening it. */
+  copyUrl?: string;
   steps?: Step[];
 }
-const { title, reason, action, actionHref, steps = [] } = Astro.props;
+const { title, reason, action, actionHref, copyUrl, steps = [] } = Astro.props;
 const hasSample = Astro.slots.has('sample');
 ---
 <section class="card">
@@ -34,7 +36,16 @@ const hasSample = Astro.slots.has('sample');
       </div>
       <h2>{title}</h2>
       <p>{reason}</p>
-      <div class="empty-acts"><Button href={actionHref}>{action}</Button></div>
+      <div class="empty-acts">
+        {copyUrl ? (
+          <button type="button" class="btn btn-p" data-copy-url={copyUrl} data-copy-label={action}>
+            <span data-copy-text>{action}</span>
+          </button>
+        ) : (
+          <Button href={actionHref}>{action}</Button>
+        )}
+        {copyUrl && <span class="vh" role="status" aria-live="polite" data-copy-status></span>}
+      </div>
       {
         steps.length > 0 && (
           <ol class="steps">
@@ -58,3 +69,25 @@ const hasSample = Astro.slots.has('sample');
     {hasSample && <div class="empty-sample"><slot name="sample" /></div>}
   </div>
 </section>
+
+<script>
+  // Copy needs JS by nature; without it the button does nothing harmful and the steps below still link out.
+  document.addEventListener('click', async (event) => {
+    const button = (event.target as HTMLElement)?.closest<HTMLElement>('.empty-acts [data-copy-url]');
+    if (!button) return;
+    const url = new URL(button.dataset.copyUrl!, location.origin).href;
+    const text = button.querySelector<HTMLElement>('[data-copy-text]');
+    const status = button.parentElement?.querySelector<HTMLElement>('[data-copy-status]');
+    try {
+      await navigator.clipboard.writeText(url);
+      if (text) text.textContent = 'Copied';
+      if (status) status.textContent = `Store link copied: ${url}`;
+      setTimeout(() => {
+        if (text) text.textContent = button.dataset.copyLabel ?? '';
+      }, 1500);
+    } catch {
+      // Clipboard blocked: open the store instead of claiming a copy that did not happen.
+      window.open(url, '_blank', 'noopener');
+    }
+  });
+</script>

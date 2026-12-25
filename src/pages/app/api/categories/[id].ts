@@ -35,7 +35,7 @@ export const POST: APIRoute = async ({ request, params, redirect, cookies }) => 
   if (String(form.get('_action')) === 'delete') {
     await deleteCategory(tenantDb(), id);
     await purgeCacheTags([CACHE_TAG.catalog]);
-    return redirect(adminPath('/categories'), 303);
+    return redirect(adminPath('/categories?saved=deleted'), 303);
   }
 
   const fail = (msg: string) =>
@@ -102,5 +102,5 @@ export const POST: APIRoute = async ({ request, params, redirect, cookies }) => 
   if (gone.length > 0) {
     return fail(`The ${gone.join(' and ')} ${gone.length > 1 ? 'are' : 'is'} no longer in your media library. The rest was saved.`);
   }
-  return redirect(adminPath('/categories'), 303);
+  return redirect(adminPath('/categories?saved=updated'), 303);
 };

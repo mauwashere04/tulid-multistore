@@ -155,5 +155,28 @@ const postsJob = requestedJob?.kind === 'posts' ? requestedJob : await latestJob
         }
       </Card>
     </div>
+    <div id="shopify-blog-json-import">
+      <Card title="Blog import from JSON">
+        <form method="POST" action={action} class="stack">
+          <SearchableSelect id="blog-json-slug" name="slug" label="Store" required options={options} value={picked(posted.blogSlug)} searchLabel="Search stores" hint="Choose a store this Worker serves." />
+          <label class="stack" for="blog-json-text">
+            Article JSON
+            <textarea id="blog-json-text" name="json" rows="10" required>{posted.blogJson}</textarea>
+          </label>
+          <div class="ph acts">
+            <Button type="submit" variant="secondary" name="action" value="dry_run_blog_json">Dry run</Button>
+            <Button type="submit" name="action" value="apply_blog_json">Import posts</Button>
+            {
+              posted.blogResult && posted.blogResult.next !== null && (
+                <>
+                  <input type="hidden" name="start" value={posted.blogResult.next} />
+                  <Button type="submit" name="action" value="continue_blog_json">Continue</Button>
+                </>
+              )
+            }
+          </div>
+        </form>
+      </Card>
+    </div>
   </div>
 </PlatformLayout>

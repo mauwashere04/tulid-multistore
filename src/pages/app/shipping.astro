@@ -238,7 +238,7 @@ const label = (path: string) => `af-cap ${path}`;
       </p>
     </div>
     <div class="acts">
-      <a href="/cart" class="af-link">View cart checkout &rarr;</a>
+      <a href="/cart" class="btn btn-s" style="white-space:nowrap">View cart checkout&nbsp;&rarr;</a>
     </div>
   </div>
 
@@ -264,15 +264,14 @@ const label = (path: string) => `af-cap ${path}`;
   )}
   {prepopulated && (
     <div class="mb-6 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-      This store still uses the shipping configuration from <code class="text-xs">store.config.ts</code>,
-      which allows things the editor does not. The problems are marked below — fix them, then save
-      to take ownership in Admin.
+      This store still uses its starting shipping setup, which allows things this page does not. The
+      problems are marked below — fix them, then save to manage shipping here from now on.
     </div>
   )}
   {isFirstSave && !prepopulated && (
     <p class="mb-6 rounded-md border border-line bg-white/60 px-4 py-3 text-sm text-gray-600">
-      Shipping currently comes from <code class="text-xs">store.config.ts</code>. Saving here moves
-      ownership to Admin — from then on this page is the source of truth.
+      Shipping currently uses your store's starting setup. Once you save here, this page is where
+      shipping is managed.
     </p>
   )}
 
@@ -321,9 +320,9 @@ const label = (path: string) => `af-cap ${path}`;
             />
           </label>
           <div class="flex gap-3">
-            <button name="_action" value={`move_zone:${zone.token}:up`} class="af-link" disabled={zoneIndex === 0}>Up</button>
-            <button name="_action" value={`move_zone:${zone.token}:down`} class="af-link" disabled={zoneIndex === model.zones.length - 1}>Down</button>
-            <button name="_action" value={`remove_zone:${zone.token}`} class="af-link af-link-d">Remove zone</button>
+            <button name="_action" value={`move_zone:${zone.token}:up`} class="btn btn-s btn-sm" disabled={zoneIndex === 0} aria-label={`Move ${zone.name || "zone"} up`}>Up</button>
+            <button name="_action" value={`move_zone:${zone.token}:down`} class="btn btn-s btn-sm" disabled={zoneIndex === model.zones.length - 1} aria-label={`Move ${zone.name || "zone"} down`}>Down</button>
+            <button name="_action" value={`remove_zone:${zone.token}`} class="btn btn-d btn-sm">Remove zone</button>
           </div>
         </div>
         {errorsFor(errors, zoneIndex).map((e) => (
@@ -406,7 +405,7 @@ const label = (path: string) => `af-cap ${path}`;
                 <button
                   name="_action"
                   value={`remove_rate:${zone.token}:${rate.token}`}
-                  class="af-link af-link-d ml-auto"
+                  class="btn btn-d btn-sm ml-auto"
                 >
                   Remove rate
                 </button>
@@ -461,7 +460,7 @@ const label = (path: string) => `af-cap ${path}`;
                       <button
                         name="_action"
                         value={`remove_band:${zone.token}:${rate.token}:${band.token}`}
-                        class="af-link af-link-d pb-1"
+                        class="btn btn-d btn-sm"
                       >
                         Remove
                       </button>
@@ -473,7 +472,7 @@ const label = (path: string) => `af-cap ${path}`;
                   <button
                     name="_action"
                     value={`add_band:${zone.token}:${rate.token}`}
-                    class="af-link"
+                    class="btn btn-s btn-sm self-start"
                   >
                     + Add band
                   </button>
@@ -484,13 +483,16 @@ const label = (path: string) => `af-cap ${path}`;
           <button
             name="_action"
             value={`add_rate:${zone.token}`}
-            class="af-link"
+            class="btn btn-s btn-sm self-start"
           >
             + Add rate
           </button>
         </div>
       </FormCard>
     ))}
+
+    {/* S1: adding a zone sits under the last zone, not beside Save in the bar. */}
+    <button name="_action" value="add_zone" class="btn btn-s self-start">+ Add zone</button>
 
     <p class="af-help">
       Stripe shows the rates for the country chosen in the cart; the final address is confirmed
@@ -502,9 +504,7 @@ const label = (path: string) => `af-cap ${path}`;
       saveName="_action"
       saveValue={parsed.status === 'invalid' ? 'replace' : 'save'}
       savePrimary
-    >
-      <button name="_action" value="add_zone" class="btn btn-s">+ Add zone</button>
-    </ActionBar>
+    />
   </form>
   </div>
 </AdminLayout>

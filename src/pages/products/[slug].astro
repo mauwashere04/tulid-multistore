@@ -6,6 +6,7 @@ import { loadProductDetail } from '../../features/storefront/productDetail';
 import { getConfig } from '../../config';
 import { storeBasePath, storeOrigin } from '../../features/tenant/storeUrl';
 import { addCacheTags, productCacheTags } from '../../features/cache/tags';
+import NotFound from '../../features/storefront/NotFound.astro';
 
 const ProductDetail = themeFor(Astro.locals).components.ProductDetail;
 const loaded = await loadProductDetail(tenantDb(), {
@@ -23,22 +24,25 @@ const loaded = await loadProductDetail(tenantDb(), {
 
 // Status, metadata, JSON-LD, and cache tagging stay with the route: none of
 // them is a presentation decision, and all of them are easy to break silently.
-if (loaded.status === 'not_found') {
-  return new Response('Not found', { status: 404 });
-}
-
-const { model, purchase, seo } = loaded;
-addCacheTags(Astro.response.headers, productCacheTags(loaded.cacheTagIds));
-if (loaded.backfillRelated) {
-  // After the response is sent, so the shopper never waits on it.
-  Astro.locals.cfContext?.waitUntil(loaded.backfillRelated());
+const found = loaded.status === 'not_found' ? null : loaded;
+if (!found) {
+  // The themed 404 page, not a bare "Not found" (audit SF8).
+  Astro.response.status = 404;
+  Astro.response.headers.set('cache-control', 'no-store');
+} else {
+  addCacheTags(Astro.response.headers, productCacheTags(found.cacheTagIds));
+  if (found.backfillRelated) {
+    // After the response is sent, so the shopper never waits on it.
+    Astro.locals.cfContext?.waitUntil(found.backfillRelated());
+  }
 }
 ---
 
-<Layout title={seo.title} description={seo.description ?? undefined} image={seo.imagePath} seo={seo.item} ogType="product">
-  <ProductDetail model={model} purchase={purchase} />
+{!found ? <NotFound /> : (
+<Layout title={found.seo.title} description={found.seo.description ?? undefined} image={found.seo.imagePath} seo={found.seo.item} ogType="product">
+  <ProductDetail model={found.model} purchase={found.purchase} />
 
-  <script is:inline type="application/ld+json" set:html={seo.jsonLd} />
+  <script is:inline type="application/ld+json" set:html={found.seo.jsonLd} />
 
   {/* Live price + hero image: reflect the chosen variant + checked add-ons. No-JS
       still works — the server computes the real price in cart/checkout, and the
@@ -199,3 +203,4 @@ if (loaded.backfillRelated) {
     }
   </script>
 </Layout>
+)}

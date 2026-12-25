@@ -1,0 +1,30 @@
+---
+/**
+ * The store's top-level categories as 44px pills, for the pages that would otherwise dead-end (empty cart, search with no
+ * results, 404). It reads its own list so those shared pages only have to drop it in. A store with no categories renders
+ * nothing.
+ */
+import { tenantDb } from '../../../features/tenant/context';
+import { childrenOf, listCategories } from '../../../features/categories/db';
+
+interface Props {
+  limit?: number;
+}
+
+const { limit = 5 } = Astro.props;
+const pills = childrenOf(await listCategories(tenantDb()), null).slice(0, limit);
+---
+
+{
+  pills.length > 0 && (
+    <ul class="gfg-pills">
+      {pills.map((category) => (
+        <li>
+          <a class="gfg-pill" href={`/categories/${category.slug}`}>
+            {category.name}
+          </a>
+        </li>
+      ))}
+    </ul>
+  )
+}

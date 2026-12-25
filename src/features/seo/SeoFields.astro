@@ -87,7 +87,7 @@ const shownUrl = (() => {
         aria-invalid={errors.title ? 'true' : undefined}
         class="in"
       />
-      <p class="af-help">
+      <p class="af-help af-help-row">
         <span class={errors.title ? 'af-err' : undefined}>
           {errors.title ?? `Up to ${TITLE_MAX} characters. Used exactly as typed; empty uses the name in your title format.`}
         </span>
@@ -105,7 +105,7 @@ const shownUrl = (() => {
         data-seo-description
         aria-invalid={errors.description ? 'true' : undefined}
         class="af-textarea">{description}</textarea>
-      <p class="af-help">
+      <p class="af-help af-help-row">
         <span class={errors.description ? 'af-err' : undefined}>
           {errors.description ?? `Up to ${DESCRIPTION_MAX} characters. Empty uses the first ${DESCRIPTION_MAX} of the text.`}
         </span>

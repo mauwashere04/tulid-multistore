@@ -1,13 +1,21 @@
 ---
 import { tenantDb } from '../../../features/tenant/context';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
-import { listPages } from '../../../features/pages/db';
+import { countPages, listPagesPage } from '../../../features/pages/db';
 import { menuReferencesFor } from '../../../features/navigation/admin';
 import { adminApiPath, adminPath } from '../../../config/addressing';
+import { paginate, queryHref } from '../../../pagination';
+import Badge from '../../../components/sp/Badge.astro';
+import Button from '../../../components/sp/Button.astro';
+import EmptyState from '../../../components/sp/EmptyState.astro';
 
-const pages = await listPages(tenantDb());
+// PG1: the same card + table + row buttons as Products, paged in SQL so a long list never loads whole.
+const PAGE_SIZE = 25;
+const total = await countPages(tenantDb());
+const { page, offset, totalPages } = paginate(Astro.url.searchParams, total, PAGE_SIZE);
+const pages = await listPagesPage(tenantDb(), PAGE_SIZE, offset);
 // Deleting a page that a menu links to silently shrinks the storefront nav.
-// One bounded query for the whole list, so say so before it happens.
+// One bounded query for the shown rows, so say so before it happens.
 const menuRefs = await menuReferencesFor(
   tenantDb(),
   'page',
@@ -15,103 +23,99 @@ const menuRefs = await menuReferencesFor(
 );
 const dateFmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
 const formatDate = (iso: string) => dateFmt.format(new Date(`${iso.replace(' ', 'T')}Z`));
+const hrefFor = (p: number) => queryHref(adminPath('/pages'), { page: p > 1 ? p : undefined });
+const from = total === 0 ? 0 : offset + 1;
+const to = offset + pages.length;
 ---
 
 <AdminLayout title="Pages" active="pages">
   <div class="ph">
     <div>
       <h1 id="pages">Pages</h1>
+      <p class="sub">
+        {total === 0 ? 'About, shipping, returns and policy pages for your store' : `${total} page${total === 1 ? '' : 's'}`}
+      </p>
     </div>
     <div class="acts">
-      <a href={adminPath('/pages/new')} class="btn btn-p">New page</a>
+      <Button href={adminPath('/pages/new')}>New page</Button>
     </div>
   </div>
 
   {
-    pages.length === 0 ? (
-      <p class="py-12 text-center text-sm text-gray-500">
-        No pages yet. Create one for About, Shipping, Returns, or Privacy, then add it to your
-        {' '}
-        <a href={adminPath('/navigation')} class="underline hover:text-brand">
-          navigation
-        </a>{' '}
-        so shoppers can find it.
-      </p>
+    total === 0 ? (
+      <EmptyState
+        title="No pages yet"
+        reason="Create one for About, Shipping, Returns or Privacy, then add it to your navigation so shoppers can find it."
+        action="New page"
+        actionHref={adminPath('/pages/new')}
+        steps={[
+          { title: 'Write the page', detail: 'Title, text and sections in the visual editor', action: 'New page', href: adminPath('/pages/new') },
+          { title: 'Link it from a menu', detail: 'Header or footer navigation', action: 'Navigation', href: adminPath('/navigation') },
+        ]}
+      />
     ) : (
-      <div class="sm:overflow-x-auto">
-        <table class="admin-table w-full text-left text-sm sm:min-w-[40rem]">
-          <thead>
-            <tr class="border-b border-line af-th">
-              <th class="py-3 pr-4 font-normal">Title</th>
-              <th class="py-3 pr-4 font-normal">URL</th>
-              <th class="py-3 pr-4 font-normal">Status</th>
-              <th class="py-3 pr-4 font-normal">Updated</th>
-              <th class="py-3 text-right font-normal">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {pages.map((page) => (
-              <tr class="border-b border-line">
-                <td class="py-3 pr-4">
-                  <a href={adminPath(`/pages/${page.public_id}/edit`)} class="font-medium hover:text-brand">
-                    {page.title}
-                  </a>
-                </td>
-                <td data-label="URL" class="py-3 pr-4 text-gray-500">/pages/{page.slug}</td>
-                <td data-label="Status" class="py-3 pr-4">
-                  {page.published ? (
-                    <span class="text-gray-600">Published</span>
-                  ) : (
-                    <span class="text-gray-400">Draft</span>
-                  )}
-                </td>
-                <td data-label="Updated" class="py-3 pr-4 text-gray-500">
-                  {formatDate(page.updated_at)}
-                </td>
-                <td class="py-3 text-right">
-                  <span class="inline-flex items-center gap-3">
-                    {page.published !== 0 && (
-                      <a
-                        href={`/pages/${page.slug}`}
-                        target="_blank"
-                        rel="noopener"
-                        class="af-link"
-                      >
-                        View
-                      </a>
-                    )}
-                    <a
-                      href={adminPath(`/pages/${page.public_id}/edit`)}
-                      class="af-link"
-                    >
-                      Edit
-                    </a>
-                    <form
-                      method="POST"
-                      action={adminApiPath(`/pages/${page.public_id}`)}
-                      data-confirm={
-                        menuRefs.has(page.id)
-                          ? 'This page is linked from your navigation. Deleting it hides that link on the storefront. Continue?'
-                          : 'Delete this page?'
-                      }
-                      data-confirm-title="Delete page"
-                      data-confirm-label="Delete"
-                    >
-                      <input type="hidden" name="_action" value="delete" />
-                      <button
-                        type="submit"
-                        class="af-link af-link-d"
-                      >
-                        Delete
-                      </button>
-                    </form>
-                  </span>
-                </td>
+      <section class="card">
+        <div class="card-h">
+          <h2>All pages</h2>
+        </div>
+        <div class="tbl-wrap" tabindex="0" role="region" aria-label="Pages table">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>Title</th>
+                <th>Status</th>
+                <th class="desk">Updated</th>
+                <th><span class="vh">Actions</span></th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {pages.map((p) => (
+                <tr>
+                  <td class="k">
+                    <div class="nm">
+                      <a class="rl" href={adminPath(`/pages/${p.public_id}/edit`)}>{p.title}</a>
+                      <span class="s2">/pages/{p.slug}</span>
+                    </div>
+                  </td>
+                  <td class="st">{p.published ? <Badge tone="ok">Published</Badge> : <Badge>Draft</Badge>}</td>
+                  <td class="desk s2">{formatDate(p.updated_at)}</td>
+                  <td class="acts">
+                    <div class="row-actions">
+                      {p.published !== 0 && (
+                        <Button href={`/pages/${p.slug}`} variant="ghost" size="sm" target="_blank" rel="noopener">View</Button>
+                      )}
+                      <Button href={adminPath(`/pages/${p.public_id}/edit`)} variant="ghost" size="sm">Edit</Button>
+                      <form
+                        method="POST"
+                        action={adminApiPath(`/pages/${p.public_id}`)}
+                        data-confirm={
+                          menuRefs.has(p.id)
+                            ? 'This page is linked from your navigation. Deleting it hides that link on the storefront. This can’t be undone.'
+                            : 'This removes the page from your store. This can’t be undone.'
+                        }
+                        data-confirm-title={`Delete “${p.title}”?`}
+                        data-confirm-label="Delete"
+                      >
+                        <input type="hidden" name="_action" value="delete" />
+                        <Button type="submit" variant="danger" size="sm">Delete</Button>
+                      </form>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {totalPages > 1 && (
+          <div class="pager">
+            <p class="s2">Showing {from}–{to} of {total} pages</p>
+            <div class="btns">
+              {page > 1 ? <Button href={hrefFor(page - 1)} variant="secondary" size="sm">Previous</Button> : <Button variant="secondary" size="sm" disabled>Previous</Button>}
+              {page < totalPages ? <Button href={hrefFor(page + 1)} variant="secondary" size="sm">Next</Button> : <Button variant="secondary" size="sm" disabled>Next</Button>}
+            </div>
+          </div>
+        )}
+      </section>
     )
   }
 </AdminLayout>

@@ -9,7 +9,7 @@ import type {
   ReviewsSectionModel,
   RichTextSectionModel,
 } from '../storefront/models';
-import { buildProductCard, buildStorefrontImage } from '../storefront/productCard';
+import { buildProductCard, buildStorefrontImage, cardImageKeys } from '../storefront/productCard';
 import { loadCardExtras } from '../storefront/cardExtras';
 import { buildCategoryTile } from '../storefront/categoryTile';
 import { getMediaByKey } from '../media/db';
@@ -177,6 +177,19 @@ async function categoriesModel(
   const media = await Promise.all(
     top.map((category) => (category.image_key ? getMediaByKey(ctx.db, category.image_key) : Promise.resolve(null))),
   );
+  // Categories imported from Shopify often have no collection image. Use the first product photo so the tile is not a blank box.
+  const fallbackKeys = await Promise.all(
+    top.map(async (category, i) => {
+      if (media[i]?.image_key) return null;
+      const products = await productsInCategory(ctx.db, category.id, 12);
+      const extras = await loadCardExtras(ctx.db, products.map((product) => product.id));
+      for (const product of products) {
+        const [key] = cardImageKeys(product.image_key, extras.get(product.id)?.galleryKeys);
+        if (key) return key;
+      }
+      return null;
+    }),
+  );
   return {
     eyebrow: str(values.eyebrow),
     heading: str(values.heading),
@@ -185,7 +198,7 @@ async function categoriesModel(
         {
           name: category.name,
           slug: category.slug,
-          imageKey: media[i]?.image_key ?? null,
+          imageKey: media[i]?.image_key ?? fallbackKeys[i],
           imageAlt: category.image_alt,
           description: category.description,
         },

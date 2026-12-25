@@ -83,7 +83,7 @@ const options = [
       <h1>Admin components</h1>
       <p class="mono">dns.example. invalid-key</p>
 
-      <section class="block" data-shot="buttons">
+      <section class="sg-block" data-shot="buttons">
         <h2>Buttons</h2>
         <div class="row">
           <Button>Add product</Button>
@@ -105,7 +105,7 @@ const options = [
         </div>
       </section>
 
-      <section class="block" data-shot="inputs">
+      <section class="sg-block" data-shot="inputs">
         <h2>Fields</h2>
         <TextInput id="title" label="Title" value="Rattan basket" />
         <TextInput id="title-off" label="Title" value="Rattan basket" disabled />
@@ -125,7 +125,7 @@ const options = [
         </div>
       </section>
 
-      <section class="block" data-shot="badges">
+      <section class="sg-block" data-shot="badges">
         <h2>Status</h2>
         <div class="row">
           <Badge>Draft</Badge>
@@ -137,7 +137,7 @@ const options = [
         </div>
       </section>
 
-      <section class="block" data-shot="kpis">
+      <section class="sg-block" data-shot="kpis">
         <h2>KPI cards</h2>
         <div class="kpi-grid" data-shot="kpi-row">
           <KpiCard label="Revenue, 14 days" value="₱199,250" delta="+30% vs prior" points={spark(rev)} />
@@ -153,13 +153,13 @@ const options = [
         </div>
       </section>
 
-      <section class="block" data-shot="table">
+      <section class="sg-block" data-shot="table">
         <h2>Table</h2>
         <Card title="Products">
           <DataTable rows={products} />
         </Card>
       </section>
-      <section class="block">
+      <section class="sg-block">
         <DataTable rows={[]} />
         <DataTable loading />
         <DataTable rows={products} error="Couldn't load products." />
@@ -168,7 +168,7 @@ const options = [
         </DataTable>
       </section>
 
-      <section class="block" data-shot="empty">
+      <section class="sg-block" data-shot="empty">
         <h2>Empty state</h2>
         <EmptyState title="Add your first product" reason="Products you add here show in your store as soon as you set them to Active." action="Add product" steps={emptySteps}>
           <div slot="sample" class="sample-pane">
@@ -185,7 +185,7 @@ const options = [
         </EmptyState>
       </section>
 
-      <section class="block" data-shot="card">
+      <section class="sg-block" data-shot="card">
         <h2>Card and alerts</h2>
         <Card title="Pricing">
           <p>Store currency: PHP (₱)</p>
@@ -200,7 +200,7 @@ const options = [
         <Alert tone="error">Couldn't save. Nothing was changed.</Alert>
       </section>
 
-      <section class="block side" data-shot="nav">
+      <section class="sg-block side" data-shot="nav">
         <h2>Navigation</h2>
         <StoreSwitcher name="tindahan." host="tindahan.storepier.ph" />
         <StoreSwitcher name="tindahan." host="tindahan.storepier.ph" disabled />
@@ -213,7 +213,7 @@ const options = [
         </nav>
       </section>
 
-      <section class="block" data-shot="dialog">
+      <section class="sg-block" data-shot="dialog">
         <h2>Confirm</h2>
         <Dialog id="del-preview" title="Delete this product?" preview>
           Past orders keep their line items.

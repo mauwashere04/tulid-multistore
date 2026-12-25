@@ -231,14 +231,14 @@ const savedNotice = SAVED_NOTICES[Astro.url.searchParams.get('saved') ?? ''] ?? 
                             <Button href={adminPath(`/products/${p.public_id}/edit`)} variant="ghost" size="sm">Edit</Button>
                             <Dialog
                               id={`del-${p.public_id}`}
-                              title="Delete this product?"
+                              title={`Delete “${p.name}”?`}
                               action={adminApiPath(`/products/${p.public_id}`)}
                               trigger="Delete"
                               triggerVariant="danger"
                             >
                               {menuRefs.has(p.id)
-                                ? 'This product is linked from your navigation. Deleting it hides that link on the storefront.'
-                                : 'This removes the product from the store. Past orders keep their line items.'}
+                                ? 'This product is linked from your navigation. Deleting it hides that link on the storefront. This can’t be undone.'
+                                : 'This removes the product from the store. Past orders keep their line items. This can’t be undone.'}
                             </Dialog>
                           </div>
                         </td>

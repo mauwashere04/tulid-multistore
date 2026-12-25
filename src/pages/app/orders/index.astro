@@ -1,5 +1,6 @@
 ---
-import { tenantDb } from '../../../features/tenant/context';
+import { currentTenant, tenantDb } from '../../../features/tenant/context';
+import { storeBasePath } from '../../../features/tenant/storeUrl';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { formatPrice, formatDate, getConfig } from '../../../config';
 import {
@@ -302,8 +303,9 @@ function methodLabel(method: string | null): string {
           reason="When someone checks out, the order lands here and we email you. Share your store link to get the first one."
           action="Copy store link"
           actionHref="/"
+          copyUrl={`${storeBasePath(currentTenant())}/`}
           steps={[
-            { title: 'Turn on a way to pay', detail: 'PayMongo, COD or bank transfer', action: 'Payments', href: adminPath('/settings') },
+            { title: 'Turn on a way to pay', detail: 'Stripe, PayPal or Lightning', action: 'Payments', href: adminPath('/settings/payments') },
             { title: 'Set shipping rates', detail: 'So checkout can show a delivery fee', action: 'Shipping', href: adminPath('/shipping') },
           ]}
         >
@@ -314,10 +316,10 @@ function methodLabel(method: string | null): string {
             </div>
             <section class="card">
               <div class="card-b">
-                <p><b>#1001</b> <span>₱1,875.00</span></p>
+                <p><b>#1001</b> <span>{formatPrice(187500)}</span></p>
                 <p class="s2">Stoneware mug × 2</p>
                 <p class="s2">Glass jar with bamboo lid × 1</p>
-                <p><b>₱1,875.00</b></p>
+                <p><b>{formatPrice(187500)}</b></p>
                 <p><Badge tone="ok">Paid</Badge> <Badge tone="wa">Unfulfilled</Badge></p>
               </div>
             </section>

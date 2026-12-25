@@ -5,7 +5,7 @@
 import { env } from 'cloudflare:workers';
 import type { ImportRowError } from '../import/shopifyCsv';
 import { retryImportJob, startImportJob } from '../import/jobs';
-import { runShopifyBlogImport, type ShopifyBlogRunResult } from '../import/shopifyBlogRunner';
+import { runShopifyBlogImport, runShopifyBlogJsonImport, type ShopifyBlogRunResult } from '../import/shopifyBlogRunner';
 import { parseShopifyCsv } from '../import/shopifyCsv';
 import { CSV_ERROR, ORIGIN_ERROR, runShopifyImport, shopifyOriginAllowed, type ShopifyRunResult } from '../import/shopifyRunner';
 import { countRedirects, parseRedirectLines, replaceRedirects, type RedirectLineError } from '../redirects/redirects';
@@ -30,6 +30,7 @@ export interface ToolsState {
   blogSlug: string;
   blogOrigin: string;
   blogHandle: string;
+  blogJson: string;
   blogResult: Extract<ShopifyBlogRunResult, { ok: true }> | null;
   redirectSlug: string;
   redirectLines: string;
@@ -67,6 +68,7 @@ export function emptyToolsState(): ToolsState {
     blogSlug: '',
     blogOrigin: '',
     blogHandle: 'guides',
+    blogJson: '',
     blogResult: null,
     redirectSlug: '',
     redirectLines: '',
@@ -231,6 +233,29 @@ export async function runToolsPost(request: Request, operator: string, stores: S
         state.notice =
           continueNotice(res) ??
           (res.dryRun ? `Blog dry run for ${store.slug} finished. Nothing was written.` : `Blog import into ${store.slug} finished.`);
+      }
+    }
+  } else if (action === 'dry_run_blog_json' || action === 'apply_blog_json' || action === 'continue_blog_json') {
+    state.blogSlug = str('slug');
+    state.blogJson = String(form.get('json') ?? '');
+    const store = stores.find((s) => s.slug === state.blogSlug && s.served);
+    if (!store) state.error = 'Unknown store.';
+    else {
+      const dryRun = action === 'dry_run_blog_json';
+      const res = await runShopifyBlogJsonImport({
+        db: tenantDb({ id: store.slug, shard: DEFAULT_SHARD }),
+        storage: createR2Storage(env.BUCKET, tenantStoragePrefix(store.slug)),
+        fetch: (url, init) => fetch(url, init),
+        json: state.blogJson,
+        dryRun,
+        start: action === 'continue_blog_json' ? startFrom(str('start')) : 0,
+      });
+      if (!res.ok) state.error = res.error;
+      else {
+        state.blogResult = res;
+        state.notice =
+          continueNotice(res) ??
+          (res.dryRun ? `Blog JSON dry run for ${store.slug} finished. Nothing was written.` : `Blog JSON import into ${store.slug} finished.`);
       }
     }
   } else if (action === 'dry_run_redirects' || action === 'apply_redirects') {

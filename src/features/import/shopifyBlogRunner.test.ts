@@ -5,7 +5,7 @@ import { openPoolDb } from '../../../test/helpers/pool-db';
 import { toDbTime } from '../blog/validation';
 import type { StorageProvider } from '../storage/provider';
 import { TenantDb } from '../tenant/tenantDb';
-import { runShopifyBlogImport, type ShopifyBlogRunResult } from './shopifyBlogRunner';
+import { parseArticlesJson, runShopifyBlogImport, type ShopifyBlogRunResult } from './shopifyBlogRunner';
 import { IMAGE_HOST_ERROR, IMAGE_SIZE_ERROR, ORIGIN_ERROR, type FetchLike } from './shopifyRunner';
 
 const ORIGIN = 'https://gofit.myshopify.com';
@@ -282,5 +282,56 @@ describe('runShopifyBlogImport', () => {
     const sixteen = await dryRun(16);
     if (!sixteen.ok) throw new Error(sixteen.error);
     expect(sixteen.warnings.filter((warning) => warning.includes('images; one request'))).toEqual([]);
+  });
+});
+
+describe('parseArticlesJson', () => {
+  it('reads the { articles: [...] } backup shape', () => {
+    const parsed = parseArticlesJson(
+      JSON.stringify({
+        articles: [
+          {
+            handle: 'alpha-guide',
+            title: 'Alpha',
+            body: '<p>Hello</p>',
+            summary: '<p>Sum</p>',
+            isPublished: true,
+            publishedAt: '2026-08-16T19:52:45Z',
+            image: { url: 'https://cdn.shopify.com/s/files/1/0001/files/alpha.jpg', altText: 'Cover' },
+          },
+        ],
+      }),
+    );
+    expect(Array.isArray(parsed)).toBe(true);
+    if (!Array.isArray(parsed)) return;
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]).toMatchObject({ handle: 'alpha-guide', title: 'Alpha', status: 'published' });
+    expect(parsed[0].images[0]?.src).toContain('alpha.jpg');
+  });
+
+  it('reads the nested blogs.nodes backup shape and keeps unpublished posts as drafts', () => {
+    const parsed = parseArticlesJson(
+      JSON.stringify({
+        data: {
+          blogs: {
+            nodes: [
+              {
+                handle: 'guides',
+                articles: {
+                  nodes: [{ handle: 'draft-guide', title: 'Draft', body: '<p>Soon</p>', isPublished: false }],
+                },
+              },
+            ],
+          },
+        },
+      }),
+    );
+    expect(Array.isArray(parsed)).toBe(true);
+    if (!Array.isArray(parsed)) return;
+    expect(parsed[0]).toMatchObject({ handle: 'draft-guide', status: 'draft' });
+  });
+
+  it('returns a message for bad JSON', () => {
+    expect(parseArticlesJson('{')).toEqual({ error: 'Could not read the blog JSON.' });
   });
 });

@@ -397,6 +397,36 @@ const searchDescription = seoFields?.description.trim() || seoFields?.fallbackDe
     });
   }
 
+  // PR5: on desktop the two columns share grid rows, so a tall side card (Organization with many categories) pushed
+  // Media down and left a gap. Pack each column on its own: 4px rows, dense placement, and each card spans the rows
+  // its height needs (plus a 12px gap). Without JS, or in one column (<1024px), the plain grid stays as it was.
+  const editor = document.querySelector<HTMLElement>('.sp .editor');
+  if (editor && 'ResizeObserver' in window) {
+    const ROW = 4;
+    const GAP = 12;
+    const wide = window.matchMedia('(min-width: 1024px)');
+    const items = () =>
+      Array.from(editor.querySelectorAll<HTMLElement>(':scope > *, :scope > form.contents > *')).filter(
+        (el) => !(el instanceof HTMLFormElement && el.classList.contains('contents')) && el.tagName !== 'SCRIPT',
+      );
+    const size = (el: HTMLElement) => {
+      el.style.gridRowEnd = el.offsetHeight > 0 ? `span ${Math.ceil((el.offsetHeight + GAP) / ROW)}` : '';
+    };
+    const ro = new ResizeObserver((entries) => {
+      if (wide.matches) for (const e of entries) size(e.target as HTMLElement);
+    });
+    const apply = () => {
+      editor.classList.toggle('is-packed', wide.matches);
+      for (const el of items()) {
+        if (wide.matches) size(el);
+        else el.style.gridRowEnd = '';
+      }
+    };
+    for (const el of items()) ro.observe(el);
+    wide.addEventListener('change', apply);
+    apply();
+  }
+
   document.querySelector('[data-seo-edit]')?.addEventListener('click', () => {
     const block = document.getElementById('product-seo');
     if (!block) return;

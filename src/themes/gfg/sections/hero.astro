@@ -21,7 +21,8 @@ const hasSecondary = !!model.secondaryLabel && !!secondaryHref;
   </div>
   <div class="gfg-hero-content">
     {model.eyebrow && <p class="gfg-eyebrow gfg-eyebrow-accent">{model.eyebrow}</p>}
-    <h1 class="gfg-hero-h">{model.heading}</h1>
+    {/* The artwork carries the visible headline; this H1 is for search engines and screen readers only. */}
+    <h1 class="gfg-hero-h gfg-vh">{model.heading || 'Go Fitness Gear'}</h1>
     {model.subheading && <p class="gfg-hero-p">{model.subheading}</p>}
     {
       (hasPrimary || hasSecondary) && (

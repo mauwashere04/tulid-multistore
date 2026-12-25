@@ -11,7 +11,10 @@ import { MAX_PUBLIC_PAGE, paginate, queryHref, requestedPage } from '../paginati
 import Pagination from '../components/Pagination.astro';
 import { normalizeSearchQuery } from '../features/search/query';
 import { addCacheTags, productCacheTags } from '../features/cache/tags';
+import CategoryPills from '../themes/gfg/snippets/CategoryPills.astro';
 
+// Only the Go Fitness Gear theme gets the bordered 48px search field, its Search button and the category pills.
+const isGfg = themeFor(Astro.locals).id === 'gfg';
 const ProductCard = themeFor(Astro.locals).components.ProductCard;
 const q = normalizeSearchQuery(Astro.url.searchParams.get('q') ?? '');
 const PAGE_SIZE = 24;
@@ -69,12 +72,12 @@ const fillerCards = fillers.map((product) => buildProductCard(product, cardOptio
 <Layout title={q ? `Search: ${q}` : 'Search'}>
   <div class="mb-8">
     <p class="text-xs uppercase tracking-[0.25em] text-muted">Search</p>
-    <h1 class="mt-2 font-serif text-4xl tracking-tight sm:text-5xl">
+    <h1 class="store-title mt-2 font-serif text-4xl tracking-tight sm:text-5xl">
       {q ? q : 'Find something'}
     </h1>
   </div>
 
-  <form method="GET" action="/search" class="mb-10 max-w-md" role="search">
+  <form method="GET" action="/search" class={isGfg ? 'gfg-search' : 'mb-10 max-w-md'} role="search">
     <input
       type="search"
       name="q"
@@ -82,8 +85,11 @@ const fillerCards = fillers.map((product) => buildProductCard(product, cardOptio
       placeholder="Search products…"
       aria-label="Search products"
       autofocus={!q}
-      class="w-full border-0 border-b border-line bg-transparent px-1 py-2 text-base transition-colors focus:border-brand focus:outline-none"
+      class={isGfg
+        ? 'gfg-search-input'
+        : 'w-full border-0 border-b border-line bg-transparent px-1 py-2 text-base transition-colors focus:border-brand focus:outline-none'}
     />
+    {isGfg && <button type="submit" class="gfg-btn gfg-btn-primary">Search</button>}
   </form>
 
   {
@@ -128,6 +134,22 @@ const fillerCards = fillers.map((product) => buildProductCard(product, cardOptio
   {
     q && products.length === 0 && (
       <p class="text-muted">No products match “{q}”. Try a different word.</p>
+    )
+  }
+
+  {
+    isGfg && products.length === 0 && (
+      <section class="gfg-browse" aria-labelledby="gfg-browse-h">
+        <h2 class="gfg-browse-h" id="gfg-browse-h">
+          Browse categories
+        </h2>
+        <CategoryPills />
+        {q && (
+          <a href="/products" class="gfg-btn gfg-btn-secondary">
+            Shop all
+          </a>
+        )}
+      </section>
     )
   }
 

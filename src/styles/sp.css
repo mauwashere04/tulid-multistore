@@ -6,7 +6,7 @@
   --sp-canvas:#F8F9FA;
   --sp-surface:#FFFFFF;
   --sp-sunken:#F3F4F6;
-  --sp-border:#D5DED6;
+  --sp-border:#D1D5DB;
   --sp-border-strong:#7C8E83;
   --sp-text:#16201B;
   --sp-text-2:#46524B;
@@ -210,6 +210,14 @@
    stretched). Narrower containers (a 2-column grid cell, the 320px side column) still win, because max-width only caps. */
 .sp .card-b :is(.in, .sel) { width: 100%; max-width: var(--sp-field-max, 36rem); }
 .sp .card-b :is(.in, .sel).in-fit { max-width: none; }
+/* G11: a control that comes in a group (prefix box, colour swatch + hex field, old .af-field label) is capped as a
+   group, so its outer edge lines up with the plain fields above and below it. The control inside fills the group. */
+.sp .card-b .pre-in,
+.sp .card-b :is(.f, .af-field) > .flex:has(> :is(.in, input[type="text"])),
+.sp .card-b .af-field > :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not([type="range"]):not([type="hidden"]), select) {
+  max-width: var(--sp-field-max, 36rem);
+}
+.sp .card-b :is(.f, .af-field) > .flex:has(> :is(.in, input[type="text"])) > :is(.in, input[type="text"]) { flex: 1 1 auto; min-width: 0; max-width: none; }
 .sp .in:disabled,
 .sp .sel:disabled { background: var(--sp-sunken); color: var(--sp-text-disabled); }
 .sp .in[aria-invalid="true"],
@@ -664,7 +672,7 @@
 .sp .guide h1 { font: 800 var(--sp-size-2xl) / 1.1 var(--sp-font-display); margin: 0; }
 .sp .guide h2 { font: 700 var(--sp-size-lg) / 1.2 var(--sp-font-display); margin: 0; }
 .sp .row { display: flex; flex-wrap: wrap; gap: var(--sp-space-3); align-items: center; }
-.sp .block { display: flex; flex-direction: column; gap: var(--sp-space-4); max-width: var(--sp-layout-content-max); }
+.sp .sg-block { display: flex; flex-direction: column; gap: var(--sp-space-4); max-width: var(--sp-layout-content-max); }
 
 @media (max-width: 1279px) {
   .sp .tbl .lp { display: none; }
@@ -1361,10 +1369,20 @@
 .sp .o-variants { order: 5; }
 .sp .o-extra { order: 6; }
 .sp .o-danger { order: 7; }
+/* PR5: set by ProductForm's script at >=1024px. Each column packs on its own instead of sharing row heights. */
+.sp .editor.is-packed { grid-auto-flow: row dense; grid-auto-rows: 4px; row-gap: 0; }
+.sp .editor.is-packed > :not(.col-main, .col-side, form),
+.sp .editor.is-packed > form.contents > :not(.col-main, .col-side) { grid-column: 1 / -1; }
 .sp .price-grid, .sp .inv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .sp .del-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .sp .del-row b { display: block; font-weight: 600; }
-.sp .cats { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+.sp .cats { display: grid; grid-template-columns: minmax(0, 1fr) clamp(400px, 34vw, 480px); gap: 16px; align-items: start; }
+/* C2: the panel's URL handle keeps its prefix whole; the description toolbar and helper get room. */
+.sp .panel .pre-in .pre { flex: none; white-space: nowrap; }
+.sp .panel .pre-in .in { min-width: 8ch; }
+.sp .panel [data-cc-toolbar] > [role="toolbar"] { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.sp .panel .hint:has([data-cc-description-count]) { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.sp .panel [data-cc-description-count] { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
 .sp .panel {
   position: sticky;
   top: 16px;
@@ -2514,8 +2532,9 @@ html.sp:has(.sp-shell) .content { padding: 0; }
   padding: 2px 8px; border: 1px solid var(--sp-border); border-radius: 999px; background: var(--sp-surface);
   color: var(--sp-text); font: 500 12px / 1.5 var(--sp-font-mono, ui-monospace, monospace);
 }
-.sp .em-tag[role="button"] { cursor: pointer; }
-.sp .em-tag[role="button"]:hover { border-color: var(--sp-focus); }
+.sp .em-tag { cursor: pointer; }
+.sp .em-tag:focus-visible { outline: 2px solid var(--sp-focus); outline-offset: 2px; }
+.sp .em-tag:hover { border-color: var(--sp-focus); }
 .sp .em-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
 @media (min-width: 1024px) { .sp .em-grid { grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr); } }
 /* Spacing rhythm: 6px inside a field (label, input, helper), 20px between fields. */
@@ -2778,4 +2797,63 @@ html.sp:has(.sp-shell) .content { padding: 0; }
   .sp .ft-social > .in { grid-area: field; width: 100%; min-width: min(250px, 100%); }
   .sp .ft-up { grid-area: up; }
   .sp .ft-down { grid-area: down; }
+}
+
+/* ---- Shared form rules (audit pass 2) ---------------------------------------------------------------------------- */
+
+/* G2: helper text is prose. Only a helper + counter pair (.af-help-row) is a two-column row. */
+.sp .af-help { display: block; max-width: 65ch; }
+.sp .af-help.af-help-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; max-width: var(--sp-field-max, 36rem); }
+.sp .af-help-row > :last-child { flex: none; font-variant-numeric: tabular-nums; }
+/* G16: the old Tailwind "helper ... 0/200" rows sit under a 36rem field, not 400px to its right. */
+.sp .af-field > .flex.justify-between { max-width: var(--sp-field-max, 36rem); gap: 12px; }
+.sp .af-field > .flex.justify-between > :last-child { flex: none; font-variant-numeric: tabular-nums; }
+
+/* G5: the admin root is 14px, so Tailwind's rem sizes came out at 10.5px / 12.25px. Admin small text uses the tokens. */
+/* G6: gray-400 (2.6:1) and gray-500 (4.4:1 on the canvas) fail as text. Admin text uses the secondary text token.
+   Both live in Tailwind's utilities layer at the same specificity as the utility, so they only replace the base utility:
+   hover:/focus: variants and leading-* still win. */
+@layer utilities {
+  :where(.sp) .text-xs { font-size: var(--sp-size-xs); }
+  :where(.sp) .text-sm { font-size: var(--sp-size-sm); }
+  :where(.sp) :is(.text-gray-400, .text-gray-500) { color: var(--sp-text-2); }
+}
+
+/* G4: one control height. On a phone every control (buttons, .af-field inputs and selects, sticky-bar buttons, product
+   filters) gets the touch height from the token, instead of per-component overrides that later rules cancelled. */
+@media (max-width: 767px) {
+  :root { --sp-control-h: var(--sp-control-h-touch); }
+  .sp .af-field :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not([type="range"]):not([type="hidden"]), select) { height: var(--sp-input-h-touch); }
+  .sp .toolbar .srch, .sp .toolbar .sel { height: var(--sp-input-h-touch); }
+  .sp .toolbar .srch input { height: calc(var(--sp-input-h-touch) - 2px); }
+}
+
+/* G12: tap targets at least 44px on a phone. The visual size stays; the hit area grows. */
+@media (max-width: 767px), (pointer: coarse) {
+  .sp :is(.em-tab, .em-reset, .af-link, .ve-iconbtn) { min-height: 44px; }
+  .sp :is(.af-link, .em-reset) { display: inline-flex; align-items: center; }
+  .sp .ve-iconbtn { min-width: 44px; }
+  .sp .em-tag { min-height: 36px; }
+}
+
+/* /app/products at 1024-1279px: the search box keeps room for its placeholder (the filters wrap under it instead of
+   squeezing it to ~60px), and View / Edit / Delete stay on one line (the Product cell shrinks; the wrapper scrolls if it
+   ever must). */
+.sp .toolbar { flex-wrap: wrap; }
+.sp .toolbar .srch { flex: 1 1 260px; min-width: min(260px, 100%); }
+.sp .toolbar .srch input { text-overflow: ellipsis; }
+@media (min-width: 1024px) {
+  .sp .tbl td.acts .row-actions { flex-wrap: nowrap; }
+}
+/* PR2: the Sold column is a desktop-only column; card view (<=1023px) showed its bare number. */
+@media (max-width: 1023px) {
+  .sp .tbl:not(.tbl-static) td.lp { display: none; }
+}
+
+/* /app/emails at 390: a long built-in Subject does not get cut mid-word. The placeholder ends with an ellipsis, and while a
+   one-line part is empty on a phone its full built-in text is shown as the line under it. */
+.sp .em-field input.in { text-overflow: ellipsis; }
+.sp .em-field input.in::placeholder { text-overflow: ellipsis; }
+@media (max-width: 767px) {
+  .sp .em-field:has(input.in:placeholder-shown) .em-help-text [data-default-for][hidden] { display: block; }
 }

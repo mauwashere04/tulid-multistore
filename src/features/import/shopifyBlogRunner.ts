@@ -60,6 +60,8 @@ export interface BlogEntry {
   /** <content> decoded once: real HTML. */
   html: string;
   images: BlogImage[];
+  /** JSON backups can mark a post unpublished; Atom entries stay published. */
+  status?: 'published' | 'draft';
 }
 
 export interface ShopifyBlogRunCounts {
@@ -185,37 +187,101 @@ function escapeAlt(alt: string): string {
 /** Each <img> becomes a /images/<key> reference (extractMediaKeys reads that form), or nothing when it was not copied. */
 function bodyMarkdown(entry: BlogEntry, keys: Array<string | null>): string {
   let index = 0;
-  const html = entry.html.replace(IMG_TAG, () => {
-    const image = entry.images[index];
-    const key = keys[index];
-    index += 1;
-    return key && image ? `<p>![${escapeAlt(image.alt)}](/images/${key})</p>` : '';
-  });
+  const html = entry.html
+    .replace(/<iframe\b[^>]*src=["']([^"']+)["'][^>]*>[\s\S]*?<\/iframe>/gi, (_match, src: string) => {
+      const href = src.startsWith('//') ? `https:${src}` : src;
+      return `<p><a href="${href}">Watch the demo</a></p>`;
+    })
+    .replace(IMG_TAG, () => {
+      const image = entry.images[index];
+      const key = keys[index];
+      index += 1;
+      return key && image ? `<p>![${escapeAlt(image.alt)}](/images/${key})</p>` : '';
+    });
   return htmlToMarkdown(html) ?? '';
 }
 
-/**
- * Shopify blog import from the shop's public Atom feed: copy allowed images into the media library, then create or update
- * one published post per entry (slug = the Shopify handle). dryRun reads only: no image fetch, no put, no writes.
- */
-export async function runShopifyBlogImport(options: ShopifyBlogRunOptions): Promise<ShopifyBlogRunResult> {
-  const origin = shopifyOriginAllowed(options.origin);
-  if (!origin) return { ok: false, error: ORIGIN_ERROR };
-  const blog = (options.blog ?? 'guides').trim() || 'guides';
-  if (!HANDLE.test(blog)) return { ok: false, error: BLOG_HANDLE_ERROR };
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
 
-  let xml: string;
-  try {
-    const res = await options.fetch(`${origin}/blogs/${blog}.atom`);
-    if (!res.ok) return { ok: false, error: FEED_ERROR };
-    xml = await res.text();
-  } catch {
-    return { ok: false, error: FEED_ERROR };
+function articleNodes(raw: unknown): unknown[] {
+  const root = asRecord(raw);
+  if (!root) return [];
+  if (Array.isArray(root.articles)) return root.articles;
+  const data = asRecord(root.data);
+  if (!data) return [];
+  if (Array.isArray(data.articles)) return data.articles;
+  const articles = asRecord(data.articles);
+  if (articles && Array.isArray(articles.nodes)) return articles.nodes;
+  if (articles && Array.isArray(articles.edges)) {
+    return articles.edges.map((edge) => asRecord(edge)?.node).filter(Boolean);
   }
+  const blogs = asRecord(data.blogs);
+  const blogNodes = blogs && Array.isArray(blogs.nodes) ? blogs.nodes : [];
+  const out: unknown[] = [];
+  for (const blog of blogNodes) {
+    const node = asRecord(blog);
+    const nested = node ? asRecord(node.articles) : null;
+    if (nested && Array.isArray(nested.nodes)) out.push(...nested.nodes);
+  }
+  return out;
+}
 
-  const warnings: string[] = [];
-  const entries = parseBlogFeed(xml, origin, warnings);
-  if (entries.length === 0) warnings.push('The feed has no entries.');
+/** Shopify Admin article JSON backups, including `{ articles: [...] }` and `{ data: { blogs: { nodes } } }`. */
+export function parseArticlesJson(text: string, warnings: string[] = []): BlogEntry[] | { error: string } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { error: 'Could not read the blog JSON.' };
+  }
+  const entries: BlogEntry[] = [];
+  for (const item of articleNodes(raw)) {
+    const article = asRecord(item);
+    if (!article) continue;
+    const handle = typeof article.handle === 'string' ? article.handle.trim() : '';
+    const title = typeof article.title === 'string' ? article.title.trim() : handle;
+    if (!HANDLE.test(handle)) {
+      warnings.push(`Skipped "${title || 'untitled'}": its handle is not usable.`);
+      continue;
+    }
+    const html = typeof article.body === 'string' ? article.body : '';
+    const summary = typeof article.summary === 'string' ? article.summary : '';
+    const images = entryImages(html);
+    const cover = asRecord(article.image);
+    const coverUrl = cover && typeof cover.url === 'string' ? cover.url.trim() : '';
+    if (coverUrl && !images.some((image) => image.src === coverUrl)) {
+      images.unshift({ src: coverUrl, alt: cover && typeof cover.altText === 'string' ? cover.altText : title });
+    }
+    const published = typeof article.publishedAt === 'string' ? article.publishedAt : '';
+    entries.push({
+      title: title || handle,
+      handle,
+      publishedAt: published ? dbTime(published) : null,
+      excerpt: plainText(summary).slice(0, MAX_EXCERPT).trimEnd(),
+      html,
+      images,
+      status: article.isPublished === false ? 'draft' : 'published',
+    });
+  }
+  return entries;
+}
+
+interface BlogApplyOptions {
+  db: TenantDb;
+  storage: Pick<StorageProvider, 'put'>;
+  fetch: FetchLike;
+  dryRun: boolean;
+  start?: number;
+  feedFetches: number;
+}
+
+async function applyBlogEntries(
+  entries: BlogEntry[],
+  warnings: string[],
+  options: BlogApplyOptions,
+): Promise<Extract<ShopifyBlogRunResult, { ok: true }>> {
   const imageIssues: ImageIssue[] = [];
   const postsWithoutCover: string[] = [];
   const existingSlugs: string[] = [];
@@ -229,11 +295,9 @@ export async function runShopifyBlogImport(options: ShopifyBlogRunOptions): Prom
     postsUpdated: 0,
   };
   const { db, storage } = options;
-
-  // Apply runs a bounded chunk of entries per request; a dry run reads the whole feed in one pass.
   const total = entries.length;
   const from = options.dryRun ? 0 : startCursor(options.start, total);
-  const budget = new RequestBudget({ queries: 0, fetches: BLOG_FEED_FETCHES });
+  const budget = new RequestBudget({ queries: 0, fetches: options.feedFetches });
   let to = from;
 
   for (const entry of entries.slice(from)) {
@@ -316,7 +380,7 @@ export async function runShopifyBlogImport(options: ShopifyBlogRunOptions): Prom
       coverImageKey: cover,
       text: sectionsMarkdown(sections),
       sections_json: serializeSections(sections),
-      status: 'published',
+      status: entry.status ?? 'published',
       publishedAt: entry.publishedAt,
     });
     if (saved.publishRefused) warnings.push(`${entry.handle} was saved but not published: media is missing.`);
@@ -333,4 +397,61 @@ export async function runShopifyBlogImport(options: ShopifyBlogRunOptions): Prom
     range: { from, to, total },
     next: to < total ? to : null,
   };
+}
+
+/**
+ * Shopify blog import from the shop's public Atom feed: copy allowed images into the media library, then create or update
+ * one published post per entry (slug = the Shopify handle). dryRun reads only: no image fetch, no put, no writes.
+ */
+export async function runShopifyBlogImport(options: ShopifyBlogRunOptions): Promise<ShopifyBlogRunResult> {
+  const origin = shopifyOriginAllowed(options.origin);
+  if (!origin) return { ok: false, error: ORIGIN_ERROR };
+  const blog = (options.blog ?? 'guides').trim() || 'guides';
+  if (!HANDLE.test(blog)) return { ok: false, error: BLOG_HANDLE_ERROR };
+
+  let xml: string;
+  try {
+    const res = await options.fetch(`${origin}/blogs/${blog}.atom`);
+    if (!res.ok) return { ok: false, error: FEED_ERROR };
+    xml = await res.text();
+  } catch {
+    return { ok: false, error: FEED_ERROR };
+  }
+
+  const warnings: string[] = [];
+  const entries = parseBlogFeed(xml, origin, warnings);
+  if (entries.length === 0) warnings.push('The feed has no entries.');
+  return applyBlogEntries(entries, warnings, {
+    db: options.db,
+    storage: options.storage,
+    fetch: options.fetch,
+    dryRun: options.dryRun,
+    start: options.start,
+    feedFetches: BLOG_FEED_FETCHES,
+  });
+}
+
+export interface ShopifyBlogJsonRunOptions {
+  db: TenantDb;
+  storage: Pick<StorageProvider, 'put'>;
+  fetch: FetchLike;
+  json: string;
+  dryRun: boolean;
+  start?: number;
+}
+
+/** Same write path as the Atom import, using a local Shopify Admin JSON backup instead of the closed store feed. */
+export async function runShopifyBlogJsonImport(options: ShopifyBlogJsonRunOptions): Promise<ShopifyBlogRunResult> {
+  const warnings: string[] = [];
+  const parsed = parseArticlesJson(options.json, warnings);
+  if (!Array.isArray(parsed)) return { ok: false, error: parsed.error };
+  if (parsed.length === 0) warnings.push('The JSON has no articles.');
+  return applyBlogEntries(parsed, warnings, {
+    db: options.db,
+    storage: options.storage,
+    fetch: options.fetch,
+    dryRun: options.dryRun,
+    start: options.start,
+    feedFetches: 0,
+  });
 }

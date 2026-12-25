@@ -1,0 +1,58 @@
+---
+export const prerender = false;
+import OperatorAuth from '../../components/op/OperatorAuth.astro';
+import { startPlatformSession } from '../../features/auth/adminSession';
+import { audit } from '../../features/auth/audit';
+import { asStoreScreen, operatorConfirmScreen, operatorInvalidScreen, type OperatorScreen } from '../../features/auth/operatorScreen';
+import { consumeJump, readJump } from '../../features/platform/jump';
+import { currentTenant, tenantDb } from '../../features/tenant/context';
+import { adminPath } from '../../config/addressing';
+
+// GET shows a confirmation button only. POST spends the jump token and starts the admin session.
+// Both use the store sign-in screen (OperatorAuth), including the invalid-link answer.
+const headers = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' };
+for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(name, value);
+
+const tenant = currentTenant();
+const token = Astro.url.searchParams.get('token');
+const login = adminPath('/login');
+
+const local = Astro.locals.tenant;
+const domain = local?.hostnames?.[0] || (local ? `/s/${local.urlSlug || local.slug}` : '');
+const store = local?.name && domain ? { name: local.name, domain } : undefined;
+
+let screen: OperatorScreen;
+
+if (Astro.request.method === 'POST') {
+  const operator = await consumeJump(token, tenant.slug, tenantDb());
+  if (operator) {
+    await startPlatformSession(Astro.cookies, operator, Astro.url.protocol === 'https:');
+    await audit({ id: 0, email: operator, role: 'platform' }, 'store_jump', tenant.slug, { via: 'platform dashboard' }, Astro.request);
+    return new Response(null, { status: 303, headers: { ...headers, location: adminPath() } });
+  }
+  console.warn(JSON.stringify({ event: 'jump_rejected', slug: tenant.slug }));
+  screen = asStoreScreen(operatorInvalidScreen({ loginHref: login }), store);
+  Astro.response.status = 403;
+} else {
+  const preview = await readJump(token, tenant.slug);
+  if (!preview) {
+    screen = asStoreScreen(operatorInvalidScreen({ loginHref: login }), store);
+    Astro.response.status = 403;
+  } else {
+    screen = asStoreScreen(
+      operatorConfirmScreen({
+        title: 'Jump to admin',
+        heading: 'Open this store',
+        lead: `Continue as ${preview.e}.`,
+        action: `${adminPath('/jump')}?token=${encodeURIComponent(token ?? '')}`,
+        token: token ?? '',
+        button: 'Open admin',
+        pending: 'Opening…',
+      }),
+      store,
+    );
+  }
+}
+---
+
+<OperatorAuth screen={screen} />

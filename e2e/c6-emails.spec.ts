@@ -73,7 +73,7 @@ test('the customer sign-in email can be reworded too, and a merge tag can be ins
   const form = section(page, 'customer_sign_in');
   const subject = form.getByLabel('Subject', { exact: true });
   await subject.fill('E2E sign in to ');
-  await form.locator('[data-field-block="subject"] [data-tag="{{store_name}}"]').click();
+  await form.locator('[data-tag="{{store_name}}"]').click();
   await expect(subject).toHaveValue('E2E sign in to {{store_name}}');
   await form.getByLabel('Heading', { exact: true }).fill(`E2E welcome back ${id}`);
   await form.getByRole('button', { name: /^Save the/ }).click();

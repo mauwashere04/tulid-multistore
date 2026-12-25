@@ -199,7 +199,10 @@ describe('where the popup is rendered', () => {
   it('is rendered once, by the shared Layout every theme goes through, and by no theme', () => {
     expect(users).toEqual(['/src/layouts/Layout.astro']);
     const themes = Object.keys(sources).filter((f) => /^\/src\/themes\/[^/]+\/Header\.astro$/.test(f));
-    expect(themes).toHaveLength(5);
+    // Every packaged theme (one with a theme.json) has a Header, so the "no theme renders it" check below covers them all.
+    const packaged = Object.keys(import.meta.glob('/src/themes/*/theme.json')).map((f) => f.replace('theme.json', 'Header.astro'));
+    expect(packaged.length).toBeGreaterThan(0);
+    expect(themes).toEqual(expect.arrayContaining(packaged));
     for (const file of Object.keys(sources).filter((f) => f.startsWith('/src/themes/'))) {
       expect(sources[file], file).not.toMatch(/StorePopup|PopupCard/);
     }

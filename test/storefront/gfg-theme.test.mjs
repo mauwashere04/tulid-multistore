@@ -34,7 +34,7 @@ function fixture(change) {
 describe('gfg theme.json', () => {
   it('passes the package validator the build runs', () => {
     expect(() => validatePackage('gfg')).not.toThrow();
-    expect(manifest).toMatchObject({ id: 'gfg', name: 'Go Fitness Gear', version: '1.0.0', contract: 'storefront-1' });
+    expect(manifest).toMatchObject({ id: 'gfg', name: 'Go Fitness Gear', version: expect.stringMatching(/^1\.\d+\.\d+$/), contract: 'storefront-1' });
   });
 
   it('ships every file the storefront contract needs', () => {

@@ -2,6 +2,7 @@
 import { tenantDb } from '../../features/tenant/context';
 import { findPostForRequest } from '../../features/blog/db';
 import PostDocument from '../../features/blog/PostDocument.astro';
+import NotFound from '../../features/storefront/NotFound.astro';
 
 const { slug } = Astro.params;
 
@@ -9,8 +10,10 @@ const { slug } = Astro.params;
 const post = slug ? await findPostForRequest(tenantDb(), slug) : null;
 
 if (!post) {
-  return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
+  // The themed 404 page, not a bare "Not found" (audit SF8).
+  Astro.response.status = 404;
+  Astro.response.headers.set('cache-control', 'no-store');
 }
 ---
 
-<PostDocument post={post} />
+{post ? <PostDocument post={post} /> : <NotFound />}

@@ -66,8 +66,8 @@ const canSaveDefault = pmRows.some((row) => row.enabled);
     <section id="payments" class="stack">
       <Alert tone="info">
         Each method's config and keys are grouped together below. A method goes live once its key (and, for
-        Lightning, its node URL) is set; Demo is always available. Keys are stored encrypted in D1 — write-only,
-        never shown again.
+        Lightning, its node URL) is set. Demo checkout can be turned on below for testing. Keys are stored encrypted —
+        write-only, never shown again.
       </Alert>
       {
         !vault && (

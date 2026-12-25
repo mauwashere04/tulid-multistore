@@ -7,7 +7,11 @@ interface Props {
 
 const { model } = Astro.props;
 const info = model.footerInfo;
-const hasSupport = !!info && (info.contact.length > 0 || info.socials.length > 0);
+const hasContact = !!info && (info.contact.length > 0 || info.socials.length > 0);
+const supportPages = model.footerLinks.filter((link) => /contact|faq/i.test(link.text) || /\/pages\/(contact|faq)/.test(link.href));
+const policyPages = model.footerLinks.filter((link) => !supportPages.includes(link));
+const shopLinks = model.headerLinks.map((link) => (link.href === '/blog' ? { ...link, text: 'Guides' } : link));
+const showSupport = hasContact || supportPages.length > 0;
 ---
 
 <footer class="gfg-ftr">
@@ -29,11 +33,11 @@ const hasSupport = !!info && (info.contact.length > 0 || info.socials.length > 0
     </div>
 
     {
-      model.headerLinks.length > 0 && (
+      shopLinks.length > 0 && (
         <nav aria-labelledby="gfg-ftr-shop">
           <h2 class="gfg-ftr-h" id="gfg-ftr-shop">Shop</h2>
           <ul class="gfg-ftr-links">
-            {model.headerLinks.map((link) => (
+            {shopLinks.map((link) => (
               <li>
                 <a href={link.href}>{link.text}</a>
               </li>
@@ -44,14 +48,19 @@ const hasSupport = !!info && (info.contact.length > 0 || info.socials.length > 0
     }
 
     {
-      hasSupport && info && (
+      showSupport && (
         <div>
           <h2 class="gfg-ftr-h">Support</h2>
           <ul class="gfg-ftr-links">
-            {info.contact.map((item) => (
+            {supportPages.map((link) => (
+              <li>
+                <a href={link.href}>{link.text}</a>
+              </li>
+            ))}
+            {info?.contact.map((item) => (
               <li>{item.href ? <a href={item.href}>{item.text}</a> : <span class="gfg-ftr-plain">{item.text}</span>}</li>
             ))}
-            {info.socials.map((social) => (
+            {info?.socials.map((social) => (
               <li>
                 <a href={social.href} aria-label={social.ariaLabel} rel="noopener" target="_blank">
                   {social.label}
@@ -64,11 +73,11 @@ const hasSupport = !!info && (info.contact.length > 0 || info.socials.length > 0
     }
 
     {
-      model.footerLinks.length > 0 && (
+      policyPages.length > 0 && (
         <nav aria-labelledby="gfg-ftr-policies">
           <h2 class="gfg-ftr-h" id="gfg-ftr-policies">Policies</h2>
           <ul class="gfg-ftr-links">
-            {model.footerLinks.map((link) => (
+            {policyPages.map((link) => (
               <li>
                 <a href={link.href}>{link.text}</a>
               </li>

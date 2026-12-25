@@ -10,9 +10,13 @@ interface Props {
 }
 
 const { model } = Astro.props;
+const headerLinks = model.headerLinks.map((link) => (link.href === '/blog' ? { ...link, text: 'Guides' } : link));
+if (!headerLinks.some((link) => /contact/i.test(link.text) || link.href.includes('/pages/contact'))) {
+  headerLinks.push({ text: 'Contact', href: '/pages/contact' });
+}
 ---
 
-<StoreAnnouncement announcement={model.announcement} class="gfg-ann" padding="px-4 py-2" />
+<StoreAnnouncement announcement={model.announcement} class="gfg-ann" padding="px-4 py-2" segments />
 
 <header class="gfg-hdr" data-gfg-header>
   <div class="gfg-hdr-in">
@@ -28,7 +32,7 @@ const { model } = Astro.props;
         )
       }
     </a>
-    <StoreNav links={model.headerLinks} class="gfg-nav" disclosureClass="gfg-nav-disc" />
+    <StoreNav links={headerLinks} class="gfg-nav" disclosureClass="gfg-nav-disc" />
     <div class="gfg-actions">
       <a href={model.search.action} class="gfg-icon gfg-icon-search" aria-label="Search">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">

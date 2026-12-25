@@ -77,6 +77,21 @@ export async function listPages(db: TenantDb): Promise<Page[]> {
   return results ?? [];
 }
 
+/** How many pages the store has (drafts included), for the paged admin list. */
+export async function countPages(db: TenantDb): Promise<number> {
+  const row = await db.prepare('SELECT COUNT(*) AS n FROM pages WHERE tenant_id = :tenant').first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+/** One page of the admin list, newest activity first (same order as listPages). */
+export async function listPagesPage(db: TenantDb, limit: number, offset: number): Promise<Page[]> {
+  const { results } = await db
+    .prepare('SELECT * FROM pages WHERE tenant_id = :tenant ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?')
+    .bind(limit, offset)
+    .all<Page>();
+  return results ?? [];
+}
+
 export async function listPublishedPageLinks(db: TenantDb): Promise<PageLink[]> {
   const { results } = await db.prepare(PUBLISHED_PAGE_LINKS_SQL).all<PageLink>();
   return results ?? [];

@@ -348,6 +348,34 @@ export function operatorInvalidScreen(opts: { loginHref: string }): OperatorScre
   };
 }
 
+/**
+ * One-button confirm screen for a link (store jump, invitation). GET shows it; the POST spends the token.
+ * The token travels as a hidden field. Never prefilled with an email input.
+ */
+export function operatorConfirmScreen(opts: {
+  title: string;
+  heading: string;
+  lead: string;
+  action: string;
+  token: string;
+  button: string;
+  pending: string;
+}): OperatorScreen {
+  return {
+    title: opts.title,
+    heading: opts.heading,
+    lead: opts.lead,
+    form: {
+      action: opts.action,
+      hidden: [{ name: 'token', value: opts.token }],
+      primary: { label: opts.button, intent: 'confirm', pending: opts.pending },
+    },
+    links: [],
+    devHint: false,
+    devCode: null,
+  };
+}
+
 /** Cooldown copy for the sign-in screen. Used by the dev preview and by the real rate limit. */
 export function operatorCooldownScreen(opts: { action: string; forgotHref: string; minutes: number }): OperatorScreen {
   return operatorLoginScreen({

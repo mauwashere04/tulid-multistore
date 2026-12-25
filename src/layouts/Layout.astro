@@ -325,10 +325,18 @@ const shell = buildShellModel({
           // Returning via bfcache (back button) can restore stale markup — re-read.
           window.addEventListener('pageshow', () => renderBadge(countFromCookie()));
         }
+        // SF10: the drawer is a modal dialog, so it takes focus, keeps Tab inside, and hands focus back on close.
+        const closeBtn = drawer.querySelector('[data-cart-close]');
+        let returnFocus = null;
+        const focusables = () =>
+          [...(panel?.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? [])]
+            .filter((el) => el.offsetParent !== null);
+        const isOpen = () => !drawer.classList.contains('invisible');
         const open = () => {
           // The nav disclosure is pure CSS and knows nothing about the cart, so
           // without this both panels sit open at once on a narrow viewport.
           document.querySelector('[data-nav-disclosure]')?.removeAttribute('open');
+          if (!isOpen()) returnFocus = document.activeElement;
           drawer.classList.remove('invisible', 'pointer-events-none');
           requestAnimationFrame(() =>
             requestAnimationFrame(() => {
@@ -336,14 +344,35 @@ const shell = buildShellModel({
               backdrop?.classList.remove('opacity-0');
             }),
           );
+          // Locking scroll removes the scrollbar; pad by its width so the page behind does not jump sideways.
+          const gutter = window.innerWidth - document.documentElement.clientWidth;
+          if (gutter > 0) document.body.style.paddingRight = `${gutter}px`;
           document.body.style.overflow = 'hidden';
+          closeBtn?.focus({ preventScroll: true });
         };
         const close = () => {
           panel?.classList.add('translate-x-full');
           backdrop?.classList.add('opacity-0');
           document.body.style.overflow = '';
+          document.body.style.paddingRight = '';
           setTimeout(() => drawer.classList.add('invisible', 'pointer-events-none'), 300);
+          if (returnFocus instanceof HTMLElement && returnFocus.isConnected) returnFocus.focus({ preventScroll: true });
+          returnFocus = null;
         };
+        drawer.addEventListener('keydown', (e) => {
+          if (e.key !== 'Tab' || !isOpen()) return;
+          const list = focusables();
+          if (list.length === 0) return;
+          const first = list[0];
+          const last = list[list.length - 1];
+          if (e.shiftKey && (document.activeElement === first || !panel?.contains(document.activeElement))) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        });
         const refresh = async () => {
           const html = await fetch(`${storeBase}/partials/cart`, { headers: { 'X-Partial': '1' } }).then((r) =>
             r.text(),

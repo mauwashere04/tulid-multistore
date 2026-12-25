@@ -49,5 +49,5 @@ export const POST: APIRoute = async ({ request, redirect, cookies }) => {
   if (imageGone) {
     return redirect(adminPath(`/categories?error=${encodeURIComponent('The category was created, but its image is no longer in your media library.')}`), 303);
   }
-  return redirect(adminPath('/categories'), 303);
+  return redirect(adminPath('/categories?saved=created'), 303);
 };

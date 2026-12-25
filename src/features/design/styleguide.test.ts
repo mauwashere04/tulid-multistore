@@ -26,7 +26,7 @@ describe('admin styleguide', () => {
       '--sp-border-input:#B9C6BD',
       '--sp-mango-edge:#D99A22',
       '--sp-focus-halo:#CFE1D8',
-      '--sp-row-hover:#F8FAF7',
+      '--sp-row-hover:#F9FAFB',
       '--sp-radius-dialog:16px',
       '--sp-shadow-dialog:0 24px 64px rgba(18,32,27,.28)',
       '--sp-danger-hover:#8E1B12',
