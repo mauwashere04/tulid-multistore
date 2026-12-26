@@ -28,6 +28,7 @@ const rendered = await loadSections(theme, sections, {
   responseHeaders: Astro.response.headers,
   delivery: Astro.locals.settings?.imageDelivery,
   imageDimensions: dimensions,
+  pageSlug: page.slug,
 });
 const text = sectionsMarkdown(sections);
 const description = markdownExcerpt(text);
@@ -49,7 +50,7 @@ const preview = Astro.locals.themePreview === true;
     shareImageKey: page.share_image_key ?? '',
   }}
 >
-  <ContentPage model={{ title: page.title, html: '', layout, layoutStyle }} />
+  <ContentPage model={{ title: page.title, html: '', layout, layoutStyle, slug: page.slug }} />
   <div data-page-sections data-page-layout={layout} style={layoutStyle}>
     {
       preview ? (

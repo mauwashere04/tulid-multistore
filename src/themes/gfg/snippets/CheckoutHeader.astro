@@ -1,0 +1,23 @@
+---
+/** The compact dark header GFG shows on /checkout and /express in place of the store header. */
+interface Props {
+  storeName: string;
+  logoSrc: string | null;
+}
+
+const { storeName, logoSrc } = Astro.props;
+---
+
+<header class="co-header">
+  <div class="co-header-inner">
+    <a class="co-brand" href="/">
+      {logoSrc ? <img src={logoSrc} alt="" width="30" height="30" /> : <span class="gfg-logo-dot" aria-hidden="true" />}
+      <span>{storeName}</span>
+    </a>
+    <p class="co-secure">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+      Secure Checkout
+    </p>
+    <a class="co-back" href="/cart">&larr; Back to cart</a>
+  </div>
+</header>

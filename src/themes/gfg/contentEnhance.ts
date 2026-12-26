@@ -122,3 +122,59 @@ export function contactActions(html: string): string {
 export function enhanceContentHtml(html: string): string {
   return contactActions(faqAccordions(html));
 }
+
+/** Pages with their own GFG layout, picked by the saved page slug. Any other page (or no slug): null. */
+export type GfgPageKind = 'about' | 'contact' | 'policy';
+const POLICY_SLUGS = new Set(['refunds-returns', 'privacy-policy', 'shipping-policy', 'faq']);
+
+export function gfgPage(pageSlug: string | undefined): { slug: string; kind: GfgPageKind | null } {
+  const slug = (pageSlug ?? '').toLowerCase();
+  const kind: GfgPageKind | null =
+    slug === 'about-us' ? 'about' : slug === 'contact' ? 'contact' : POLICY_SLUGS.has(slug) ? 'policy' : null;
+  return { slug, kind };
+}
+
+/** The first support address the page links to (mailto), if any. */
+export function pageEmail(html: string): string | null {
+  const found = html.match(/href="mailto:([^"?]+)/i);
+  return found ? found[1]! : null;
+}
+
+/** The Contact page's own text minus what the Contact layout already shows (the lone email line, "Shop best sellers"). */
+export function contactExtraHtml(html: string): string {
+  const rest = html.replace(MAILTO_PARAGRAPH, '').replace(SHOP_LINE, '');
+  return plain(rest) ? rest : '';
+}
+
+export interface PolicySection {
+  id: string;
+  title: string;
+  html: string;
+}
+
+/**
+ * Splits a policy page at its `<h2>` headings into numbered sections, each heading with an id (an existing id is kept,
+ * so the FAQ jump pills still land). The text is not changed, only grouped.
+ */
+export function policySections(html: string): { intro: string; sections: PolicySection[] } {
+  const heads = [...html.matchAll(/<h2\b([^>]*)>([\s\S]*?)<\/h2>/gi)];
+  if (heads.length === 0) return { intro: html, sections: [] };
+  const used = new Set<string>();
+  const sections = heads.map((head, i) => {
+    const end = i + 1 < heads.length ? heads[i + 1]!.index! : html.length;
+    const title = plain(head[2]!);
+    const existing = head[1]!.match(/\bid="([^"]+)"/i)?.[1];
+    let id =
+      existing ??
+      `sec-${title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')}`;
+    while (used.has(id)) id += '-2';
+    used.add(id);
+    const attrs = existing ? head[1]! : `${head[1]!} id="${id}"`;
+    const body = html.slice(head.index! + head[0].length, end);
+    return { id, title, html: `<h2${attrs}>${head[2]!}</h2>${body}` };
+  });
+  return { intro: html.slice(0, heads[0]!.index), sections };
+}

@@ -2,7 +2,6 @@
 import type { StorefrontLink, StorefrontShellModel } from '../../features/storefront/models';
 import StoreAnnouncement from '../../features/storefront/controls/StoreAnnouncement.astro';
 import StoreNav from '../../features/storefront/controls/StoreNav.astro';
-import StoreCartControl from '../../features/storefront/controls/StoreCartControl.astro';
 import StoreAccountControl from '../../features/storefront/controls/StoreAccountControl.astro';
 
 interface Props {
@@ -131,10 +130,38 @@ const fallbackLinks = [...categoryLinks, ...otherLinks];
         </svg>
       </a>
       {model.account.enabled && <StoreAccountControl href={model.account.href} class="gfg-icon gfg-icon-account" />}
-      {model.cart.enabled && <StoreCartControl href={model.cart.href} class="gfg-icon gfg-icon-cart" />}
+      {
+        model.cart.enabled && (
+          <a href={model.cart.href} data-cart-open data-gfg-cart class="gfg-icon gfg-icon-cart" aria-label="Cart">
+            <span class="gfg-cart-btn" aria-hidden="true">
+              <span class="gfg-cart-badge" data-cart-count-label />
+            </span>
+          </a>
+        )
+      }
     </div>
   </div>
 </header>
+
+{/* The shared drawer script writes " (N)" into the badge; this theme shows digits only, in a round pill. */}
+{model.cart.enabled && (
+<script is:inline>
+  (function () {
+    var link = document.querySelector('[data-gfg-cart]');
+    var badge = link && link.querySelector('[data-cart-count-label]');
+    if (!badge) return;
+    var sync = function () {
+      var raw = badge.textContent || '';
+      var digits = raw.replace(/[^0-9+]/g, '');
+      if (digits === '0') digits = '';
+      if (raw !== digits) badge.textContent = digits;
+      link.setAttribute('aria-label', digits ? 'Cart, ' + digits + (digits === '1' ? ' item' : ' items') : 'Cart');
+    };
+    sync();
+    new MutationObserver(sync).observe(badge, { childList: true, characterData: true, subtree: true });
+  })();
+</script>
+)}
 
 <script is:inline>
   (function () {

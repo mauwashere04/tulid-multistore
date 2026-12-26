@@ -361,6 +361,8 @@ export interface ContentPageModel {
   layout: string;
   /** Inline custom properties for the preset's measure and title alignment. */
   layoutStyle: string;
+  /** The saved page's slug (content pages only), so a theme can give specific pages their own layout. */
+  slug?: string;
 }
 
 /**
@@ -429,4 +431,6 @@ export interface RichTextSectionModel {
   heading: string;
   /** Rendered, sanitized HTML (renderMarkdown), like ContentPageModel.html. */
   html: string;
+  /** Slug of the content page this block sits on; absent on the home page. */
+  pageSlug?: string;
 }

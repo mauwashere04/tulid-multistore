@@ -39,6 +39,64 @@ export interface PayPalCaptureResult {
   currency: string | null;
 }
 
+/**
+ * PayPal refused to create the order. Carries PayPal's own error name and `details[].issue` codes (plus the fields they
+ * point at) so checkout can tell a bad shipping address apart from a provider outage. Never carries card or token data.
+ */
+export class PayPalCheckoutError extends Error {
+  readonly status: number;
+  readonly issues: string[];
+  readonly fields: string[];
+
+  constructor(status: number, issues: string[], fields: string[]) {
+    super(`PayPal order create failed: ${status}${issues.length ? ` (${issues.join(', ')})` : ''}`);
+    this.name = 'PayPalCheckoutError';
+    this.status = status;
+    this.issues = issues;
+    this.fields = fields;
+  }
+}
+
+const ADDRESS_ISSUES = new Set([
+  'SHIPPING_ADDRESS_INVALID',
+  'INVALID_SHIPPING_ADDRESS',
+  'ADDRESS_ERROR',
+  'COUNTRY_NOT_SUPPORTED',
+]);
+const ADDRESS_FIELD = /shipping\/address|postal_code|admin_area_1|country_code/i;
+
+/** True when PayPal rejected the order because of the shipping address or country (not an outage). */
+export function isPayPalAddressProblem(error: unknown): boolean {
+  if (!(error instanceof PayPalCheckoutError)) return false;
+  return error.issues.some((issue) => ADDRESS_ISSUES.has(issue)) || error.fields.some((field) => ADDRESS_FIELD.test(field));
+}
+
+export const PAYPAL_ADDRESS_TITLE = 'Check your shipping address';
+
+/** The shopper-facing text for an address/country rejection. `supportEmail` is the store's own support address, if any. */
+export function payPalAddressMessage(supportEmail: string | null): string {
+  return (
+    "PayPal couldn't accept this shipping address. Please check the street, city, state, ZIP code and country, then try again. " +
+    (supportEmail ? `If it still fails, email ${supportEmail}.` : 'If it still fails, contact us.')
+  );
+}
+
+function payPalErrorFromBody(status: number, data: unknown): PayPalCheckoutError {
+  const issues: string[] = [];
+  const fields: string[] = [];
+  if (isRecord(data)) {
+    if (typeof data.name === 'string') issues.push(data.name);
+    if (Array.isArray(data.details)) {
+      for (const detail of data.details) {
+        if (!isRecord(detail)) continue;
+        if (typeof detail.issue === 'string') issues.push(detail.issue);
+        if (typeof detail.field === 'string') fields.push(detail.field);
+      }
+    }
+  }
+  return new PayPalCheckoutError(status, issues, fields);
+}
+
 const tokenCache = new Map<string, { token: string; expiresAtMs: number }>();
 
 export function clearPayPalTokenCache(): void {
@@ -349,7 +407,13 @@ export function createPayPalProvider(db: TenantDb, config: PayPalConfig): Paymen
         }),
       });
       const data = await readJson(res);
-      if (!res.ok) throw new Error(`PayPal order create failed: ${res.status}`);
+      if (!res.ok) {
+        const error = payPalErrorFromBody(res.status, data);
+        console.error(
+          JSON.stringify({ event: 'paypal_order_create_failed', status: error.status, issues: error.issues, fields: error.fields }),
+        );
+        throw error;
+      }
       const orderId = isRecord(data) && typeof data.id === 'string' ? data.id : null;
       const href = isRecord(data) ? approvalHref(data.links) : null;
       if (!orderId || !href) throw new Error('PayPal order create failed: missing order id or approval link.');

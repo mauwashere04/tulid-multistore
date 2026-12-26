@@ -7,7 +7,10 @@ interface Props {
 
 const { model } = Astro.props;
 const info = model.footerInfo;
-const hasContact = !!info && (info.contact.length > 0 || info.socials.length > 0);
+// The support email sits in the brand column, so it is not repeated under Support.
+const emailItem = info?.contact.find((item) => item.href?.toLowerCase().startsWith('mailto:'));
+const supportContact = info?.contact.filter((item) => item !== emailItem) ?? [];
+const hasContact = supportContact.length > 0 || (info?.socials.length ?? 0) > 0;
 const supportPages = model.footerLinks.filter((link) => /contact|faq/i.test(link.text) || /\/pages\/(contact|faq)/.test(link.href));
 const policyPages = model.footerLinks.filter((link) => !supportPages.includes(link));
 const shopLinks = model.headerLinks.map((link) => (link.href === '/blog' ? { ...link, text: 'Guides' } : link));
@@ -18,18 +21,18 @@ const showSupport = hasContact || supportPages.length > 0;
   <div class="gfg-ftr-in">
     <div class="gfg-ftr-brand">
       <a href="/" class="gfg-ftr-logo" aria-label={model.storeName}>
-        {
-          model.logo ? (
-            <img src={model.logo.src} alt={model.logo.alt} width="70" height="70" loading="lazy" />
-          ) : (
-            <>
-              <span class="gfg-logo-dot" aria-hidden="true" />
-              <span class="gfg-ftr-brand-text">{model.storeName}</span>
-            </>
-          )
-        }
+        {model.logo ? <img src={model.logo.src} alt="" width="70" height="70" loading="lazy" /> : <span class="gfg-logo-dot" aria-hidden="true" />}
+        <span class="gfg-ftr-brand-text">{model.storeName}</span>
       </a>
       {info && info.about && <p class="gfg-ftr-tagline">{info.about}</p>}
+      {
+        emailItem && (
+          <a class="gfg-ftr-email" href={emailItem.href}>
+            {emailItem.text}
+          </a>
+        )
+      }
+      <p class="gfg-ftr-micro">Free US shipping $75+ &middot; 30-day returns</p>
     </div>
 
     {
@@ -57,7 +60,7 @@ const showSupport = hasContact || supportPages.length > 0;
                 <a href={link.href}>{link.text}</a>
               </li>
             ))}
-            {info?.contact.map((item) => (
+            {supportContact.map((item) => (
               <li>{item.href ? <a href={item.href}>{item.text}</a> : <span class="gfg-ftr-plain">{item.text}</span>}</li>
             ))}
             {info?.socials.map((social) => (

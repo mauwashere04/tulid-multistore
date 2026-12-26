@@ -14,7 +14,7 @@ import {
   deleteGuestAccessIfUnsettled,
 } from '../features/orders/guestAccess';
 import { lineUnitPriceCents } from '../features/cart/key';
-import { quoteShipping, allowedCountries, hasCatchAllZone } from '../features/shipping/calculator';
+import { quoteShipping, allowedCountries, hasCatchAllZone, shippingZoneFor } from '../features/shipping/calculator';
 import { countryOptions, countryName, isCountryCode } from '../features/shipping/countries';
 import { shippingFor } from '../features/shipping/effective';
 import { shipmentWeightFor } from '../features/shipping/lines';
@@ -34,8 +34,23 @@ import {
 } from '../features/orders/reservations';
 import { reservationItems } from '../features/orders/reservationItems.ts';
 import { purgeStockProductCache } from '../features/cache/purge';
+import {
+  PAYPAL_ADDRESS_TITLE,
+  PayPalCheckoutError,
+  isPayPalAddressProblem,
+  payPalAddressMessage,
+} from '../features/payments/paypal';
+import { themeFor } from '../themes/resolve';
+import { mediaUrl } from '../features/media/url';
+import { themeImageKey } from '../features/theme/installs';
+import ProductImage from '../features/products/ProductImage.astro';
+import CheckoutHeader from '../themes/gfg/snippets/CheckoutHeader.astro';
 
 const cfg = getConfig();
+// Go Fitness Gear gets its own checkout design (compact header, step cards, sticky summary); every other theme keeps
+// the plain form below.
+const isGfg = themeFor(Astro.locals).id === 'gfg';
+const supportEmail = isGfg ? 'support@gofitnessgear.com' : null;
 const isPost = Astro.request.method === 'POST';
 const form = isPost ? await Astro.request.formData() : null;
 const fld = (name: string) => (form?.get(name) ?? '').toString().trim();
@@ -206,6 +221,7 @@ let options: { label: string; amountCents: number; pickup?: boolean }[] = [];
 let discountCents = 0;
 let appliedCode = '';
 const errors: string[] = [];
+let errorTitle = 'Please check your details';
 
 // Only a POST is a submission. A GET renders the (for demo, pre-filled) form and writes nothing.
 const submitted = isPost;
@@ -262,7 +278,12 @@ if (submitted) {
       } else if (overweight) {
         errors.push('This order is too heavy for the available shipping services.');
       } else {
-        errors.push(`Sorry, we don't ship to ${addr.country} yet.`);
+        errorTitle = "We can't ship there yet";
+        errors.push(
+          `Sorry, we don't ship to ${countryName(addr.country)} yet. Please choose a different shipping country${
+            supportEmail ? ` or email ${supportEmail}` : ' or contact us'
+          }.`,
+        );
       }
     } else {
       stage = 'shipping';
@@ -374,13 +395,20 @@ if (submitted) {
                   event: rail === 'lightning' ? 'lightning_invoice_failed' : 'checkout_create_failed',
                   rail,
                   message: error instanceof Error ? error.message : String(error),
+                  ...(error instanceof PayPalCheckoutError ? { status: error.status, issues: error.issues } : {}),
                 }),
               );
-              errors.push(
-                rail === 'lightning'
-                  ? 'Lightning is temporarily unavailable. Please try again in a moment, or choose another payment method.'
-                  : 'That payment method is temporarily unavailable. Please try again in a moment, or choose another.',
-              );
+              if (rail === 'paypal' && isPayPalAddressProblem(error)) {
+                errorTitle = PAYPAL_ADDRESS_TITLE;
+                errors.push(payPalAddressMessage(supportEmail));
+              } else {
+                errorTitle = 'Payment temporarily unavailable';
+                errors.push(
+                  rail === 'lightning'
+                    ? 'Lightning is temporarily unavailable. Please try again in a moment, or choose another payment method.'
+                    : 'That payment method is temporarily unavailable. Please try again in a moment, or choose another.',
+                );
+              }
             }
           }
         }
@@ -391,9 +419,334 @@ if (submitted) {
 
 const showShipping = stage === 'shipping';
 const hasErrors = errors.length > 0;
+
+// GFG design: order summary figures. The free-shipping bar uses the real threshold of the zone being shipped to, and
+// disappears when that zone has none (or nothing in the basket ships).
+const itemCount = lines.reduce((s, l) => s + l.qty, 0);
+const discountedSubtotal = subtotalCents - discountCents;
+const shipZone =
+  effectiveShipping.enabled && shipment.shippingRequired ? shippingZoneFor(addr.country, effectiveShipping.zones) : null;
+const freeOverCents = shipZone?.freeOverCents ?? null;
+const freeRemaining = freeOverCents != null ? Math.max(0, freeOverCents - discountedSubtotal) : 0;
+const freePct = freeOverCents ? Math.min(100, Math.round((discountedSubtotal / freeOverCents) * 100)) : 0;
+const chosenOption = showShipping ? (options.find((o) => o.label === fld('shipping_label')) ?? options[0]) : undefined;
+const summaryShippingCents = chosenOption ? chosenOption.amountCents : null;
+const summaryTotalCents = discountedSubtotal + (summaryShippingCents ?? 0);
+const logoKey = themeImageKey(Astro.locals.theme?.settings.logo) ?? Astro.locals.settings?.logoImageKey ?? null;
+const logoSrc = logoKey ? mediaUrl(logoKey, cfg.images.baseUrl) : null;
+const storeName = Astro.locals.settings?.storeName ?? cfg.storeName;
 ---
 
 <Layout title="Checkout" description="Enter your shipping details.">
+  {isGfg ? (
+  <div class="gfg-co-page">
+    <CheckoutHeader storeName={storeName} logoSrc={logoSrc} />
+
+    <div class="co-main">
+      {
+        rail === 'demo' && (
+          <div class="co-demo" role="note">
+            <p class="co-demo-title">⚠️ Demo checkout — not a real payment</p>
+            <p>
+              No card is charged. Completing it places a real order tagged <code>demo</code> so you can see the full flow.
+            </p>
+          </div>
+        )
+      }
+      <h1 class="gfg-vh">Checkout</h1>
+      <div class="co-grid">
+        <details class="co-summary co-mobile-summary" open data-co-summary>
+          <summary>
+            <span class="co-mobile-summary-left">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7h12l1 13H5L6 7Z"></path><path d="M9 7V6a3 3 0 0 1 6 0v1"></path></svg>
+              Show order summary ({itemCount} item{itemCount === 1 ? '' : 's'})
+            </span>
+            <span class="co-mobile-summary-price" data-co-total>{formatPrice(summaryTotalCents, currency)}</span>
+          </summary>
+          <div class="co-summary-body">
+            <div class="co-summary-head">
+              <h2>Order summary</h2>
+              <span>{itemCount} item{itemCount === 1 ? '' : 's'}</span>
+            </div>
+            <ul class="co-items">
+              {lines.map((l) => (
+                <li class="co-item">
+                  <span class="co-thumb-wrap">
+                    <ProductImage imageKey={l.product.image_key} alt="" usage="thumbnail" fade class="co-thumb" />
+                    <span class="co-qty-badge" aria-label={`Quantity ${l.qty}`}>{l.qty}</span>
+                  </span>
+                  <span class="co-item-name">{l.name}</span>
+                  <span class="co-item-price">{formatPrice(l.unitPriceCents * l.qty, currency)}</span>
+                </li>
+              ))}
+            </ul>
+            {freeOverCents != null && (
+              <div class="co-ship-nudge">
+                <p>
+                  {freeRemaining > 0 ? (
+                    <>Add <strong>{formatPrice(freeRemaining, currency)}</strong> more for <strong>free shipping</strong></>
+                  ) : (
+                    <>Your order ships <strong>free</strong></>
+                  )}
+                </p>
+                <div class="co-progress-track" aria-hidden="true"><div class="co-progress-fill" style={`width:${freePct}%`}></div></div>
+              </div>
+            )}
+            {showShipping ? (
+              appliedCode && <p class="co-discount-applied">Discount <strong>{appliedCode}</strong> applied</p>
+            ) : (
+              <div class="co-field co-discount">
+                <label for="co-discount">Discount code</label>
+                <input
+                  id="co-discount"
+                  type="text"
+                  name="discount_code"
+                  form="co-address-form"
+                  value={discountField}
+                  autocapitalize="characters"
+                  autocomplete="off"
+                />
+                <p class="co-hint">Applied when you continue to shipping.</p>
+              </div>
+            )}
+            <dl class="co-totals">
+              <div class="co-total-line"><dt>Subtotal</dt><dd>{formatPrice(subtotalCents, currency)}</dd></div>
+              {discountCents > 0 && (
+                <div class="co-total-line"><dt>Discount ({appliedCode})</dt><dd>&minus;{formatPrice(discountCents, currency)}</dd></div>
+              )}
+              <div class="co-total-line">
+                <dt>Shipping</dt>
+                <dd data-co-shipping>
+                  {summaryShippingCents == null
+                    ? 'Calculated next'
+                    : summaryShippingCents === 0
+                      ? 'Free'
+                      : formatPrice(summaryShippingCents, currency)}
+                </dd>
+              </div>
+              <div class="co-total-final">
+                <dt>Total</dt>
+                <dd><span class="cur">{currency}</span> <span class="amt" data-co-total>{formatPrice(summaryTotalCents, currency)}</span></dd>
+              </div>
+            </dl>
+            <ul class="co-trust">
+              <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>Secure PayPal checkout</li>
+              <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 3h15v13H1z"></path><path d="M16 8h4l3 3v5h-7V8z"></path><circle cx="5.5" cy="18.5" r="2.5"></circle><circle cx="18.5" cy="18.5" r="2.5"></circle></svg>Free US shipping over $75</li>
+              <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></svg>30-day returns on unused items</li>
+            </ul>
+          </div>
+        </details>
+
+        <div class="co-left">
+          {hasErrors && (
+            <div class="co-alert" role="alert">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 8v4"></path><path d="M12 16h.01"></path></svg>
+              <div>
+                <strong>{errorTitle}</strong>
+                {errors.map((e) => <p>{e}</p>)}
+              </div>
+            </div>
+          )}
+
+          {showShipping ? (
+            <form method="POST" action="/checkout" data-co-ship-form>
+              <input type="hidden" name="method" value={rail} />
+              <input type="hidden" name="product_id" value={carry} />
+              {carryVariantId && <input type="hidden" name="variant_id" value={carryVariantId} />}
+              {carryExtraIds.map((id) => (
+                <input type="hidden" name="extra" value={id} />
+              ))}
+              <input type="hidden" name="email" value={addr.email} />
+              <input type="hidden" name="name" value={addr.name} />
+              <input type="hidden" name="line1" value={addr.line1} />
+              <input type="hidden" name="line2" value={addr.line2} />
+              <input type="hidden" name="city" value={addr.city} />
+              <input type="hidden" name="state" value={addr.state} />
+              <input type="hidden" name="postal" value={addr.postal} />
+              <input type="hidden" name="country" value={addr.country} />
+              <input type="hidden" name="discount_code" value={discountField} />
+
+              <section class="co-card" aria-labelledby="co-step-contact">
+                <div class="co-step-head">
+                  <h2 class="co-step-title" id="co-step-contact"><span class="co-step-num">1</span> Contact</h2>
+                  <a class="co-edit-link" href={editAddressHref}>Edit</a>
+                </div>
+                <p class="co-recap">{addr.email}</p>
+              </section>
+
+              <section class="co-card" aria-labelledby="co-step-address">
+                <div class="co-step-head">
+                  <h2 class="co-step-title" id="co-step-address"><span class="co-step-num">2</span> Shipping address</h2>
+                  <a class="co-edit-link" href={editAddressHref}>Edit address</a>
+                </div>
+                <p class="co-recap">
+                  {addr.name}, {addr.line1}
+                  {addr.line2 ? `, ${addr.line2}` : ''}, {addr.city} {addr.state} {addr.postal}, {countryName(addr.country)}
+                </p>
+              </section>
+
+              <section class="co-card" aria-labelledby="co-step-method">
+                <div class="co-step-head">
+                  <h2 class="co-step-title" id="co-step-method"><span class="co-step-num">3</span> Shipping method</h2>
+                </div>
+                <fieldset class="co-options">
+                  <legend class="gfg-vh">Shipping method</legend>
+                  {options.map((o) => (
+                    <label class="co-radio-card">
+                      <span class="co-radio-left">
+                        <input
+                          type="radio"
+                          name="shipping_label"
+                          value={o.label}
+                          checked={o.label === chosenOption?.label}
+                          data-amount={o.amountCents}
+                          data-amount-label={o.amountCents === 0 ? 'Free' : formatPrice(o.amountCents, currency)}
+                          data-total-label={formatPrice(discountedSubtotal + o.amountCents, currency)}
+                        />
+                        <span class="co-radio-title">{o.label}</span>
+                      </span>
+                      <span class="co-radio-price">{o.amountCents === 0 ? 'Free' : formatPrice(o.amountCents, currency)}</span>
+                    </label>
+                  ))}
+                </fieldset>
+              </section>
+
+              <section class="co-card" aria-labelledby="co-step-pay">
+                <div class="co-step-head">
+                  <h2 class="co-step-title" id="co-step-pay"><span class="co-step-num">4</span> Payment</h2>
+                </div>
+                {rail === 'paypal' && (
+                  <div class="co-radio-card co-radio-static">
+                    <span class="co-radio-left">
+                      <span class="co-radio-dot" aria-hidden="true"></span>
+                      <span>
+                        <span class="co-radio-title">PayPal</span>
+                        <span class="co-radio-sub">PayPal balance, bank account, or debit/credit card</span>
+                      </span>
+                    </span>
+                  </div>
+                )}
+                <button type="submit" class="co-pay-cta">
+                  {RAIL_LABEL[rail]}
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m13 6 6 6-6 6"></path></svg>
+                </button>
+                <p class="co-pay-note">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+                  Encrypted checkout &middot; No card details stored on this site
+                </p>
+              </section>
+            </form>
+          ) : (
+            <form method="POST" action="/checkout" id="co-address-form">
+              <input type="hidden" name="method" value={rail} />
+              <input type="hidden" name="product_id" value={carry} />
+              {carryVariantId && <input type="hidden" name="variant_id" value={carryVariantId} />}
+              {carryExtraIds.map((id) => (
+                <input type="hidden" name="extra" value={id} />
+              ))}
+
+              <section class="co-card" aria-labelledby="co-step-contact">
+                <div class="co-step-head">
+                  <h2 class="co-step-title" id="co-step-contact"><span class="co-step-num">1</span> Contact</h2>
+                </div>
+                <div class="co-field">
+                  <label for="co-email">Email address</label>
+                  <input id="co-email" type="email" name="email" value={addr.email} required autocomplete="email" />
+                  <p class="co-hint">Order confirmation and tracking updates go here.</p>
+                </div>
+              </section>
+
+              <section class="co-card" aria-labelledby="co-step-address">
+                <div class="co-step-head">
+                  <h2 class="co-step-title" id="co-step-address"><span class="co-step-num">2</span> Shipping address</h2>
+                </div>
+                <div class="co-fields">
+                  <div class="co-field">
+                    <label for="co-name">Full name</label>
+                    <input id="co-name" type="text" name="name" value={addr.name} required autocomplete="name" />
+                  </div>
+                  <div class="co-field">
+                    <label for="co-line1">Street address</label>
+                    <input id="co-line1" type="text" name="line1" value={addr.line1} required autocomplete="street-address" />
+                  </div>
+                  <div class="co-field">
+                    <label for="co-line2">Apartment, suite, etc. (optional)</label>
+                    <input id="co-line2" type="text" name="line2" value={addr.line2} autocomplete="address-line2" />
+                  </div>
+                  <div class="co-row-3">
+                    <div class="co-field">
+                      <label for="co-city">City</label>
+                      <input id="co-city" type="text" name="city" value={addr.city} required autocomplete="address-level2" />
+                    </div>
+                    <div class="co-field">
+                      <label for="co-state">State / Province</label>
+                      <input id="co-state" type="text" name="state" value={addr.state} autocomplete="address-level1" />
+                    </div>
+                    <div class="co-field">
+                      <label for="co-postal">ZIP / Postal code</label>
+                      <input id="co-postal" type="text" name="postal" value={addr.postal} required autocomplete="postal-code" />
+                    </div>
+                  </div>
+                  <div class="co-field">
+                    <label for="co-country">Country</label>
+                    <select id="co-country" name="country" required autocomplete="country">
+                      {destinationChoices.map((c) => (
+                        <option value={c.code} selected={c.code === addr.country}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    {knownCountries.length > 0 && (
+                      <p class="co-hint">Ships to: {knownCountries.map((code) => countryName(code)).join(', ')}</p>
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              <section class="co-card" aria-labelledby="co-step-method">
+                <div class="co-step-head">
+                  <h2 class="co-step-title" id="co-step-method"><span class="co-step-num">3</span> Shipping method</h2>
+                </div>
+                <p class="co-hint">Shipping options and prices for your address show on the next step.</p>
+                <button type="submit" class="co-pay-cta">
+                  Continue to shipping
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m13 6 6 6-6 6"></path></svg>
+                </button>
+              </section>
+
+              <section class="co-card co-card-muted" aria-labelledby="co-step-pay">
+                <div class="co-step-head">
+                  <h2 class="co-step-title" id="co-step-pay"><span class="co-step-num">4</span> Payment</h2>
+                </div>
+                <p class="co-hint">{RAIL_LABEL[rail]} after you choose a shipping method.</p>
+              </section>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+
+    <script is:inline>
+      (function () {
+        var summary = document.querySelector('[data-co-summary]');
+        if (summary && window.matchMedia) {
+          var mq = window.matchMedia('(max-width: 860px)');
+          var fit = function () { summary.open = !mq.matches; };
+          fit();
+          if (mq.addEventListener) mq.addEventListener('change', fit);
+        }
+        var form = document.querySelector('[data-co-ship-form]');
+        if (!form) return;
+        form.addEventListener('change', function (event) {
+          var input = event.target;
+          if (!input || input.name !== 'shipping_label') return;
+          document.querySelectorAll('[data-co-shipping]').forEach(function (el) { el.textContent = input.dataset.amountLabel; });
+          document.querySelectorAll('[data-co-total]').forEach(function (el) { el.textContent = input.dataset.totalLabel; });
+        });
+      })();
+    </script>
+  </div>
+  ) : (
   <div class="mx-auto max-w-lg">
     {
       rail === 'demo' && (
@@ -565,4 +918,5 @@ const hasErrors = errors.length > 0;
       )
     }
   </div>
+  )}
 </Layout>

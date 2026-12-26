@@ -1,14 +1,59 @@
 ---
 import type { ContentPageModel } from '../../features/storefront/models';
+import { gfgPage } from './contentEnhance';
 
 interface Props {
   model: ContentPageModel;
 }
 
 const { model } = Astro.props;
+// About, Contact and the policy pages open with a dark photo hero that carries the page title; others keep the plain H1.
+const { slug, kind } = gfgPage(model.slug);
+const hero =
+  kind === 'about'
+    ? {
+        eyebrow: 'About Go Fitness Gear',
+        title: model.title,
+        lead: "Straightforward strength, conditioning, and recovery gear for people who train at home, whether you're starting your first routine or keeping up on days you skip the gym.",
+      }
+    : kind === 'contact'
+      ? {
+          eyebrow: 'Customer Support',
+          title: 'Get in touch',
+          lead: 'Ask about products, shipping, or returns. We usually reply within 1 business day.',
+        }
+      : kind === 'policy'
+        ? {
+            eyebrow: 'Store Policy',
+            title: model.title,
+            lead:
+              slug === 'refunds-returns'
+                ? "Straightforward 30-day returns on unused items in original packaging. Here's how eligibility, return shipping, and damage reports work."
+                : '',
+          }
+        : null;
 ---
 
-<article class="markdown-content gfg-page" data-page-layout={model.layout} style={model.layoutStyle}>
-  <h1>{model.title}</h1>
-  <Fragment set:html={model.html} />
-</article>
+{
+  hero ? (
+    <>
+      <section class={`gfg-page-hero gfg-page-hero--${kind}`} data-page-layout={model.layout}>
+        <div class="gfg-page-hero-in">
+          <p class="gfg-page-eyebrow">{hero.eyebrow}</p>
+          <h1>{hero.title}</h1>
+          {hero.lead && <p class="gfg-page-lead">{hero.lead}</p>}
+        </div>
+      </section>
+      {model.html && (
+        <article class="markdown-content gfg-page">
+          <Fragment set:html={model.html} />
+        </article>
+      )}
+    </>
+  ) : (
+    <article class="markdown-content gfg-page" data-page-layout={model.layout} style={model.layoutStyle}>
+      <h1>{model.title}</h1>
+      <Fragment set:html={model.html} />
+    </article>
+  )
+}

@@ -13,6 +13,15 @@ import { stripeDestination } from '../features/shipping/destination';
 import { readCart, resolveCart } from '../features/cart/cart';
 import { enabledMethods } from '../features/payments';
 import ProductImage from '../features/products/ProductImage.astro';
+import { getConfig } from '../config';
+import { themeFor } from '../themes/resolve';
+import { mediaUrl } from '../features/media/url';
+import { themeImageKey } from '../features/theme/installs';
+import CheckoutHeader from '../themes/gfg/snippets/CheckoutHeader.astro';
+
+// Go Fitness Gear gets the same compact checkout design as /checkout; every other theme keeps the plain picker.
+const isGfg = themeFor(Astro.locals).id === 'gfg';
+const pageError = (Astro.url.searchParams.get('error') ?? '').trim().slice(0, 300);
 
 // Express checkout — a single payment-method-picker step (first listed = the
 // store's default). Two sources: "Buy now" (a single product_id [+ variant/extras])
@@ -140,9 +149,109 @@ const METHOD: Record<string, { label: string; hint: string }> = {
   paypal: { label: 'Pay with PayPal', hint: 'PayPal balance, bank, or card' },
   demo: { label: 'Demo checkout', hint: 'Simulated — places a real test order, no charge' },
 };
+const itemCount = lines.reduce((s, l) => s + l.qty, 0);
+const cfg = getConfig();
+const logoKey = themeImageKey(Astro.locals.theme?.settings.logo) ?? Astro.locals.settings?.logoImageKey ?? null;
+const logoSrc = logoKey ? mediaUrl(logoKey, cfg.images.baseUrl) : null;
+const storeName = Astro.locals.settings?.storeName ?? cfg.storeName;
 ---
 
 <Layout title="Checkout" description="Express checkout.">
+  {isGfg ? (
+  <div class="gfg-co-page">
+    <CheckoutHeader storeName={storeName} logoSrc={logoSrc} />
+    <div class="co-main">
+      <h1 class="gfg-vh">{heading}</h1>
+      <div class="co-grid">
+        <aside class="co-summary" aria-label="Order summary">
+          <div class="co-summary-body">
+            <div class="co-summary-head">
+              <h2>Order summary</h2>
+              <span>{itemCount} item{itemCount === 1 ? '' : 's'}</span>
+            </div>
+            <ul class="co-items">
+              {lines.map((l) => (
+                <li class="co-item">
+                  <span class="co-thumb-wrap">
+                    <ProductImage imageKey={l.imageKey} alt="" usage="thumbnail" fade class="co-thumb" />
+                    <span class="co-qty-badge" aria-label={`Quantity ${l.qty}`}>{l.qty}</span>
+                  </span>
+                  <span class="co-item-name">{l.name}</span>
+                  <span class="co-item-price">{formatPrice(l.unitPriceCents * l.qty)}</span>
+                </li>
+              ))}
+            </ul>
+            <dl class="co-totals">
+              <div class="co-total-line"><dt>Subtotal</dt><dd>{formatPrice(totalCents)}</dd></div>
+              <div class="co-total-line"><dt>Shipping</dt><dd>Calculated at checkout</dd></div>
+            </dl>
+            <ul class="co-trust">
+              <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>Secure PayPal checkout</li>
+              <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 3h15v13H1z"></path><path d="M16 8h4l3 3v5h-7V8z"></path><circle cx="5.5" cy="18.5" r="2.5"></circle><circle cx="18.5" cy="18.5" r="2.5"></circle></svg>Free US shipping over $75</li>
+              <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></svg>30-day returns on unused items</li>
+            </ul>
+          </div>
+        </aside>
+
+        <div class="co-left">
+          {pageError && (
+            <div class="co-alert" role="alert">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 8v4"></path><path d="M12 16h.01"></path></svg>
+              <div>
+                <strong>We couldn't start checkout</strong>
+                <p>{pageError}</p>
+              </div>
+            </div>
+          )}
+          <section class="co-express-box" aria-labelledby="co-express-label">
+            <p class="co-express-label" id="co-express-label">Express checkout</p>
+            <div class="co-express-methods">
+              {methods.map((m, i) => (
+                <form method="POST" action="/api/checkout">
+                  {carry.map((c) => (
+                    <input type="hidden" name={c.name} value={c.value} />
+                  ))}
+                  <input type="hidden" name="method" value={m} />
+                  {m === 'stripe' && destination.showSelect && (
+                    <div class="co-field">
+                      <label for="co-express-country">Ship to</label>
+                      <select id="co-express-country" name="country" autocomplete="country">
+                        {destination.countries.map((c) => (
+                          <option value={c} selected={c === destination.defaultCountry}>
+                            {destination.label(c)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {m === 'stripe' && destination.hiddenOnly && (
+                    <input type="hidden" name="country" value={destination.countries[0]} />
+                  )}
+                  {m === 'paypal' ? (
+                    <button type="submit" class="co-paypal-btn">
+                      <span class="pp-italic">Pay<span class="pp-pal">Pal</span></span>
+                      <span class="gfg-vh">Pay with PayPal</span>
+                    </button>
+                  ) : (
+                    <button type="submit" class={i === 0 ? 'co-pay-cta' : 'co-alt-btn'}>
+                      {METHOD[m]?.label ?? m}
+                    </button>
+                  )}
+                  {m === 'paypal' && <p class="co-paypal-sub">Pay faster with your PayPal balance, bank, or card</p>}
+                </form>
+              ))}
+            </div>
+          </section>
+          <p class="co-pay-note">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+            Your shipping address and delivery options come next.
+          </p>
+          <a class="co-edit-link co-back-link" href={backHref}>&larr; Back</a>
+        </div>
+      </div>
+    </div>
+  </div>
+  ) : (
   <div class="mx-auto max-w-md">
     <p class="text-xs uppercase tracking-[0.25em] text-muted">Express checkout</p>
     <h1 class="mt-2 mb-6 font-serif text-3xl tracking-tight sm:text-4xl">{heading}</h1>
@@ -235,4 +344,5 @@ const METHOD: Record<string, { label: string; hint: string }> = {
       &larr; Back
     </a>
   </div>
+  )}
 </Layout>

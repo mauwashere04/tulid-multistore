@@ -45,6 +45,38 @@ import { purgeStockProductCache } from '../../features/cache/purge';
 import { lifecycleActive } from '../../features/digitalDelivery/rollout.ts';
 import { mintLightningOrder } from '../../features/payments/lightning-provider';
 import { getLightningBackend } from '../../features/payments/lightning';
+import {
+  PayPalCheckoutError,
+  isPayPalAddressProblem,
+  payPalAddressMessage,
+} from '../../features/payments/paypal';
+import { countryName } from '../../features/shipping/countries';
+import { themeFor } from '../../themes/resolve';
+
+/** "Sorry, we don't ship to Canada yet. …": the country by name, plus what the shopper can do about it. */
+const noShipMessage = (country: string, supportEmail: string | null) =>
+  `Sorry, we don't ship to ${countryName(country.toUpperCase())} yet. Please choose a different shipping country${
+    supportEmail ? ` or email ${supportEmail}` : ' or contact us'
+  }.`;
+
+/** Logs a provider refusal (status and issue codes only, never card or token data) and picks the shopper's message. */
+function providerFailure(error: unknown, method: string, supportEmail: string | null) {
+  const address = method === 'paypal' && isPayPalAddressProblem(error);
+  console.error(
+    JSON.stringify({
+      event: 'checkout_create_failed',
+      rail: method,
+      address,
+      ...(error instanceof PayPalCheckoutError ? { status: error.status, issues: error.issues } : {}),
+    }),
+  );
+  return {
+    address,
+    message: address
+      ? payPalAddressMessage(supportEmail)
+      : 'That payment method is temporarily unavailable. Please try again in a moment, or choose another.',
+  };
+}
 
 export const prerender = false;
 
@@ -122,9 +154,10 @@ export const GET: APIRoute = async () => {
 // product_id is posted) or the whole cart. Pricing + stock come from D1.
 // JSON Content-Type → the programmatic (agent) path: returns { checkout_url }
 // instead of a redirect. Form posts keep the existing browser flow below.
-export const POST: APIRoute = async ({ request, cookies, redirect }) => {
+export const POST: APIRoute = async ({ request, cookies, redirect, locals }) => {
+  const supportEmail = themeFor(locals).id === 'gfg' ? 'support@gofitnessgear.com' : null;
   if ((request.headers.get('content-type') ?? '').includes('application/json')) {
-    return handleJsonCheckout(request);
+    return handleJsonCheckout(request, supportEmail);
   }
 
   const form = await request.formData();
@@ -333,7 +366,7 @@ export const POST: APIRoute = async ({ request, cookies, redirect }) => {
           ? "We can't calculate shipping for one of these items right now. Please contact us to complete this order."
           : quote.omitted.some((o) => o.reason === 'overweight')
             ? 'This order is too heavy for the available shipping services.'
-            : `Sorry, we don't ship to ${shipCountry} yet.`,
+            : noShipMessage(shipCountry, supportEmail),
       )}`,
       303,
     );
@@ -349,7 +382,9 @@ export const POST: APIRoute = async ({ request, cookies, redirect }) => {
   if (quote && !sessionCountries) {
     return redirect(
       `${errorPath}?error=${encodeURIComponent(
-        `Sorry, card checkout can't ship to ${shipCountry}.`,
+        `Sorry, card checkout can't ship to ${countryName(shipCountry)}. Please choose a different shipping country${
+          supportEmail ? ` or email ${supportEmail}` : ' or contact us'
+        }.`,
       )}`,
       303,
     );
@@ -421,11 +456,33 @@ export const POST: APIRoute = async ({ request, cookies, redirect }) => {
     // Compensate the whole claim: stock hold AND the guest credential.
     await releaseInventoryReservation(tenantDb(), publicId, purgeStockProductCache);
     await deleteGuestAccessIfUnsettled(tenantDb(), publicId);
-    throw error;
+    // Back to the page the shopper came from with a message they can act on, never a raw 500.
+    const { message } = providerFailure(error, selected, supportEmail);
+    const back = backPath(request, errorPath, form);
+    return redirect(`${back}${back.includes('?') ? '&' : '?'}error=${encodeURIComponent(message)}`, 303);
   }
 
   return Response.redirect(checkoutUrl, 303);
 };
+
+/** /express (with the same buy-now selection) when the form was posted from there, otherwise `fallback`. */
+function backPath(request: Request, fallback: string, form: FormData): string {
+  let fromExpress = false;
+  try {
+    fromExpress = new URL(request.headers.get('referer') ?? '').pathname.replace(/\/+$/, '').endsWith('/express');
+  } catch {
+    fromExpress = false;
+  }
+  if (!fromExpress) return fallback;
+  const params = new URLSearchParams();
+  for (const name of ['product_id', 'variant_id']) {
+    const value = String(form.get(name) ?? '').trim();
+    if (value) params.set(name, value);
+  }
+  for (const extra of form.getAll('extra')) params.append('extra', String(extra));
+  const query = params.toString();
+  return query ? `/express?${query}` : '/express';
+}
 
 /**
  * Programmatic checkout for agents/tools. Body:
@@ -441,7 +498,7 @@ export const POST: APIRoute = async ({ request, cookies, redirect }) => {
  * standards aren't settled). Reuses the same createCheckout() as the browser
  * flow, so shipping/tax/discounts behave the same.
  */
-async function handleJsonCheckout(request: Request): Promise<Response> {
+async function handleJsonCheckout(request: Request, supportEmail: string | null): Promise<Response> {
   const origin = storeBaseUrl(currentTenant());
 
   // Early reject on the declared size, then enforce the cap on the bytes we
@@ -686,7 +743,7 @@ async function handleJsonCheckout(request: Request): Promise<Response> {
       );
     }
     return cjson(
-      { error: `This store does not ship to ${country.toUpperCase()}.`, reason: 'destination' },
+      { error: noShipMessage(country, supportEmail), reason: 'destination' },
       422,
     );
   };
@@ -945,6 +1002,8 @@ async function handleJsonCheckout(request: Request): Promise<Response> {
   } catch (error) {
     await releaseInventoryReservation(tenantDb(), publicId, purgeStockProductCache);
     await deleteGuestAccessIfUnsettled(tenantDb(), publicId);
+    const failure = providerFailure(error, method, supportEmail);
+    if (failure.address) return cjson({ error: failure.message, reason: 'address' }, 422);
     throw error;
   }
 

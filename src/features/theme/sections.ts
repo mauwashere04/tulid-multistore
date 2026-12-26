@@ -55,6 +55,8 @@ export interface SectionContext {
   delivery: Parameters<typeof buildProductCard>[1]['delivery'];
   /** Pixel size per media key, so a text block's images reserve their space (content pages pass it; the home page has none). */
   imageDimensions?: Map<string, { width: number; height: number }>;
+  /** Slug of the content page being rendered; absent on the home page. */
+  pageSlug?: string;
 }
 
 const CARD_SIZES = '(min-width: 1024px) 352px, calc(50vw - 36px)';
@@ -254,6 +256,7 @@ function richTextModel(values: Record<string, ThemeSettingValue>, ctx: SectionCo
     heading: str(values.heading),
     // Raw HTML in the Markdown is escaped, not parsed (renderMarkdown), so a stored body cannot inject script.
     html: renderMarkdown(str(values.body), { baseUrl: ctx.imageBaseUrl, dimensions: ctx.imageDimensions }),
+    ...(ctx.pageSlug ? { pageSlug: ctx.pageSlug } : {}),
   };
 }
 

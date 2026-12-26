@@ -11,6 +11,70 @@ interface Props {
 
 const { model, purchase } = Astro.props;
 const firstCategory = model.categories[0];
+
+// The description stays exactly as written. Only when it already has a specs / "in the box" heading or an FAQ heading
+// do those sections move into their own cards; nothing is added that the merchant did not write.
+const SPEC_TITLE = /in the box|\bspecs?\b|specifications/i;
+const FAQ_TITLE = /\bfaqs?\b|frequently asked|questions/i;
+const plain = (html: string) =>
+  html
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+const noHeadings = (html: string) => html.replace(/<\/?h[1-6]\b[^>]*>/gi, '').trim();
+const headingRe = (tag: string) => new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'gi');
+
+interface Part {
+  title: string;
+  body: string;
+}
+function splitDescription(html: string) {
+  const level = /<h2\b/i.test(html) ? 'h2' : /<h3\b/i.test(html) ? 'h3' : null;
+  if (!level) return { description: html, specs: [] as Part[], faq: [] as Part[], level: 'h2' };
+  const heads = [...html.matchAll(headingRe(level))];
+  let description = html.slice(0, heads[0]!.index);
+  const specs: Part[] = [];
+  const faq: Part[] = [];
+  heads.forEach((head, i) => {
+    const start = head.index! + head[0].length;
+    const end = i + 1 < heads.length ? heads[i + 1]!.index! : html.length;
+    const title = plain(head[1]!);
+    const part = { title: head[1]!, body: html.slice(start, end) };
+    if (FAQ_TITLE.test(title)) faq.push(part);
+    else if (SPEC_TITLE.test(title)) specs.push(part);
+    else description += html.slice(head.index!, end);
+  });
+  return { description, specs, faq, level };
+}
+
+/** Question/answer pairs from an FAQ section: sub-headings, or `<p><strong>Question?</strong> Answer</p>` lines. */
+function faqItems(body: string, level: string): { lead: string; items: { q: string; a: string }[] } {
+  const sub = level === 'h2' ? 'h3' : 'h4';
+  const heads = [...body.matchAll(headingRe(sub))];
+  if (heads.length > 0) {
+    return {
+      lead: body.slice(0, heads[0]!.index),
+      items: heads.map((head, i) => ({
+        q: noHeadings(head[1]!),
+        a: body.slice(head.index! + head[0].length, i + 1 < heads.length ? heads[i + 1]!.index! : body.length).trim(),
+      })),
+    };
+  }
+  const strong = [...body.matchAll(/<p>\s*<strong>([\s\S]*?)<\/strong>\s*([\s\S]*?)<\/p>/gi)];
+  if (strong.length === 0) return { lead: body, items: [] };
+  return {
+    lead: body.slice(0, strong[0]!.index),
+    items: strong.map((m, i) => {
+      const rest = body.slice(m.index! + m[0].length, i + 1 < strong.length ? strong[i + 1]!.index! : body.length).trim();
+      return { q: m[1]!, a: (m[2]!.trim() ? `<p>${m[2]!.trim()}</p>` : '') + rest };
+    }),
+  };
+}
+
+const split = model.descriptionHtml ? splitDescription(model.descriptionHtml) : null;
+const hasDescription = !!split && plain(split.description).length > 0;
+const faqParts = split ? split.faq.map((part) => faqItems(part.body, split.level)) : [];
 ---
 
 <nav class="gfg-crumbs" aria-label="Breadcrumb">
@@ -68,6 +132,20 @@ const firstCategory = model.categories[0];
         )
       }
       <ProductPurchaseForm model={purchase} />
+      <ul class="gfg-trust" aria-label="Shopping with us">
+        <li>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 3h15v13H1z"></path><path d="M16 8h4l3 3v5h-7V8z"></path><circle cx="5.5" cy="18.5" r="2.5"></circle><circle cx="18.5" cy="18.5" r="2.5"></circle></svg>
+          <span>Free US shipping over $75</span>
+        </li>
+        <li>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></svg>
+          <span>30-day returns on unused items</span>
+        </li>
+        <li>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+          <span>Secure PayPal checkout</span>
+        </li>
+      </ul>
       <button
         type="button"
         data-share
@@ -86,10 +164,41 @@ const firstCategory = model.categories[0];
   </div>
 
   {
-    model.descriptionHtml && (
+    split && (
       <div class="gfg-desc">
-        <h2>Description</h2>
-        <div class="markdown-content" set:html={model.descriptionHtml} />
+        {hasDescription && (
+          <section class="gfg-pdp-card">
+            <h2>Description</h2>
+            <div class="markdown-content" set:html={split.description} />
+          </section>
+        )}
+        {split.specs.length > 0 && (
+          <section class="gfg-pdp-card gfg-pdp-specs">
+            <h2>What's in the box &amp; Specs</h2>
+            {split.specs.map((part) => (
+              <div class="markdown-content">
+                {split.specs.length > 1 && <h3 set:html={noHeadings(part.title)} />}
+                <Fragment set:html={part.body} />
+              </div>
+            ))}
+          </section>
+        )}
+        {split.faq.length > 0 && (
+          <section class="gfg-pdp-card gfg-pdp-faq">
+            <h2>Mini FAQ</h2>
+            {faqParts.map((part, p) => (
+              <div class="markdown-content">
+                {plain(part.lead) && <Fragment set:html={part.lead} />}
+                {part.items.map((item, i) => (
+                  <details name="pdp-faq" open={p === 0 && i === 0}>
+                    <summary set:html={item.q} />
+                    <div class="gfg-pdp-faq-a" set:html={item.a} />
+                  </details>
+                ))}
+              </div>
+            ))}
+          </section>
+        )}
       </div>
     )
   }

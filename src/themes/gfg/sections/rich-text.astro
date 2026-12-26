@@ -1,21 +1,240 @@
 ---
 import type { RichTextSectionModel } from '../../../features/storefront/models';
-import { enhanceContentHtml } from '../contentEnhance';
+import { contactExtraHtml, enhanceContentHtml, gfgPage, pageEmail, policySections } from '../contentEnhance';
 
 interface Props {
   model: RichTextSectionModel;
 }
 
 const { model } = Astro.props;
+// About, Contact and the policy pages get their approved layouts around the saved text; any other page is unchanged.
+const { slug, kind } = gfgPage(model.pageSlug);
 // FAQ questions become accordions and a lone support email becomes a button; any other text is left exactly as written.
-const html = enhanceContentHtml(model.html);
+const html = kind === 'about' || kind === 'contact' ? model.html : enhanceContentHtml(model.html);
+
+const CATEGORIES = [
+  { name: 'Strength Training', slug: 'strength-training', sub: 'Bands & boards' },
+  { name: 'Yoga & Pilates', slug: 'yoga-pilates', sub: 'Mats & sliders' },
+  { name: 'Cardio Equipment', slug: 'cardio-equipment', sub: 'Jump ropes & more' },
+  { name: 'Boxing', slug: 'boxing', sub: 'Smart trainers' },
+  { name: 'Recovery & Wellness', slug: 'recovery-wellness', sub: 'Massage guns & rollers' },
+];
+
+const email = pageEmail(model.html) ?? 'support@gofitnessgear.com';
+const contactExtra = kind === 'contact' ? contactExtraHtml(model.html) : '';
+
+const policy = kind === 'policy' ? policySections(html) : null;
+const glance =
+  slug === 'refunds-returns'
+    ? [
+        { value: '30 Days', text: 'Return window from delivery date for unused items' },
+        { value: 'Original Packaging', text: 'Eligible for a refund or exchange unless noted on the product page' },
+        { value: 'Defective Items', text: 'Return shipping covered; report damage within 7 days of delivery' },
+      ]
+    : [];
+const arrow = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m13 6 6 6-6 6"></path></svg>';
+const pad = (n: number) => String(n).padStart(2, '0');
 ---
 
-<section class="gfg-text" data-section="rich-text">
-  <div class="gfg-wrap">
-    <div class="markdown-content">
-      {model.heading && <h2>{model.heading}</h2>}
-      <Fragment set:html={html} />
-    </div>
-  </div>
-</section>
+{
+  kind === 'about' ? (
+    <section class="gfg-text gfg-about" data-section="rich-text">
+      <div class="about-split">
+        <article class="about-story markdown-content">
+          {model.heading && <h2>{model.heading}</h2>}
+          <Fragment set:html={html} />
+        </article>
+        <aside class="range-card" aria-label="Product categories">
+          <p class="gfg-page-eyebrow">What you'll find here</p>
+          <h2>Five focused categories</h2>
+          <ol class="range-list">
+            {CATEGORIES.map((category, i) => (
+              <li>
+                <a href={`/categories/${category.slug}`}>
+                  <span class="range-left">
+                    <span class="num">{pad(i + 1)}</span>
+                    {category.name}
+                  </span>
+                  <span class="cat-sub">{category.sub}</span>
+                </a>
+              </li>
+            ))}
+          </ol>
+        </aside>
+      </div>
+
+      <section class="about-editorial" aria-label="Home training in practice">
+        <figure class="ed-shot ed-shot--gear">
+          <img
+            src="/themes/gfg/img/about-editorial-1.jpg"
+            alt="Pair of dumbbells and a resistance band laid out on a wooden floor"
+            width="1400"
+            height="934"
+            loading="lazy"
+            decoding="async"
+          />
+          <figcaption>
+            <span>Strength &amp; conditioning</span>
+            <strong>Home strength &amp; conditioning</strong>
+          </figcaption>
+        </figure>
+        <figure class="ed-shot ed-shot--recovery">
+          <img
+            src="/themes/gfg/img/about-editorial-2.jpg"
+            alt="Person using a foam roller for recovery on a mat"
+            width="1400"
+            height="1049"
+            loading="lazy"
+            decoding="async"
+          />
+          <figcaption>
+            <span>Recovery</span>
+            <strong>Daily recovery without a gym commute</strong>
+          </figcaption>
+        </figure>
+      </section>
+
+      <section class="pillars-sheet" aria-label="How we work">
+        <div class="pillar">
+          <span class="pillar-num">01 / SPECS FIRST</span>
+          <h3>Clear product specs</h3>
+          <p>Every listing states what the item does, what comes in the box, and who it suits, so there are no surprises on delivery.</p>
+        </div>
+        <div class="pillar">
+          <span class="pillar-num">02 / HOME READY</span>
+          <h3>Built for daily home sessions</h3>
+          <p>Compact equipment that stores cleanly in a closet or gym bag and holds up to regular training.</p>
+        </div>
+        <div class="pillar">
+          <span class="pillar-num">03 / DIRECT SUPPORT</span>
+          <h3>Real support in 1 business day</h3>
+          <p>Questions before you buy or after delivery? Email {email} and get a straight answer.</p>
+        </div>
+      </section>
+
+      <section class="about-cta-band">
+        <div>
+          <h2>Ready to build your setup?</h2>
+          <p>Free US shipping on orders over $75, backed by 30-day returns on unused items.</p>
+        </div>
+        <div class="about-cta-actions">
+          <a class="gfg-btn gfg-btn-primary" href="/products">
+            Shop Best Sellers <Fragment set:html={arrow} />
+          </a>
+          <a class="gfg-btn gfg-btn-ghost" href="/pages/contact">
+            Ask us a question
+          </a>
+        </div>
+      </section>
+    </section>
+  ) : kind === 'contact' ? (
+    <section class="gfg-text gfg-contact" data-section="rich-text">
+      <div class="contact-grid">
+        <section class="contact-card" aria-labelledby="gfg-email-support">
+          <div class="contact-card-top">
+            <span class="contact-card-label" id="gfg-email-support">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="m22 7-10 6L2 7"></path></svg>
+              Email support
+            </span>
+            <span class="reply-pill">Usually replies within 1 business day</span>
+          </div>
+          <p class="contact-email-display">{email}</p>
+          {model.heading && <h2 class="contact-saved-h">{model.heading}</h2>}
+          {contactExtra ? (
+            <div class="contact-saved markdown-content" set:html={contactExtra} />
+          ) : (
+            <p class="contact-intro">Reach us directly for pre-purchase product questions, order tracking, returns, or wholesale inquiries.</p>
+          )}
+          <a class="gfg-btn gfg-btn-primary contact-btn" href={`mailto:${email}`}>
+            Email support <Fragment set:html={arrow} />
+          </a>
+          <div class="contact-checklist">
+            <h3>What to include so we can help faster</h3>
+            <ol class="check-list">
+              <li><span class="check-num" aria-hidden="true">1</span><span><strong>Your name &amp; phone number</strong> so we can reach you if needed.</span></li>
+              <li><span class="check-num" aria-hidden="true">2</span><span><strong>Order number</strong> (if your question is about an existing order or return).</span></li>
+              <li><span class="check-num" aria-hidden="true">3</span><span><strong>Subject line:</strong> Order inquiry, Product question, Shipping and returns, Wholesale, or Other.</span></li>
+            </ol>
+          </div>
+        </section>
+
+        <aside class="self-service" aria-label="Quick self-service answers">
+          <p class="self-service-title">Quick self-service answers</p>
+          <a class="quick-card" href="/pages/shipping-policy">
+            <span><span class="quick-card-h">Shipping Policy</span><span class="quick-card-p">Delivery times, costs and free shipping over $75</span></span>
+            <Fragment set:html={arrow} />
+          </a>
+          <a class="quick-card" href="/pages/refunds-returns">
+            <span><span class="quick-card-h">Refunds and Returns</span><span class="quick-card-p">30-day return window on unused items in original packaging</span></span>
+            <Fragment set:html={arrow} />
+          </a>
+          <a class="quick-card" href="/pages/faq">
+            <span><span class="quick-card-h">Frequently Asked Questions</span><span class="quick-card-p">Common product, delivery, and order answers</span></span>
+            <Fragment set:html={arrow} />
+          </a>
+          <a class="quick-card quick-card-dark" href="/products">
+            <span><span class="quick-card-h">Looking for home training gear?</span><span class="quick-card-p">Browse our most popular strength and recovery picks</span></span>
+            <Fragment set:html={arrow} />
+          </a>
+        </aside>
+      </div>
+    </section>
+  ) : policy ? (
+    <section class="gfg-text gfg-policy" data-section="rich-text">
+      {glance.length > 0 && (
+        <section class="glance-strip" aria-label="Policy at a glance">
+          {glance.map((item) => (
+            <div class="glance-item">
+              <p class="glance-val">{item.value}</p>
+              <p class="glance-desc">{item.text}</p>
+            </div>
+          ))}
+        </section>
+      )}
+      <div class={`policy-layout${policy.sections.length > 0 ? '' : ' policy-layout--single'}`}>
+        {policy.sections.length > 0 && (
+          <nav class="policy-toc" aria-label="On this page">
+            <h2>On this page</h2>
+            <ol>
+              {policy.sections.map((section, i) => (
+                <li>
+                  <a href={`#${section.id}`}>
+                    <span class="policy-toc-num">{pad(i + 1)}</span> {section.title}
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </nav>
+        )}
+        <article class="policy-sheet markdown-content">
+          {model.heading && <h2>{model.heading}</h2>}
+          {policy.intro.trim() && <div class="policy-intro" set:html={policy.intro} />}
+          {policy.sections.map((section, i) => (
+            <section class="policy-sec">
+              <span class="policy-sec-num">Section {pad(i + 1)}</span>
+              <Fragment set:html={section.html} />
+            </section>
+          ))}
+          <div class="policy-callout">
+            <div>
+              <h3>{slug === 'refunds-returns' ? 'Need to start a return?' : 'Still have a question?'}</h3>
+              <p>Email {email}{slug === 'refunds-returns' ? ' with your order number' : ''}. We usually reply within 1 business day.</p>
+            </div>
+            <a class="gfg-btn gfg-btn-primary" href={`mailto:${email}`}>
+              Email support <Fragment set:html={arrow} />
+            </a>
+          </div>
+        </article>
+      </div>
+    </section>
+  ) : (
+    <section class="gfg-text" data-section="rich-text">
+      <div class="gfg-wrap">
+        <div class="markdown-content">
+          {model.heading && <h2>{model.heading}</h2>}
+          <Fragment set:html={html} />
+        </div>
+      </div>
+    </section>
+  )
+}

@@ -71,6 +71,8 @@ const STATIC_PREFIXES = [
   // Template thumbnails on /app/theme. A static file, not a store page: without this, path mode rewrites the <img src>
   // to /s/<slug>/theme-previews/..., which is a 404.
   '/theme-previews/',
+  // Theme photos that must survive the build (public/_themes/ is regenerated), e.g. /themes/gfg/img/hero-about.jpg.
+  '/themes/',
   '/sp-fonts.css',
   '/auth.css',
   '/@vite/',
