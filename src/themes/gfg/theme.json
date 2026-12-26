@@ -1,7 +1,7 @@
 {
   "id": "gfg",
   "name": "Go Fitness Gear",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "contract": "storefront-1",
   "settings_schema": [
     { "id": "color_brand", "type": "color", "label": "Brand colour", "default": "#206602", "cssVar": "--color-brand" },

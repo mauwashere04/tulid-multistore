@@ -1,5 +1,5 @@
 ---
-import type { StorefrontShellModel } from '../../features/storefront/models';
+import type { StorefrontLink, StorefrontShellModel } from '../../features/storefront/models';
 import StoreAnnouncement from '../../features/storefront/controls/StoreAnnouncement.astro';
 import StoreNav from '../../features/storefront/controls/StoreNav.astro';
 import StoreCartControl from '../../features/storefront/controls/StoreCartControl.astro';
@@ -10,10 +10,35 @@ interface Props {
 }
 
 const { model } = Astro.props;
-const headerLinks = model.headerLinks.map((link) => (link.href === '/blog' ? { ...link, text: 'Guides' } : link));
-if (!headerLinks.some((link) => /contact/i.test(link.text) || link.href.includes('/pages/contact'))) {
-  headerLinks.push({ text: 'Contact', href: '/pages/contact' });
+const renamed = model.headerLinks.map((link) => (link.href === '/blog' ? { ...link, text: 'Guides' } : link));
+const categoryLinks = renamed.filter((link) => link.href.includes('/categories/'));
+const otherLinks: StorefrontLink[] = renamed.filter((link) => !link.href.includes('/categories/'));
+
+const hasHref = (href: string) => otherLinks.some((link) => link.href === href);
+const hasText = (text: string) => otherLinks.some((link) => link.text.toLowerCase() === text.toLowerCase());
+
+if (!hasHref('/pages/about-us') && !hasText('About')) {
+  otherLinks.push({ text: 'About', href: '/pages/about-us' });
 }
+if (!hasHref('/pages/contact') && !otherLinks.some((link) => /contact/i.test(link.text))) {
+  otherLinks.push({ text: 'Contact', href: '/pages/contact' });
+}
+
+const take = (match: (link: StorefrontLink) => boolean) => {
+  const index = otherLinks.findIndex(match);
+  return index >= 0 ? otherLinks.splice(index, 1)[0] : undefined;
+};
+const ordered: StorefrontLink[] = [];
+const guides = take((link) => link.href === '/blog' || link.text === 'Guides');
+if (guides) ordered.push(guides);
+const about = take((link) => link.href === '/pages/about-us' || link.text.toLowerCase() === 'about');
+if (about) ordered.push(about);
+const contact = take((link) => link.href.includes('/pages/contact') || /contact/i.test(link.text));
+if (contact) ordered.push(contact);
+otherLinks.splice(0, otherLinks.length, ...ordered, ...otherLinks);
+
+const useShopNav = categoryLinks.length > 0;
+const fallbackLinks = [...categoryLinks, ...otherLinks];
 ---
 
 <StoreAnnouncement announcement={model.announcement} class="gfg-ann" padding="px-4 py-2" segments />
@@ -32,7 +57,72 @@ if (!headerLinks.some((link) => /contact/i.test(link.text) || link.href.includes
         )
       }
     </a>
-    <StoreNav links={headerLinks} class="gfg-nav" disclosureClass="gfg-nav-disc" />
+    {
+      useShopNav ? (
+        <>
+          <nav class="gfg-nav" aria-label="Primary" data-gfg-shop-nav>
+            <div class="gfg-nav-shop" data-gfg-shop>
+              <button
+                type="button"
+                class="gfg-nav-shop-btn"
+                aria-expanded="false"
+                aria-haspopup="true"
+                aria-controls="gfg-shop-panel"
+                data-gfg-shop-btn
+              >
+                Shop
+                <svg class="gfg-nav-shop-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2.5 4.5L6 8l3.5-3.5"></path>
+                </svg>
+              </button>
+              <div class="gfg-nav-shop-panel" id="gfg-shop-panel" data-gfg-shop-panel>
+                <a class="gfg-nav-shop-all" href="/products">Shop All</a>
+                {categoryLinks.map((link) => (
+                  <a href={link.href}>{link.text}</a>
+                ))}
+              </div>
+            </div>
+            {otherLinks.map((link) => (
+              <a href={link.href}>{link.text}</a>
+            ))}
+          </nav>
+          <details class="gfg-nav-disc" data-nav-disclosure data-gfg-nav-disc>
+            <summary aria-label="Menu">
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M2 4.5h14M2 9h14M2 13.5h14"></path>
+              </svg>
+            </summary>
+            <div>
+              <div class="gfg-mshop" data-gfg-mshop>
+                <button
+                  type="button"
+                  class="gfg-mshop-btn"
+                  aria-expanded="true"
+                  aria-controls="gfg-mshop-panel"
+                  data-gfg-mshop-btn
+                >
+                  Shop
+                  <svg class="gfg-nav-shop-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2.5 4.5L6 8l3.5-3.5"></path>
+                  </svg>
+                </button>
+                <div class="gfg-mshop-panel" id="gfg-mshop-panel" data-gfg-mshop-panel>
+                  <a class="gfg-nav-shop-all" href="/products">Shop All</a>
+                  {categoryLinks.map((link) => (
+                    <a href={link.href}>{link.text}</a>
+                  ))}
+                </div>
+              </div>
+              {otherLinks.map((link) => (
+                <a href={link.href}>{link.text}</a>
+              ))}
+            </div>
+          </details>
+        </>
+      ) : (
+        <StoreNav links={fallbackLinks} class="gfg-nav" disclosureClass="gfg-nav-disc" />
+      )
+    }
     <div class="gfg-actions">
       <a href={model.search.action} class="gfg-icon gfg-icon-search" aria-label="Search">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -55,5 +145,69 @@ if (!headerLinks.some((link) => /contact/i.test(link.text) || link.href.includes
     };
     update();
     window.addEventListener('scroll', update, { passive: true });
+
+    var shop = header.querySelector('[data-gfg-shop]');
+    var shopBtn = header.querySelector('[data-gfg-shop-btn]');
+    var shopPanel = header.querySelector('[data-gfg-shop-panel]');
+    var setShopOpen = function (open) {
+      if (!shop || !shopBtn) return;
+      shop.classList.toggle('is-open', open);
+      shop.classList.toggle('is-dismissed', !open);
+      shopBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    if (shop && shopBtn && shopPanel) {
+      var skipFocusOpen = false;
+      shopBtn.addEventListener('click', function (event) {
+        event.preventDefault();
+        var pinned = shop.classList.contains('is-open');
+        setShopOpen(!pinned);
+      });
+      shop.addEventListener('mouseenter', function () {
+        shop.classList.remove('is-dismissed');
+        shopBtn.setAttribute('aria-expanded', 'true');
+      });
+      shop.addEventListener('mouseleave', function () {
+        shop.classList.remove('is-dismissed');
+        if (!shop.classList.contains('is-open')) shopBtn.setAttribute('aria-expanded', 'false');
+      });
+      shop.addEventListener('focusin', function () {
+        if (skipFocusOpen) {
+          skipFocusOpen = false;
+          return;
+        }
+        shop.classList.remove('is-dismissed');
+        shopBtn.setAttribute('aria-expanded', 'true');
+      });
+      shop.addEventListener('focusout', function (event) {
+        if (!shop.contains(event.relatedTarget) && !shop.classList.contains('is-open')) {
+          shopBtn.setAttribute('aria-expanded', 'false');
+        }
+      });
+      document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape') return;
+        if (shopBtn.getAttribute('aria-expanded') !== 'true' && !shop.classList.contains('is-open')) return;
+        skipFocusOpen = true;
+        setShopOpen(false);
+        shopBtn.focus();
+      });
+      document.addEventListener('click', function (event) {
+        if (shop.contains(event.target)) return;
+        if (shop.classList.contains('is-open') || shopBtn.getAttribute('aria-expanded') === 'true') {
+          setShopOpen(false);
+        }
+      });
+    }
+
+    var mshopBtn = header.querySelector('[data-gfg-mshop-btn]');
+    var mshopPanel = header.querySelector('[data-gfg-mshop-panel]');
+    if (mshopBtn && mshopPanel) {
+      mshopBtn.setAttribute('aria-expanded', 'false');
+      mshopPanel.hidden = true;
+      mshopBtn.addEventListener('click', function () {
+        var open = mshopBtn.getAttribute('aria-expanded') === 'true';
+        mshopBtn.setAttribute('aria-expanded', open ? 'false' : 'true');
+        mshopPanel.hidden = open;
+      });
+    }
   })();
 </script>
