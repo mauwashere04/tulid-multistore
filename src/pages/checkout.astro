@@ -172,14 +172,6 @@ const carry = productPublicId ?? '';
 const carryVariantId = buyNowVariantId ?? '';
 const carryExtraIds = buyNowExtraIds;
 
-const editAddressHref = (() => {
-  const params = new URLSearchParams({ method: rail });
-  if (carry) params.set('product_id', carry);
-  if (carryVariantId) params.set('variant_id', carryVariantId);
-  for (const id of carryExtraIds) params.append('extra', id);
-  if (discountField) params.set('discount_code', discountField);
-  return `/checkout?${params}`;
-})();
 const RAIL_LABEL: Record<InAppRail, string> = {
   lightning: 'Pay with Lightning',
   opennode: 'Pay with Bitcoin',
@@ -223,8 +215,13 @@ let appliedCode = '';
 const errors: string[] = [];
 let errorTitle = 'Please check your details';
 
+// "Edit" / "Edit address" on the shipping step post the carried hidden fields back with step=edit_address, so the
+// address form re-renders with what the shopper typed (and their discount code) instead of a blank GET. It is not a
+// submission: no validation, no quote, no payment. Keeps PII out of the URL.
+const editingAddress = isPost && String(form?.get('step') ?? '') === 'edit_address';
+
 // Only a POST is a submission. A GET renders the (for demo, pre-filled) form and writes nothing.
-const submitted = isPost;
+const submitted = isPost && !editingAddress;
 if (submitted) {
   if (!/.+@.+\..+/.test(addr.email)) errors.push('A valid email is required.');
   if (!addr.name) errors.push('Name is required.');
@@ -565,11 +562,14 @@ const storeName = Astro.locals.settings?.storeName ?? cfg.storeName;
               <input type="hidden" name="postal" value={addr.postal} />
               <input type="hidden" name="country" value={addr.country} />
               <input type="hidden" name="discount_code" value={discountField} />
+              {/* Enter submits a form through its FIRST submit button; the Edit buttons below come before the pay
+                  button, so this hidden copy keeps Enter paying instead of going back to the address step. */}
+              <button type="submit" class="gfg-vh" tabindex="-1" aria-hidden="true">{RAIL_LABEL[rail]}</button>
 
               <section class="co-card" aria-labelledby="co-step-contact">
                 <div class="co-step-head">
                   <h2 class="co-step-title" id="co-step-contact"><span class="co-step-num">1</span> Contact</h2>
-                  <a class="co-edit-link" href={editAddressHref}>Edit</a>
+                  <button type="submit" name="step" value="edit_address" formnovalidate class="co-edit-link">Edit</button>
                 </div>
                 <p class="co-recap">{addr.email}</p>
               </section>
@@ -577,7 +577,7 @@ const storeName = Astro.locals.settings?.storeName ?? cfg.storeName;
               <section class="co-card" aria-labelledby="co-step-address">
                 <div class="co-step-head">
                   <h2 class="co-step-title" id="co-step-address"><span class="co-step-num">2</span> Shipping address</h2>
-                  <a class="co-edit-link" href={editAddressHref}>Edit address</a>
+                  <button type="submit" name="step" value="edit_address" formnovalidate class="co-edit-link">Edit address</button>
                 </div>
                 <p class="co-recap">
                   {addr.name}, {addr.line1}
@@ -794,6 +794,8 @@ const storeName = Astro.locals.settings?.storeName ?? cfg.storeName;
           <input type="hidden" name="postal" value={addr.postal} />
           <input type="hidden" name="country" value={addr.country} />
           <input type="hidden" name="discount_code" value={discountField} />
+          {/* Keeps Enter on the pay button: the Edit address button below would otherwise be the form's default. */}
+          <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">{RAIL_LABEL[rail]}</button>
 
           <div class="rounded-lg border border-line bg-surface p-4 text-sm">
             <div class="mb-1 font-medium">Ship to</div>
@@ -801,9 +803,15 @@ const storeName = Astro.locals.settings?.storeName ?? cfg.storeName;
               {addr.name}, {addr.line1}
               {addr.line2 ? `, ${addr.line2}` : ''}, {addr.city} {addr.state} {addr.postal}, {addr.country}
             </div>
-            <a href={editAddressHref} class="mt-2 inline-block text-xs font-medium text-accent">
+            <button
+              type="submit"
+              name="step"
+              value="edit_address"
+              formnovalidate
+              class="mt-2 inline-block cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-accent"
+            >
               Edit address
-            </a>
+            </button>
           </div>
 
           <fieldset class="space-y-2">

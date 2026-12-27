@@ -465,7 +465,7 @@ body:has(.gfg-co-page) .gfg-ann, body:has(.gfg-co-page) .gfg-hdr, body:has(.gfg-
 .co-step-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .co-step-title { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 16px; font-weight: 700; color: #171A14; }
 .co-step-num { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; background: #171A14; color: #FFFFFF; font-size: 12px; font-weight: 700; }
-.co-edit-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; font-weight: 600; color: #206602; text-decoration: underline; text-underline-offset: 3px; }
+.co-edit-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: #206602; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .co-recap { margin: 0; font-size: 14px; line-height: 1.5; color: #3F453B; overflow-wrap: anywhere; }
 .co-fields { display: flex; flex-direction: column; gap: 14px; }
 .co-row-3 { display: grid; grid-template-columns: 1.2fr 0.9fr 0.8fr; gap: 12px; }
