@@ -12,69 +12,92 @@ interface Props {
 const { model, purchase } = Astro.props;
 const firstCategory = model.categories[0];
 
-// The description stays exactly as written. Only when it already has a specs / "in the box" heading or an FAQ heading
+// The description stays exactly as written. Only when it already has a box / specs / features heading or an FAQ heading
 // do those sections move into their own cards; nothing is added that the merchant did not write.
-const SPEC_TITLE = /in the box|\bspecs?\b|specifications/i;
+// Live descriptions mark sub-sections two ways: <h2>-<h4> headings, or a paragraph that is only bold text
+// (`<p><strong>Specs and care</strong></p>`, `<p><strong>Features:</strong></p>`). Both count as a heading.
 const FAQ_TITLE = /\bfaqs?\b|frequently asked|questions/i;
+const SPEC_TITLE = /in the box|\bspecs?\b|specifications|\bfeatures?\b|\bincludes?\b|\bincluded\b|\bdimensions?\b|\bcare\b/i;
+// Headings that belong with the intro even when they come after a specs section.
+const DESC_TITLE = /^(what it is|who it's for|who is it for|how to use|how it works|overview)\b/i;
+const HEADING_SRC = String.raw`<(h[2-4])\b[^>]*>([\s\S]*?)<\/\1>|<p>\s*<strong>((?:(?!<\/?p\b|<\/strong>)[\s\S])*?)<\/strong>\s*:?\s*<\/p>`;
+const HEADING = new RegExp(HEADING_SRC, 'gi');
+// A heading, or an inline `<p><strong>Question?</strong> Answer</p>` line (groups 4 and 5).
+const QUESTION = new RegExp(
+  `${HEADING_SRC}|<p>\\s*<strong>((?:(?!<\\/?p\\b|<\\/strong>)[\\s\\S])*?)<\\/strong>((?:(?!<\\/p>)[\\s\\S])+?)<\\/p>`,
+  'gi',
+);
+// Titles are matched with curly apostrophes folded to straight ones ("What\u2019s in the box" = "What's in the box").
 const plain = (html: string) =>
   html
     .replace(/<[^>]+>/g, '')
     .replace(/&amp;/g, '&')
+    .replace(/&rsquo;|&#8217;|&#x2019;|\u2019/gi, "'")
     .replace(/\s+/g, ' ')
     .trim();
 const noHeadings = (html: string) => html.replace(/<\/?h[1-6]\b[^>]*>/gi, '').trim();
-const headingRe = (tag: string) => new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'gi');
 
 interface Part {
   title: string;
   body: string;
 }
+type Kind = 'description' | 'specs' | 'faq';
 function splitDescription(html: string) {
-  const level = /<h2\b/i.test(html) ? 'h2' : /<h3\b/i.test(html) ? 'h3' : null;
-  if (!level) return { description: html, specs: [] as Part[], faq: [] as Part[], level: 'h2' };
-  const heads = [...html.matchAll(headingRe(level))];
-  let description = html.slice(0, heads[0]!.index);
+  const heads = [...html.matchAll(HEADING)];
+  let description = heads.length > 0 ? html.slice(0, heads[0]!.index) : html;
   const specs: Part[] = [];
   const faq: Part[] = [];
+  let current: Kind = 'description';
   heads.forEach((head, i) => {
-    const start = head.index! + head[0].length;
     const end = i + 1 < heads.length ? heads[i + 1]!.index! : html.length;
-    const title = plain(head[1]!);
-    const part = { title: head[1]!, body: html.slice(start, end) };
-    if (FAQ_TITLE.test(title)) faq.push(part);
-    else if (SPEC_TITLE.test(title)) specs.push(part);
-    else description += html.slice(head.index!, end);
+    const inner = head[2] ?? head[3] ?? '';
+    const title = plain(inner);
+    const chunk = html.slice(head.index!, end);
+    // A question inside the FAQ stays there even if it mentions "the box" or "specs".
+    const kind: Kind | null =
+      current === 'faq' && title.endsWith('?')
+        ? null
+        : FAQ_TITLE.test(title)
+          ? 'faq'
+          : SPEC_TITLE.test(title)
+            ? 'specs'
+            : DESC_TITLE.test(title)
+              ? 'description'
+              : null;
+    // Any other heading is a sub-heading of the section it sits in, kept with its text exactly as written.
+    if (kind === null || kind === 'description') {
+      if (kind === 'description') current = 'description';
+      if (current === 'description') description += chunk;
+      else {
+        const parts = current === 'specs' ? specs : faq;
+        parts[parts.length - 1]!.body += chunk;
+      }
+      return;
+    }
+    current = kind;
+    (kind === 'specs' ? specs : faq).push({ title: inner.replace(/\s*:\s*$/, ''), body: html.slice(head.index! + head[0].length, end) });
   });
-  return { description, specs, faq, level };
+  return { description, specs, faq };
 }
 
-/** Question/answer pairs from an FAQ section: sub-headings, or `<p><strong>Question?</strong> Answer</p>` lines. */
-function faqItems(body: string, level: string): { lead: string; items: { q: string; a: string }[] } {
-  const sub = level === 'h2' ? 'h3' : 'h4';
-  const heads = [...body.matchAll(headingRe(sub))];
-  if (heads.length > 0) {
-    return {
-      lead: body.slice(0, heads[0]!.index),
-      items: heads.map((head, i) => ({
-        q: noHeadings(head[1]!),
-        a: body.slice(head.index! + head[0].length, i + 1 < heads.length ? heads[i + 1]!.index! : body.length).trim(),
-      })),
-    };
-  }
-  const strong = [...body.matchAll(/<p>\s*<strong>([\s\S]*?)<\/strong>\s*([\s\S]*?)<\/p>/gi)];
-  if (strong.length === 0) return { lead: body, items: [] };
+/** Question/answer pairs from an FAQ section: question headings, or `<p><strong>Question?</strong> Answer</p>` lines. */
+function faqItems(body: string): { lead: string; items: { q: string; a: string }[] } {
+  const marks = [...body.matchAll(QUESTION)];
+  if (marks.length === 0) return { lead: body, items: [] };
   return {
-    lead: body.slice(0, strong[0]!.index),
-    items: strong.map((m, i) => {
-      const rest = body.slice(m.index! + m[0].length, i + 1 < strong.length ? strong[i + 1]!.index! : body.length).trim();
-      return { q: m[1]!, a: (m[2]!.trim() ? `<p>${m[2]!.trim()}</p>` : '') + rest };
+    lead: body.slice(0, marks[0]!.index),
+    items: marks.map((m, i) => {
+      const end = i + 1 < marks.length ? marks[i + 1]!.index! : body.length;
+      const rest = body.slice(m.index! + m[0].length, end).trim();
+      const inline = m[5]?.trim();
+      return { q: noHeadings((m[2] ?? m[3] ?? m[4] ?? '').trim()), a: (inline ? `<p>${inline}</p>` : '') + rest };
     }),
   };
 }
 
 const split = model.descriptionHtml ? splitDescription(model.descriptionHtml) : null;
 const hasDescription = !!split && plain(split.description).length > 0;
-const faqParts = split ? split.faq.map((part) => faqItems(part.body, split.level)) : [];
+const faqParts = split ? split.faq.map((part) => faqItems(part.body)) : [];
 ---
 
 <nav class="gfg-crumbs" aria-label="Breadcrumb">
@@ -192,7 +215,7 @@ const faqParts = split ? split.faq.map((part) => faqItems(part.body, split.level
                 {part.items.map((item, i) => (
                   <details name="pdp-faq" open={p === 0 && i === 0}>
                     <summary set:html={item.q} />
-                    <div class="gfg-pdp-faq-a" set:html={item.a} />
+                    <Fragment set:html={item.a} />
                   </details>
                 ))}
               </div>

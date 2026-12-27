@@ -140,9 +140,15 @@ export function pageEmail(html: string): string | null {
   return found ? found[1]! : null;
 }
 
-/** The Contact page's own text minus what the Contact layout already shows (the lone email line, "Shop best sellers"). */
+/** A paragraph that only repeats the reply time the Contact hero already states. */
+const REPLY_LINE = /<p>\s*(?:we\s+)?usually\s+repl(?:y|ies)\s+within\s+(?:1|one)\s+business\s+day\.?\s*<\/p>/i;
+
+/**
+ * The Contact page's own text minus what the Contact layout already shows (the lone email line, "Shop best sellers",
+ * and a "usually replies within 1 business day" line that the hero subline already carries).
+ */
 export function contactExtraHtml(html: string): string {
-  const rest = html.replace(MAILTO_PARAGRAPH, '').replace(SHOP_LINE, '');
+  const rest = html.replace(MAILTO_PARAGRAPH, '').replace(SHOP_LINE, '').replace(REPLY_LINE, '');
   return plain(rest) ? rest : '';
 }
 

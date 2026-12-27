@@ -9,8 +9,17 @@ interface Props {
 const { model } = Astro.props;
 // About, Contact and the policy pages open with a dark photo hero that carries the page title; others keep the plain H1.
 const { slug, kind } = gfgPage(model.slug);
-const hero =
-  kind === 'about'
+// The blog index (src/pages/blog/index.astro) renders this with the title "Blog", no slug and no body: it gets the same
+// dark photo hero, which replaces the plain H1 above the post grid.
+const isBlogIndex = !model.slug && model.title === 'Blog' && !model.html;
+const heroKind = isBlogIndex ? 'blog' : kind;
+const hero = isBlogIndex
+  ? {
+      eyebrow: 'Training Guides',
+      title: 'Blog',
+      lead: 'Practical home-training routines, recovery tips, and gear guides.',
+    }
+  : kind === 'about'
     ? {
         eyebrow: 'About Go Fitness Gear',
         title: model.title,
@@ -37,7 +46,7 @@ const hero =
 {
   hero ? (
     <>
-      <section class={`gfg-page-hero gfg-page-hero--${kind}`} data-page-layout={model.layout}>
+      <section class={`gfg-page-hero gfg-page-hero--${heroKind}`} data-page-layout={model.layout}>
         <div class="gfg-page-hero-in">
           <p class="gfg-page-eyebrow">{hero.eyebrow}</p>
           <h1>{hero.title}</h1>
