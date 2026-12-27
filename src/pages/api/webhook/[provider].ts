@@ -18,7 +18,7 @@ const METHODS: PaymentMethod[] = ['stripe', 'lightning', 'opennode', 'paypal'];
 // once — each posts to its OWN path, because a single endpoint can only verify
 // one provider's signature. Point each provider's webhook config at its path
 // (Stripe dashboard → /api/webhook/stripe, the Lightning mint → /api/webhook/lightning).
-export const POST: APIRoute = async ({ request, params }) => {
+export const POST: APIRoute = async ({ request, params, locals }) => {
   const method = params.provider as PaymentMethod;
   const settings = await getStoreSettings(tenantDb());
   if (!METHODS.includes(method) || !isMethodAvailable(method, settings)) {
@@ -36,6 +36,7 @@ export const POST: APIRoute = async ({ request, params }) => {
     return new Response(`Webhook verification failed: ${(err as Error).message}`, { status: 400 });
   }
 
-  await recordPaidWebhookOrder(result, origin, method, settings);
+  const ctx = locals.cfContext;
+  await recordPaidWebhookOrder(result, origin, method, settings, undefined, ctx ? (p) => ctx.waitUntil(p) : undefined);
   return new Response('ok', { status: 200 });
 };

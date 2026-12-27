@@ -4,7 +4,7 @@ import { adminPath } from '../../config/addressing';
 interface Props {
   title: string;
   subtitle: string;
-  active: 'general' | 'payments' | 'currency' | 'domain' | 'shipping' | 'staff' | 'emails';
+  active: 'general' | 'payments' | 'suppliers' | 'currency' | 'domain' | 'shipping' | 'staff' | 'emails';
   /** Inline-save and the one-time flash fade. General and Payments need it. */
   live?: boolean;
 }
@@ -23,6 +23,12 @@ const links: { id: Props['active']; href: string; label: string; icon: string }[
     href: adminPath('/settings/payments'),
     label: 'Payments',
     icon: '<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/>',
+  },
+  {
+    id: 'suppliers',
+    href: adminPath('/settings/suppliers'),
+    label: 'Suppliers',
+    icon: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/>',
   },
   {
     id: 'currency',

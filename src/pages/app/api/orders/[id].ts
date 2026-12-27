@@ -55,11 +55,20 @@ import { parseOrderOrLegacyPublicId, parsePublicId } from '../../../../features/
 import { audit } from '../../../../features/auth/audit';
 import { can } from '../../../../features/auth/roles';
 import { adminPath } from '../../../../config/addressing';
+import { loadEproloSettings, pushOrderNow } from '../../../../features/suppliers/eprolo/runtime';
 
 export const prerender = false;
 
+const PUSH_SKIPPED = {
+  missing: 'Order not found.',
+  demo: 'Demo orders are never sent to EPROLO.',
+  not_paid: 'Only paid orders can be sent to EPROLO.',
+  not_linked: 'None of this order’s products are linked to EPROLO.',
+  already: 'This order is already with EPROLO (or a push is in progress).',
+} as const;
+
 /** Actions that move or reconcile money: owner and platform only. */
-const MONEY_ACTIONS = new Set(['refund', 'record_refund', 'sync_refund', 'void_refund', 'review_refund']);
+const MONEY_ACTIONS = new Set(['refund', 'record_refund', 'sync_refund', 'void_refund', 'review_refund', 'eprolo_push']);
 
 // POST /app/api/orders/:id — fulfill, unfulfill, refund, or reissue the guest
 // link. :id is the order public ID (ord_ or a preserved legacy shape); numeric
@@ -316,6 +325,19 @@ export const POST: APIRoute = async ({ request, params, locals, redirect }) => {
   if (action === 'review_refund') {
     await acknowledgeRefundReview(tenantDb(), id, admin);
     return back;
+  }
+
+  // Place (or retry) this order with EPROLO. Spends the merchant's supplier balance, hence MONEY_ACTIONS. The
+  // supplier_orders claim makes a double click or a race with the auto-push a no-op rather than a second order.
+  if (action === 'eprolo_push') {
+    if (!(await loadEproloSettings(tenantDb())).enabled) return fail('Turn on EPROLO in Settings > Suppliers first.');
+    const outcome = await pushOrderNow(tenantDb(), id);
+    if (outcome.status === 'pushed') {
+      await audit(locals.admin, 'supplier_order_pushed', publicId, { supplier: 'eprolo', external: outcome.externalOrderId }, request);
+      return notice(`Order sent to EPROLO${outcome.externalOrderId ? ` (#${outcome.externalOrderId})` : ''}.`);
+    }
+    if (outcome.status === 'failed') return fail(`EPROLO push failed: ${outcome.error}`);
+    return fail(PUSH_SKIPPED[outcome.reason]);
   }
 
   /** Attempt outbox delivery of the shipped notice; true iff an email will go. */

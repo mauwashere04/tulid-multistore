@@ -47,6 +47,9 @@ export const TENANT_TABLES: ReadonlySet<string> = new Set([
   'post_media',
   // Per-store old-address redirects (migration 0015).
   'redirects',
+  // Dropshipping suppliers (migration 0018).
+  'supplier_product_links',
+  'supplier_orders',
 ]);
 
 /**

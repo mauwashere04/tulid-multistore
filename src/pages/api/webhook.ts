@@ -12,7 +12,7 @@ export const prerender = false;
 // dashboard points here). Additional rails running alongside it post to their own
 // path, /api/webhook/<method>, since one endpoint can only verify one signature.
 // Provider-agnostic: the provider verifies + normalizes; the helper persists + emails.
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, locals }) => {
   const payload = await request.text();
   const origin = storeBaseUrl(currentTenant());
   const settings = await getStoreSettings(tenantDb());
@@ -26,6 +26,7 @@ export const POST: APIRoute = async ({ request }) => {
     return new Response(`Webhook verification failed: ${(err as Error).message}`, { status: 400 });
   }
 
-  await recordPaidWebhookOrder(result, origin, method, settings);
+  const ctx = locals.cfContext;
+  await recordPaidWebhookOrder(result, origin, method, settings, undefined, ctx ? (p) => ctx.waitUntil(p) : undefined);
   return new Response('ok', { status: 200 });
 };

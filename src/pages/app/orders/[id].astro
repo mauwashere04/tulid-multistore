@@ -33,6 +33,11 @@ import Button from '../../../components/sp/Button.astro';
 import Card from '../../../components/sp/Card.astro';
 import Select from '../../../components/sp/Select.astro';
 import TextInput from '../../../components/sp/TextInput.astro';
+import { loadEproloSettings } from '../../../features/suppliers/eprolo/runtime';
+import { getSupplierOrder, listLinksForProducts } from '../../../features/suppliers/eprolo/store';
+import { linkForItem } from '../../../features/suppliers/eprolo/orderPayload';
+import { supplierOrderView } from '../../../features/suppliers/eprolo/view';
+import { can } from '../../../features/auth/roles';
 
 const publicId = parseOrderOrLegacyPublicId(Astro.params.id, 'order');
 const order = publicId ? await getOrderByPublicId(tenantDb(), publicId) : null;
@@ -156,6 +161,24 @@ if (refunds.length === 0 && order.refunded_cents > 0) {
 }
 events.sort((a, b) => (a.when || '9999').localeCompare(b.when || '9999'));
 const post = adminApiPath(`/orders/${order.public_id}`);
+const eprolo = await loadEproloSettings(tenantDb());
+const supplierOrder = await getSupplierOrder(tenantDb(), order.id);
+const supplierLinks =
+  eprolo.enabled || supplierOrder
+    ? await listLinksForProducts(tenantDb(), items.flatMap((it) => (it.product_id != null ? [it.product_id] : [])))
+    : [];
+const eproloView =
+  eprolo.enabled || supplierOrder
+    ? supplierOrderView({
+        row: supplierOrder,
+        linkedLines: items.filter((it) => linkForItem(it, supplierLinks)).length,
+        totalLines: items.length,
+        demo: order.payment_method === 'demo',
+        paid: order.status === 'paid' && eprolo.enabled,
+      })
+    : null;
+const eproloTrackUrl =
+  supplierOrder?.tracking_url && /^https:\/\//i.test(supplierOrder.tracking_url) ? supplierOrder.tracking_url : null;
 ---
 
 <AdminLayout title={`Order #${num}`} active="orders">
@@ -461,6 +484,32 @@ const post = adminApiPath(`/orders/${order.public_id}`);
           <p><span class="s2">Payment reference</span><br />{order.provider_session_id ?? '—'}</p>
           <RefundPanel order={order} timeZone={timeZone} />
         </Card>
+
+        {
+          eproloView && (
+            <Card title="EPROLO">
+              <div class="stack">
+                <p>
+                  <Badge tone={eproloView.tone}>{eproloView.label}</Badge>
+                </p>
+                {eproloView.detail && <p class="s2">{eproloView.detail}</p>}
+                {eproloTrackUrl && (
+                  <p>
+                    <a class="rl" href={eproloTrackUrl} target="_blank" rel="noopener noreferrer">Track shipment</a>
+                  </p>
+                )}
+                {eproloView.action && can(Astro.locals.admin?.role, 'refunds') && (
+                  <form method="POST" action={post}>
+                    <input type="hidden" name="_action" value="eprolo_push" />
+                    <Button type="submit" variant="secondary" size="sm">
+                      {eproloView.action === 'retry' ? 'Retry push' : 'Push to EPROLO'}
+                    </Button>
+                  </form>
+                )}
+              </div>
+            </Card>
+          )
+        }
 
         <Card title="Timeline">
           <ol class="sp-timeline">

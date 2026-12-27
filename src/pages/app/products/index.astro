@@ -97,6 +97,7 @@ const savedNotice = SAVED_NOTICES[Astro.url.searchParams.get('saved') ?? ''] ?? 
         </p>
       </div>
       <div class="acts">
+        <Button href={adminPath('/products/eprolo')} variant="secondary">Import from EPROLO</Button>
         <Button href={adminPath('/products/new')}>Add product</Button>
       </div>
     </div>

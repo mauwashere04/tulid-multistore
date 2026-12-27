@@ -29,7 +29,7 @@ function htmlResult(status: 400 | 404 | 409 | 502, message: string, publicId?: s
   });
 }
 
-export const GET: APIRoute = async ({ url }) => {
+export const GET: APIRoute = async ({ url, locals }) => {
   const settings = await getStoreSettings(tenantDb());
   if (!isMethodAvailable('paypal', settings)) {
     return new Response('PayPal is not configured', { status: 404 });
@@ -40,6 +40,7 @@ export const GET: APIRoute = async ({ url }) => {
 
   const token = url.searchParams.get('token') ?? '';
   const origin = storeBaseUrl(currentTenant());
+  const ctx = locals.cfContext;
   const res = await settlePayPalReturn(tenantDb(), {
     token,
     origin,
@@ -49,7 +50,8 @@ export const GET: APIRoute = async ({ url }) => {
       env: settings.paypalEnv,
       storeName: settings.storeName ?? undefined,
     },
-    recordOrder: (result) => recordPaidWebhookOrder(result, origin, 'paypal', settings),
+    recordOrder: (result) =>
+      recordPaidWebhookOrder(result, origin, 'paypal', settings, undefined, ctx ? (p) => ctx.waitUntil(p) : undefined),
     guestToken: async (publicId) => (await getGuestAccess(tenantDb(), publicId))?.access_token ?? null,
   });
   if (res.status === 303) return Response.redirect(res.location, 303);

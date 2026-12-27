@@ -92,6 +92,7 @@ const linkedFromMenu = (await menuReferencesFor(tenantDb(), 'product', [product.
     </div>
     <div class="acts">
       <Button href={`/products/${product.slug}`} variant="secondary" target="_blank" rel="noopener">Preview</Button>
+      <Button href={`${adminPath('/products/eprolo')}?link=${encodeURIComponent(product.public_id ?? '')}`} variant="secondary">EPROLO link</Button>
       <Button type="submit" form="product-form">Save changes</Button>
     </div>
   </div>

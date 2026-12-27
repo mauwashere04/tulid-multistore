@@ -42,7 +42,8 @@ export type AuditAction =
   | 'domain_connected'
   | 'domain_refreshed'
   | 'domain_removed'
-  | 'domain_made_primary';
+  | 'domain_made_primary'
+  | 'supplier_order_pushed';
 
 export async function audit(
   actor: Actor | null | undefined,

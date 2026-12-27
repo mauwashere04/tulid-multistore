@@ -13,6 +13,7 @@ import {
 } from './reservations';
 import { markPendingSettled } from '../payments/lightning/pending';
 import { purgeStockProductCache } from '../cache/purge';
+import { autoPushPaidOrder } from '../suppliers/eprolo/runtime';
 
 /**
  * Persist a verified paid-webhook order (idempotent on the provider session id)
@@ -33,6 +34,9 @@ import { purgeStockProductCache } from '../cache/purge';
  * caller could observe. Callers that need delivery attempted before they
  * answer (the provider webhook routes, whose retries are the safety net) simply
  * don't pass it.
+ *
+ * `defer` backgrounds only the supplier push (EPROLO), which is a slow third-party call the provider must not wait
+ * on. Without it the push is awaited. Either way a supplier failure is caught here and never fails the webhook.
  */
 export async function recordPaidWebhookOrder(
   result: WebhookResult,
@@ -40,6 +44,7 @@ export async function recordPaidWebhookOrder(
   paymentMethod: string,
   settings?: StoreSettings,
   waitUntil?: (promise: Promise<unknown>) => void,
+  defer?: (promise: Promise<unknown>) => void,
 ): Promise<void> {
   const markPending = async () => {
     if (result.settlePendingPaymentId) {
@@ -140,6 +145,13 @@ export async function recordPaidWebhookOrder(
   // (settlePaymentHash); the separate round trip is only for results that
   // carry a settle id without one (none today — belt and braces).
   if (!paidOrder.settlePaymentHash) await markPending();
+
+  const supplierPush = (async () => autoPushPaidOrder(tenantDb(), orderId, paymentMethod))().catch((err) =>
+    console.error('Supplier push failed:', err),
+  );
+  const background = waitUntil ?? defer;
+  if (background) background(supplierPush);
+  else await supplierPush;
 
   // The batch above committed the outbox rows with the order; delivery is a
   // separate, repeatable act. A send that fails here stays claimed-then-failed

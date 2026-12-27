@@ -1,0 +1,172 @@
+---
+import { currentTenant, tenantDb } from '../../../features/tenant/context';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { getStoreSettings } from '../../../features/settings/db';
+import { vaultReady } from '../../../features/secrets/store';
+import { hooksUrl } from '../../../features/tenant/storeUrl';
+import { adminPath } from '../../../config/addressing';
+import { handleSupplierSettingsPost } from '../../../features/suppliers/eprolo/settingsPost';
+import { eproloClientFor, hasEproloLiveKeys, loadEproloSettings } from '../../../features/suppliers/eprolo/runtime';
+import { eproloStatus } from '../../../features/suppliers/eprolo/mode';
+import type { EproloWebhook } from '../../../features/suppliers/eprolo/client';
+import SecretField from '../../../components/SecretField.astro';
+import SettingsShell from '../../../components/sp/SettingsShell.astro';
+import Card from '../../../components/sp/Card.astro';
+import Badge from '../../../components/sp/Badge.astro';
+import Button from '../../../components/sp/Button.astro';
+import Alert from '../../../components/sp/Alert.astro';
+import FormErrors from '../../../components/sp/FormErrors.astro';
+
+const posted = await handleSupplierSettingsPost(Astro);
+if (posted instanceof Response) return posted;
+const { validationError, flash } = posted;
+
+const db = tenantDb();
+const settings = await getStoreSettings(db);
+const eprolo = await loadEproloSettings(db);
+const vault = vaultReady();
+const liveKeys = await hasEproloLiveKeys(db);
+const status = eproloStatus(eprolo, liveKeys);
+const inD1 = (name: string) => settings.configuredSecrets.includes(name);
+const expectedWebhook = hooksUrl(currentTenant(), 'eprolo');
+const webhookCurrent = eprolo.webhookUrl === expectedWebhook;
+
+// Asking EPROLO for its webhook list is a network call, so only on request (the "Check with EPROLO" link).
+let remoteHooks: EproloWebhook[] | null = null;
+let remoteError = '';
+if (Astro.url.searchParams.get('webhooks') === '1') {
+  const client = await eproloClientFor(db, eprolo);
+  if (!client) remoteError = 'Not connected — add live keys or switch to Sandbox.';
+  else {
+    try {
+      remoteHooks = await client.getWebhookUrl();
+    } catch (err) {
+      remoteError = (err as Error).message;
+    }
+  }
+}
+---
+
+<AdminLayout title="Settings" active="settings">
+  <SettingsShell title="Suppliers" subtitle="Dropshipping suppliers that fulfil your orders" active="suppliers">
+    {validationError && <FormErrors items={[{ label: 'Suppliers', message: validationError }]} />}
+    {
+      !validationError && flash && (
+        <div data-flash>
+          <Alert tone="success">{flash}</Alert>
+        </div>
+      )
+    }
+
+    <section id="suppliers" class="stack">
+      {
+        !vault && (
+          <div style="overflow-wrap:anywhere">
+            <Alert tone="warning">
+              Supplier keys are encrypted under a <code>SECRETS_KEK</code> Worker secret, which isn't set — so the key
+              fields are disabled and only Sandbox mode works.
+            </Alert>
+          </div>
+        )
+      }
+
+      <article class="sp-method">
+        <span class="lg" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"></path><path d="M3 8l9 5 9-5"></path><path d="M12 13v8"></path></svg>
+        </span>
+        <div>
+          <div class="row" style="gap:8px">
+            <h3>EPROLO</h3>
+            <Badge tone={status.tone}>{status.badge}</Badge>
+          </div>
+          <p class="d">{status.detail}</p>
+        </div>
+        <form method="POST" class="x">
+          <input type="hidden" name="_action" value="save_eprolo" />
+          <label class="f" for="eprolo_mode">
+            <span class="lb">Mode</span>
+            <select class="sel" id="eprolo_mode" name="eprolo_mode">
+              <option value="sandbox" selected={eprolo.mode === 'sandbox'}>Sandbox (EPROLO test keys)</option>
+              <option value="live" selected={eprolo.mode === 'live'}>Live (your keys)</option>
+            </select>
+            <span class="hint">Sandbox uses EPROLO's public test account, so nothing is ordered for real.</span>
+          </label>
+          <label class="row" style="gap:8px">
+            <input type="checkbox" name="eprolo_enabled" value="1" checked={eprolo.enabled} />
+            <span>Enable EPROLO (product import and order push)</span>
+          </label>
+          <label class="row" style="gap:8px">
+            <input type="checkbox" name="eprolo_auto_push" value="1" checked={eprolo.autoPush} />
+            <span>Push paid orders to EPROLO automatically (demo orders are never pushed)</span>
+          </label>
+          <SecretField name="eprolo_api_key" label="API key" hint="EPROLO > Settings > API" storedInD1={inD1('eprolo_api_key')} vault={vault} />
+          <SecretField name="eprolo_api_secret" label="API secret" hint="EPROLO > Settings > API" storedInD1={inD1('eprolo_api_secret')} vault={vault} />
+          <div class="acts">
+            <Button type="submit">Save</Button>
+          </div>
+        </form>
+      </article>
+
+      <Card title="Connection">
+        <div class="stack">
+          <p class="hint">Checks the {eprolo.mode === 'live' ? 'live' : 'sandbox'} credentials by listing EPROLO's product categories.</p>
+          <form method="POST">
+            <input type="hidden" name="_action" value="eprolo_test" />
+            <Button type="submit" variant="secondary">Test connection</Button>
+          </form>
+          <p class="hint">
+            <a href={adminPath('/products/eprolo')}>Import products from EPROLO</a> or link existing products to EPROLO
+            items there.
+          </p>
+        </div>
+      </Card>
+
+      <Card title="Tracking webhook">
+        <div class="stack">
+          <div class="row" style="gap:8px">
+            {
+              eprolo.webhookUrl ? (
+                webhookCurrent ? <Badge tone="ok">Registered</Badge> : <Badge tone="wa">Registered (other URL)</Badge>
+              ) : (
+                <Badge tone="wa">Not registered</Badge>
+              )
+            }
+            <code style="overflow-wrap:anywhere">{eprolo.webhookUrl ?? expectedWebhook}</code>
+          </div>
+          <p class="hint">
+            EPROLO calls this URL with tracking numbers when it ships, and the order is marked fulfilled with the shipped
+            email sent once.
+          </p>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <form method="POST">
+              <input type="hidden" name="_action" value="eprolo_register_webhook" />
+              <Button type="submit">{eprolo.webhookUrl ? 'Re-register EPROLO Webhook' : 'Register EPROLO Webhook'}</Button>
+            </form>
+            {
+              eprolo.webhookUrl && (
+                <form method="POST">
+                  <input type="hidden" name="_action" value="eprolo_delete_webhook" />
+                  <Button type="submit" variant="secondary">Remove webhook</Button>
+                </form>
+              )
+            }
+            <Button href={`${adminPath('/settings/suppliers')}?webhooks=1`} variant="secondary">Check with EPROLO</Button>
+          </div>
+          {remoteError && <Alert tone="warning">Could not read EPROLO webhooks: {remoteError}</Alert>}
+          {
+            remoteHooks && (
+              <ul class="hint">
+                {remoteHooks.length === 0 && <li>EPROLO has no webhook registered for this account.</li>}
+                {remoteHooks.map((h) => (
+                  <li>
+                    {String(h.type) === '0' ? 'Order shipped' : 'Quotation'}: <code style="overflow-wrap:anywhere">{h.url}</code>
+                  </li>
+                ))}
+              </ul>
+            )
+          }
+        </div>
+      </Card>
+    </section>
+  </SettingsShell>
+</AdminLayout>

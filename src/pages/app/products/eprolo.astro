@@ -1,0 +1,297 @@
+---
+import { tenantDb } from '../../../features/tenant/context';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { formatPrice, getConfig } from '../../../config';
+import { adminApiPath, adminPath } from '../../../config/addressing';
+import { listAllProducts, getProductByPublicId } from '../../../features/products/db';
+import { listVariants, type ProductVariant } from '../../../features/products/variants';
+import { buildTree, flattenTree, listCategories } from '../../../features/categories/db';
+import { eproloClientFor, loadEproloSettings } from '../../../features/suppliers/eprolo/runtime';
+import { eproloStatus } from '../../../features/suppliers/eprolo/mode';
+import { NOT_CONNECTED_ERROR } from '../../../features/suppliers/eprolo/push';
+import { findProductByExternalId, linkedProductIds, listLinksForProduct } from '../../../features/suppliers/eprolo/store';
+import { retailPriceCents, htmlToText } from '../../../features/suppliers/eprolo/importer';
+import {
+  productImageUrls,
+  variantCostCents,
+  variantLabel,
+  type EproloProduct,
+} from '../../../features/suppliers/eprolo/client';
+import Alert from '../../../components/sp/Alert.astro';
+import Badge from '../../../components/sp/Badge.astro';
+import Button from '../../../components/sp/Button.astro';
+import Card from '../../../components/sp/Card.astro';
+import Select from '../../../components/sp/Select.astro';
+import TextInput from '../../../components/sp/TextInput.astro';
+
+const db = tenantDb();
+const q = Astro.url.searchParams;
+const eproloId = (q.get('id') ?? '').trim();
+const source = q.get('source') === 'all' ? 'all' : q.get('source') === 'mine' ? 'mine' : null;
+const page = Math.max(1, Math.min(500, Number.parseInt(q.get('page') ?? '1', 10) || 1));
+const linkTarget = (q.get('link') ?? '').trim();
+const error = q.get('error');
+const notice = q.get('notice');
+const imported = q.get('imported');
+
+const settings = await loadEproloSettings(db);
+const client = await eproloClientFor(db, settings);
+const hasLiveKeys = settings.mode === 'sandbox' ? true : !!client;
+const status = eproloStatus({ ...settings, enabled: true }, hasLiveKeys);
+const currency = getConfig().currency;
+const DEFAULT_MARKUP = 100;
+
+let preview: EproloProduct | null = null;
+let previewError = '';
+let alreadyImported: number | null = null;
+let browse: EproloProduct[] = [];
+let browseError = '';
+
+if (client && eproloId) {
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(eproloId)) previewError = 'Enter a valid EPROLO product ID.';
+  else {
+    try {
+      preview = await client.getProductDetail(eproloId);
+      if (!preview) previewError = `EPROLO has no product ${eproloId}.`;
+    } catch (err) {
+      previewError = (err as Error).message;
+    }
+  }
+  if (preview) alreadyImported = await findProductByExternalId(db, preview.id);
+} else if (client && source) {
+  try {
+    browse = source === 'all' ? await client.getAllProducts(page) : await client.searchProducts({ page_index: page, page_size: 20 });
+  } catch (err) {
+    browseError = (err as Error).message;
+  }
+}
+
+const previewCosts = preview ? preview.variantlist.map((v) => variantCostCents(v)) : [];
+const minCost = previewCosts.length ? Math.min(...previewCosts) : 0;
+const maxCost = previewCosts.length ? Math.max(...previewCosts) : 0;
+const previewImages = preview ? productImageUrls(preview).slice(0, 8) : [];
+const previewText = preview ? htmlToText(preview.body_html).slice(0, 600) : '';
+const categoryOptions = [
+  { value: '', label: 'No category' },
+  ...flattenTree(buildTree(await listCategories(db))).map((c) => ({
+    value: c.public_id ?? '',
+    label: `${'— '.repeat(c.depth)}${c.name}`,
+  })),
+].filter((o, i) => i === 0 || o.value);
+
+// Existing products and their link state (the store's catalogue is small; the first 100 cover it).
+const products = await listAllProducts(db, 100, 0, 'p.name ASC');
+const linked = await linkedProductIds(db);
+
+// Link editor for one existing product.
+const linkProduct = linkTarget ? await getProductByPublicId(db, linkTarget) : null;
+let linkVariants: ProductVariant[] = [];
+let currentLinks: Awaited<ReturnType<typeof listLinksForProduct>> = [];
+if (linkProduct) {
+  linkVariants = await listVariants(db, linkProduct.id, true);
+  currentLinks = await listLinksForProduct(db, linkProduct.id);
+}
+const linkEproloId = eproloId || currentLinks[0]?.external_product_id || '';
+const linkRemote = linkProduct && preview && preview.id === linkEproloId ? preview : null;
+const remoteOptions = linkRemote
+  ? [
+      { value: '', label: 'Automatic (SKU / name match)' },
+      ...linkRemote.variantlist.map((v) => ({
+        value: v.id,
+        label: `${variantLabel(v)}${v.sku ? ` · ${v.sku}` : ''} · ${formatPrice(variantCostCents(v), 'usd')}`,
+      })),
+    ]
+  : [];
+const currentFor = (variantId: number) => currentLinks.find((l) => l.variant_id === variantId)?.external_variant_id ?? '';
+const page_ = (p: number) => `${adminPath('/products/eprolo')}?${new URLSearchParams({ source: source ?? 'mine', page: String(p) })}`;
+---
+
+<AdminLayout title="Import from EPROLO" active="products">
+  <div class="stack">
+    <div class="ph">
+      <div>
+        <a class="crumb" href={adminPath('/products')}>← Products</a>
+        <h1>Import from EPROLO</h1>
+        <p class="sub">Add EPROLO products to your store, or link the products you already sell.</p>
+      </div>
+      <div class="acts">
+        <Badge tone={status.tone}>{status.badge}</Badge>
+        <Button href={adminPath('/settings/suppliers')} variant="secondary">Supplier settings</Button>
+      </div>
+    </div>
+
+    {error && <Alert tone="error">{error}</Alert>}
+    {notice && <Alert tone="success">{notice}{imported && <> <a class="rl" href={adminPath(`/products/${imported}/edit`)}>Edit the product</a></>}</Alert>}
+    {!client && <Alert tone="warning">{NOT_CONNECTED_ERROR} <a class="rl" href={adminPath('/settings/suppliers')}>Open Settings › Suppliers</a></Alert>}
+    {client && !settings.enabled && <Alert tone="info">EPROLO is switched off in Settings › Suppliers: you can import and link products, but orders are not sent until it is on.</Alert>}
+
+    <Card title="Find a product">
+      <form method="GET" class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
+        <TextInput id="id" label="EPROLO product ID" value={eproloId} placeholder="e.g. 1290001" noAutofill />
+        <Button type="submit" disabled={!client}>Preview</Button>
+      </form>
+      <p class="hint">
+        Paste the ID from the product's URL in EPROLO, or browse
+        <a class="rl" href={`${adminPath('/products/eprolo')}?source=mine`}>products in your EPROLO account</a>
+        or <a class="rl" href={`${adminPath('/products/eprolo')}?source=all`}>the full EPROLO catalogue</a>.
+      </p>
+    </Card>
+
+    {previewError && <Alert tone="error">{previewError}</Alert>}
+
+    {
+      preview && !linkProduct && (
+        <Card title={preview.title}>
+          <div class="stack">
+            {previewImages.length > 0 && (
+              <div class="row" style="gap:8px;flex-wrap:wrap">
+                {previewImages.map((src) => (
+                  <img src={src} alt="" width="96" height="96" loading="lazy" referrerpolicy="no-referrer" style="object-fit:cover;border-radius:8px" />
+                ))}
+              </div>
+            )}
+            <p class="s2">
+              EPROLO #{preview.id} · Cost {minCost === maxCost ? formatPrice(minCost, 'usd') : `${formatPrice(minCost, 'usd')} – ${formatPrice(maxCost, 'usd')}`} (USD) ·{' '}
+              {preview.variantlist.length} variant{preview.variantlist.length === 1 ? '' : 's'}
+            </p>
+            {previewText && <p class="hint" style="white-space:pre-line">{previewText}{previewText.length >= 600 ? '…' : ''}</p>}
+            {preview.variantlist.length > 1 && (
+              <table class="tbl">
+                <thead>
+                  <tr><th>Variant</th><th>SKU</th><th>Cost</th><th>Price at {DEFAULT_MARKUP}% markup</th></tr>
+                </thead>
+                <tbody>
+                  {preview.variantlist.map((v) => (
+                    <tr>
+                      <td>{variantLabel(v)}</td>
+                      <td>{v.sku ?? '—'}</td>
+                      <td>{formatPrice(variantCostCents(v), 'usd')}</td>
+                      <td>{formatPrice(retailPriceCents(variantCostCents(v), DEFAULT_MARKUP, null), currency)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {alreadyImported ? (
+              <Alert tone="info">This EPROLO product is already in your store.</Alert>
+            ) : (
+              <form method="POST" action={adminApiPath('/products/eprolo')} class="stack">
+                <input type="hidden" name="_action" value="import" />
+                <input type="hidden" name="eprolo_id" value={preview.id} />
+                <div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end">
+                  <TextInput id="markup" label="Markup %" value={String(DEFAULT_MARKUP)} inputmode="numeric" hint="Price = cost × (1 + markup)." />
+                  <TextInput id="price" label={`Fixed price (${currency.toUpperCase()})`} placeholder="optional" hint="Overrides the markup for every variant." />
+                  <Select id="category" label="Category" options={categoryOptions} value="" />
+                </div>
+                <label class="row" style="gap:8px">
+                  <input type="checkbox" name="active" value="1" />
+                  <span>Publish immediately (otherwise it is imported hidden, for review)</span>
+                </label>
+                <div class="row">
+                  <Button type="submit" pending="Importing…">Import product</Button>
+                </div>
+              </form>
+            )}
+          </div>
+        </Card>
+      )
+    }
+
+    {browseError && <Alert tone="error">{browseError}</Alert>}
+    {
+      source && client && !preview && (
+        <Card title={source === 'all' ? 'EPROLO catalogue' : 'Products in your EPROLO account'}>
+          {browse.length === 0 && !browseError ? (
+            <p class="hint">No products on this page.</p>
+          ) : (
+            <table class="tbl">
+              <thead>
+                <tr><th>Product</th><th>Variants</th><th>Cost from</th><th></th></tr>
+              </thead>
+              <tbody>
+                {browse.map((p) => {
+                  const costs = p.variantlist.map((v) => variantCostCents(v));
+                  return (
+                    <tr>
+                      <td>{p.title} <span class="s2">#{p.id}</span></td>
+                      <td>{p.variantlist.length}</td>
+                      <td>{costs.length ? formatPrice(Math.min(...costs), 'usd') : '—'}</td>
+                      <td><a class="rl" href={`${adminPath('/products/eprolo')}?id=${encodeURIComponent(p.id)}`}>Preview</a></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+          <div class="row" style="gap:8px;margin-top:12px">
+            {page > 1 && <Button href={page_(page - 1)} variant="secondary" size="sm">Previous</Button>}
+            {browse.length > 0 && <Button href={page_(page + 1)} variant="secondary" size="sm">Next</Button>}
+          </div>
+        </Card>
+      )
+    }
+
+    {
+      linkProduct && (
+        <Card title={`Link "${linkProduct.name}" to EPROLO`}>
+          <form method="POST" action={adminApiPath('/products/eprolo')} class="stack">
+            <input type="hidden" name="_action" value="link" />
+            <input type="hidden" name="product" value={linkProduct.public_id ?? ''} />
+            <TextInput id="link_eprolo_id" name="eprolo_id" label="EPROLO product ID" value={linkEproloId} noAutofill required />
+            {linkRemote ? (
+              linkVariants.length > 0 ? (
+                linkVariants.map((v) => (
+                  <Select id={`map-${v.public_id}`} name={`map:${v.public_id}`} label={`${v.label}${v.sku ? ` (${v.sku})` : ''}`} options={remoteOptions} value={currentFor(v.id)} />
+                ))
+              ) : (
+                <Select id="map-product" name="map:product" label="EPROLO variant" options={remoteOptions} value={currentFor(0)} />
+              )
+            ) : (
+              <p class="hint">
+                Variants are matched by SKU, then by name. To choose them yourself,{' '}
+                {linkEproloId ? (
+                  <a class="rl" href={`${adminPath('/products/eprolo')}?${new URLSearchParams({ link: linkProduct.public_id ?? '', id: linkEproloId })}`}>load the EPROLO variants</a>
+                ) : (
+                  'enter the ID, save, then load the EPROLO variants'
+                )}
+                .
+              </p>
+            )}
+            <div class="row" style="gap:8px">
+              <Button type="submit" disabled={!client}>Save link</Button>
+              <Button href={adminPath('/products/eprolo')} variant="secondary">Cancel</Button>
+            </div>
+          </form>
+          {currentLinks.length > 0 && (
+            <form method="POST" action={adminApiPath('/products/eprolo')} style="margin-top:12px">
+              <input type="hidden" name="_action" value="unlink" />
+              <input type="hidden" name="product" value={linkProduct.public_id ?? ''} />
+              <Button type="submit" variant="ghost" size="sm">Remove EPROLO link</Button>
+            </form>
+          )}
+        </Card>
+      )
+    }
+
+    <Card title="Your products">
+      {products.length === 0 ? (
+        <p class="hint">No products yet.</p>
+      ) : (
+        <table class="tbl">
+          <thead>
+            <tr><th>Product</th><th>EPROLO</th><th></th></tr>
+          </thead>
+          <tbody>
+            {products.map((p) => (
+              <tr>
+                <td><a class="rl" href={adminPath(`/products/${p.public_id}/edit`)}>{p.name}</a></td>
+                <td>{linked.has(p.id) ? <Badge tone="ok">#{linked.get(p.id)}</Badge> : <Badge>Not linked</Badge>}</td>
+                <td><a class="rl" href={`${adminPath('/products/eprolo')}?link=${encodeURIComponent(p.public_id ?? '')}`}>{linked.has(p.id) ? 'Edit link' : 'Link'}</a></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Card>
+  </div>
+</AdminLayout>

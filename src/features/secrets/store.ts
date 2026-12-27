@@ -23,7 +23,10 @@ export type SecretName =
   | 'phoenixd_password'
   | 'paypal_client_id'
   | 'paypal_client_secret'
-  | 'paypal_webhook_id';
+  | 'paypal_webhook_id'
+  | 'eprolo_api_key'
+  | 'eprolo_api_secret'
+  | 'eprolo_webhook_sign_key';
 
 export const SECRET_NAMES: readonly SecretName[] = [
   'stripe_secret_key',
@@ -37,6 +40,9 @@ export const SECRET_NAMES: readonly SecretName[] = [
   'paypal_client_id',
   'paypal_client_secret',
   'paypal_webhook_id',
+  'eprolo_api_key',
+  'eprolo_api_secret',
+  'eprolo_webhook_sign_key',
 ];
 
 /** D1 settings-row key holding the encrypted blob for a secret. */

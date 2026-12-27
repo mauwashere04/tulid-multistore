@@ -85,6 +85,11 @@ export type SettingKey =
   | 'phoenixd_url' // phoenixd node URL (the password is in the vault)
   | 'opennode_api_url' // OpenNode API base override (testnet); absent = live default
   | 'head_code' // owner-pasted tracking snippets (GA4, Meta Pixel) printed in the storefront <head>; absent = none
+  // EPROLO dropshipping (see features/suppliers/eprolo). The API key/secret live in the vault.
+  | 'eprolo_enabled' // '1' = EPROLO on; absent = off
+  | 'eprolo_auto_push' // '1' = push paid orders with EPROLO-linked items automatically; absent = manual only
+  | 'eprolo_mode' // 'sandbox' | 'live'; absent = sandbox (EPROLO's published test keys)
+  | 'eprolo_webhook_url' // the tracking webhook URL last registered with EPROLO; absent = none
   | `enc:${string}`; // AES-GCM-encrypted secret (see features/secrets/store.ts), e.g. 'enc:stripe_secret_key'. Never loaded as plaintext into locals.
 
 /** The storefront features that can be flipped at runtime (default on). */
