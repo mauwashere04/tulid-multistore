@@ -198,9 +198,7 @@ const providerKept = providerName ? `${providerName} stays connected, checkout o
   <SettingsShell title="General" subtitle="Store details, site type and status" active="general" live>
     {
       validationError ? (
-        <div data-flash>
-          <FormErrors items={[{ label: 'Settings', message: validationError }]} />
-        </div>
+        <FormErrors items={[{ label: 'Settings', message: validationError }]} />
       ) : (
         msg && (
           <div data-flash>

@@ -126,6 +126,8 @@ const links: { id: Props['active']; href: string; label: string; icon: string }[
             var btn = scope.querySelector('button[type="submit"]');
             if (btn && btn.parentNode) btn.parentNode.insertBefore(n, btn.nextSibling);
             else scope.appendChild(n);
+            // Errors stay until the next save replaces them; only confirmations fade.
+            if (isErr) return;
             setTimeout(function () {
               n.style.transition = 'opacity .5s';
               n.style.opacity = '0';

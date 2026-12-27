@@ -8,7 +8,7 @@ import { getPageByPublicId } from '../pages/db';
 import { getProductByPublicId } from '../products/db';
 import { parsePublicId } from '../ids/publicId';
 import { getConfig } from '../../config';
-import { isMethodAvailable, isPaymentMethod } from '../payments';
+import { isMethodAvailable, isPaymentMethod, type PaymentMethod } from '../payments';
 import { getStoreSettings, setSetting, setPaymentMethodDisabled, setFeatureEnabled, paypalEnvSetting } from './db';
 import { discountCodeFromFields, removeDiscountCode, upsertDiscountCode } from '../discounts/codes';
 import { getSecret, setSecret, vaultReady, type SecretName } from '../secrets/store';
@@ -25,6 +25,17 @@ import { validateHeadCode } from '../tracking/headCode';
 const SETTINGS_BACK = ['/settings', '/settings/payments', '/settings/currency', '/settings/domain'] as const;
 
 export type SettingsBackPath = (typeof SETTINGS_BACK)[number];
+
+/** Why a payment method can't be turned on yet: what is missing, per method. */
+export const PAYMENT_SETUP_ERRORS: Record<PaymentMethod, string> = {
+  demo:
+    'Demo checkout is disabled on live deployments so stores cannot receive fake orders. Use PayPal Sandbox or ' +
+    'Stripe test keys to test checkout (or set ENABLE_DEMO_RAIL=1 in local dev).',
+  paypal: 'Add the PayPal Client ID and Secret before enabling PayPal.',
+  stripe: 'Add both the Stripe secret key and webhook signing secret before enabling Card (Stripe).',
+  opennode: 'Add the OpenNode API key before enabling OpenNode.',
+  lightning: 'Add your Lightning node URL and API key or password before enabling Lightning.',
+};
 
 interface SettingsCookies {
   get(name: string): { value: string } | undefined;
@@ -111,7 +122,7 @@ export async function handleSettingsPost(
     if (!isPaymentMethod(method)) {
       validationError = 'Unknown payment method.';
     } else if (!disabled && !isMethodAvailable(method, current, capabilities.vault)) {
-      validationError = 'Configure this payment method before enabling it.';
+      validationError = PAYMENT_SETUP_ERRORS[method];
     } else {
       await setPaymentMethodDisabled(tenantDb(), method, disabled);
     }
