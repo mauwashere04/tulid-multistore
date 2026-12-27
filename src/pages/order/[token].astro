@@ -2,8 +2,9 @@
 import { tenantDb } from '../../features/tenant/context';
 import Layout from '../../layouts/Layout.astro';
 import { formatPrice, getConfig } from '../../config';
-import { getOrderByPublicId, listOrderItems } from '../../features/orders/db';
+import { getOrderByPublicId, listOrderItemsWithImages } from '../../features/orders/db';
 import { orderNumber } from '../../features/orders/number';
+import { confirmationSummary } from '../../features/orders/confirmation';
 import { isLegacyPublicId, publicIdToken } from '../../features/ids/publicId.ts';
 import { isAccessToken } from '../../features/ids/token.ts';
 import { resolveAccessToken } from '../../features/orders/guestAccess.ts';
@@ -11,6 +12,9 @@ import { clearCart } from '../../features/cart/cart';
 import { catalogPath } from '../../features/settings/home';
 import { shouldPrintHeadCode } from '../../features/tracking/headCode';
 import { purchaseEventScript } from '../../features/tracking/purchase';
+import { productImageSources } from '../../features/products/image';
+import { mailtoHref } from '../../features/footer/footer';
+import { themeFor } from '../../themes/resolve';
 
 // Guest access: new orders are addressed ONLY by their otk_ access token
 // (resolved through the registry); legacy orders keep their pre-cutover
@@ -36,7 +40,7 @@ Astro.response.headers.set('referrer-policy', 'no-referrer');
 // clearCart (not a raw delete) so the script-readable count cookie goes with it
 // and the header badge can't survive the purchase.
 if (order) clearCart(Astro.cookies);
-const items = order ? await listOrderItems(tenantDb(), order.id) : [];
+const items = order ? await listOrderItemsWithImages(tenantDb(), order.id) : [];
 
 // Customer reference: the ord_ token portion for new orders; legacy orders keep
 // showing their previously communicated calculated number.
@@ -61,16 +65,236 @@ const purchaseScript =
   shouldPrintHeadCode({ headCode: Astro.locals.settings?.headCode ?? '', preview: false })
     ? purchaseEventScript({ ...order, ref: orderRef }, items)
     : null;
+
+// Downloads are offered only on the otk_ access link, and never after a full refund.
+const downloads = items.filter((item) => item.file_key && item.public_id);
+const showDownloads = !!order && items.some((item) => item.file_key) && isAccessToken(token);
+const downloadsLocked = !!order && order.refunded_cents >= order.amount_total_cents;
+// Amounts only — the internal note is for the merchant, not the buyer.
+const refundNotice =
+  order && order.refunded_cents > 0
+    ? order.refunded_cents >= order.amount_total_cents
+      ? `Refunded ${formatPrice(order.refunded_cents, order.currency)}.`
+      : `Refunded ${formatPrice(order.refunded_cents, order.currency)} — ${formatPrice(
+          order.amount_total_cents - order.refunded_cents,
+          order.currency,
+        )} still paid.`
+    : null;
+
+// Go Fitness Gear gets its own confirmation design; every other theme keeps the plain layout.
+const isGfg = themeFor(Astro.locals).id === 'gfg';
+const summary = order ? confirmationSummary(order, items) : null;
+const supportEmail = Astro.locals.settings?.footer?.email || null;
+const supportHref = supportEmail ? mailtoHref(supportEmail) : null;
+const imageBaseUrl = getConfig().images.baseUrl;
+const imageDelivery = Astro.locals.settings?.imageDelivery;
+const thumbSrc = (imageKey: string | null) =>
+  imageKey
+    ? productImageSources(imageKey, { baseUrl: imageBaseUrl, delivery: imageDelivery, usage: 'thumbnail', sizes: '56px' })
+    : null;
 ---
 
 <Layout title={order ? 'Order confirmed' : 'Confirming your order'}>
   {
-    order ? (
+    order && summary && isGfg ? (
+      <div class="oc-wrap">
+        <header class="oc-confirm">
+          <span class="oc-check" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+          </span>
+          <h1>Thank you! Your order is confirmed.</h1>
+          <p class="oc-sub">
+            <strong class="oc-ref">Order #{orderRef}</strong>
+            {order.email && (
+              <Fragment>
+                <span class="oc-dot" aria-hidden="true">&middot;</span>
+                <span class="oc-receipt">A receipt is on its way to {order.email}</span>
+              </Fragment>
+            )}
+          </p>
+        </header>
+
+        <div class="oc-grid">
+          <div class="oc-main">
+            <section class="oc-card oc-summary" aria-labelledby="oc-summary-title">
+              <div class="oc-card-head">
+                <h2 id="oc-summary-title">Order summary</h2>
+                <span class="oc-count">{summary.itemCount} {summary.itemCount === 1 ? 'item' : 'items'}</span>
+              </div>
+              <ul class="oc-items">
+                {items.map((it) => {
+                  const img = thumbSrc(it.image_key);
+                  return (
+                    <li class="oc-item">
+                      <span class="oc-thumb">
+                        {img ? (
+                          <img src={img.src} srcset={img.srcset} sizes={img.srcset ? '56px' : undefined} alt="" width="56" height="56" loading="lazy" decoding="async" />
+                        ) : (
+                          <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15" /><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" /><path d="m3.3 7 8.7 5 8.7-5" /><path d="M12 22V12" /></svg>
+                        )}
+                      </span>
+                      <span class="oc-item-text">
+                        <span class="oc-item-name">{it.name}</span>
+                        <span class="oc-item-qty">Qty {it.quantity}</span>
+                      </span>
+                      <span class="oc-item-price">{formatPrice(it.price_cents * it.quantity, order.currency)}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <dl class="oc-totals">
+                <div class="oc-total-line">
+                  <dt>Subtotal</dt>
+                  <dd>{formatPrice(summary.subtotalCents, order.currency)}</dd>
+                </div>
+                {summary.shipping && (
+                  <div class="oc-total-line">
+                    <dt>{summary.shipping.label}</dt>
+                    <dd>{summary.shipping.cents === 0 ? 'Free' : formatPrice(summary.shipping.cents, order.currency)}</dd>
+                  </div>
+                )}
+                {summary.discountCents > 0 && (
+                  <div class="oc-total-line">
+                    <dt>Discount</dt>
+                    <dd>-{formatPrice(summary.discountCents, order.currency)}</dd>
+                  </div>
+                )}
+                {summary.taxCents > 0 && (
+                  <div class="oc-total-line">
+                    <dt>Tax</dt>
+                    <dd>{formatPrice(summary.taxCents, order.currency)}</dd>
+                  </div>
+                )}
+                <div class="oc-total-final">
+                  <dt>Total</dt>
+                  <dd>
+                    <span class="cur">{order.currency.toUpperCase()}</span>
+                    <span class="amt">{formatPrice(order.amount_total_cents, order.currency)}</span>
+                  </dd>
+                </div>
+              </dl>
+              {refundNotice && <p class="oc-refund">{refundNotice}</p>}
+              {paymentLabel && (
+                <p class="oc-paid">
+                  <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+                  Paid with {paymentLabel}
+                </p>
+              )}
+            </section>
+
+            {showDownloads && (
+              <section class="oc-card oc-downloads" aria-labelledby="oc-downloads-title">
+                <div class="oc-card-head">
+                  <h2 id="oc-downloads-title">Downloads</h2>
+                </div>
+                <ul class="oc-dl-list">
+                  {downloads.map((item) => (
+                    <li class="oc-dl">
+                      <span class="oc-dl-text">
+                        <strong>{item.file_name ?? item.name}</strong>
+                        {item.file_mime && <small>{item.file_mime}</small>}
+                        {item.file_size_bytes != null && <small>{Math.ceil(item.file_size_bytes / 1024)} KB</small>}
+                      </span>
+                      {downloadsLocked ? (
+                        <span class="oc-dl-off">Unavailable after refund</span>
+                      ) : (
+                        <a class="oc-dl-btn" href={`/order/${token}/download/${item.public_id}`}>Download</a>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+
+          <aside class="oc-side">
+            <section class="oc-card" aria-labelledby="oc-details-title">
+              <div class="oc-card-head">
+                <h2 id="oc-details-title">Order details</h2>
+              </div>
+              <dl class="oc-details">
+                {order.email && (
+                  <div>
+                    <dt>Contact</dt>
+                    <dd>{order.email}</dd>
+                  </div>
+                )}
+                {summary.addressLines.length > 0 && (
+                  <div>
+                    <dt>Shipping address</dt>
+                    <dd>
+                      {summary.addressLines.map((line) => (
+                        <span class="oc-line">{line}</span>
+                      ))}
+                    </dd>
+                  </div>
+                )}
+                {summary.shippingMethod && (
+                  <div>
+                    <dt>Shipping method</dt>
+                    <dd>{summary.shippingMethod}</dd>
+                  </div>
+                )}
+                {paymentLabel && (
+                  <div>
+                    <dt>Payment</dt>
+                    <dd>{paymentLabel}</dd>
+                  </div>
+                )}
+              </dl>
+            </section>
+            <a class="oc-cta" href={shopHref}>Continue shopping <span aria-hidden="true">&rarr;</span></a>
+            {supportEmail && supportHref && (
+              <p class="oc-help">Need help? Email <a href={supportHref}>{supportEmail}</a></p>
+            )}
+          </aside>
+        </div>
+
+        <section class="oc-card oc-next" aria-labelledby="oc-next-title">
+          <h2 id="oc-next-title" class="gfg-vh">What happens next</h2>
+          <ul class="oc-next-list">
+            <li>
+              <span class="oc-next-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2" /><path d="M15 18H9" /><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14" /><circle cx="17" cy="18" r="2" /><circle cx="7" cy="18" r="2" /></svg>
+              </span>
+              <div>
+                <h3>Processing &amp; tracking</h3>
+                <p>Your order is being prepared. We'll email tracking details as soon as it ships.</p>
+              </div>
+            </li>
+            <li>
+              <span class="oc-next-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+              </span>
+              <div>
+                <h3>30-day returns</h3>
+                <p>Unused items in original packaging can be returned within 30 days of delivery.</p>
+              </div>
+            </li>
+            <li>
+              <span class="oc-next-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" /></svg>
+              </span>
+              <div>
+                <h3>Questions?</h3>
+                <p>
+                  {supportEmail && supportHref ? (
+                    <Fragment>Email <a href={supportHref}>{supportEmail}</a> with your order number &mdash; we usually reply within 1 business day.</Fragment>
+                  ) : (
+                    <Fragment>Reply to your receipt email with your order number &mdash; we usually reply within 1 business day.</Fragment>
+                  )}
+                </p>
+              </div>
+            </li>
+          </ul>
+        </section>
+      </div>
+    ) : order ? (
       <Fragment>
         <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">Thank you! Your order is confirmed.</h1>
         <p class="mb-6 text-sm text-muted">
           Order #{orderRef}
-          {order.email && <Fragment> · a receipt is on its way to {order.email}</Fragment>}
+          {order.email && <Fragment> &middot; a receipt is on its way to {order.email}</Fragment>}
         </p>
 
         <div class="overflow-hidden rounded-lg border border-line bg-surface">
@@ -99,11 +323,11 @@ const purchaseScript =
         <p class="mt-4 text-lg font-semibold">
           Total: {formatPrice(order.amount_total_cents, order.currency)}
         </p>
-        {items.some((item) => item.file_key) && isAccessToken(token) && (
+        {showDownloads && (
           <section class="mt-8 rounded-lg border border-line bg-surface p-5">
             <h2 class="font-serif text-2xl">Downloads</h2>
             <ul class="mt-3 space-y-3">
-              {items.filter((item) => item.file_key && item.public_id).map((item) => (
+              {downloads.map((item) => (
                 <li class="flex flex-wrap items-center justify-between gap-3">
                   <span>
                     <strong>{item.file_name ?? item.name}</strong>
@@ -112,7 +336,7 @@ const purchaseScript =
                       <small class="ml-2 text-muted">{Math.ceil(item.file_size_bytes / 1024)} KB</small>
                     )}
                   </span>
-                  {order.refunded_cents >= order.amount_total_cents ? (
+                  {downloadsLocked ? (
                     <span class="text-sm text-muted">Unavailable after refund</span>
                   ) : (
                     <a
@@ -128,31 +352,23 @@ const purchaseScript =
         {paymentLabel && (
           <p class="mt-1 text-sm text-muted">Paid with {paymentLabel}</p>
         )}
-        {/* Amounts only — the internal note is for the merchant, not the buyer. */}
-        {order.refunded_cents > 0 && (
-          <p class="mt-2 text-sm text-muted">
-            {order.refunded_cents >= order.amount_total_cents
-              ? `Refunded ${formatPrice(order.refunded_cents, order.currency)}.`
-              : `Refunded ${formatPrice(order.refunded_cents, order.currency)} — ${formatPrice(
-                  order.amount_total_cents - order.refunded_cents,
-                  order.currency,
-                )} still paid.`}
-          </p>
-        )}
+        {refundNotice && <p class="mt-2 text-sm text-muted">{refundNotice}</p>}
         <a href={shopHref} class="mt-6 inline-block text-accent hover:underline">
           &larr; Continue shopping
         </a>
       </Fragment>
     ) : (
-      <Fragment>
+      <div class="oc-wrap oc-pending">
         {/* Order not recorded yet — poll until the webhook lands (no JS). */}
         <meta http-equiv="refresh" content="3" />
-        <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">Confirming your order…</h1>
-        <p class="text-muted">
-          Your payment went through and we're recording your order. This page
-          refreshes automatically — it usually takes just a few seconds.
-        </p>
-      </Fragment>
+        <div class="oc-card">
+          <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">Confirming your order&hellip;</h1>
+          <p class="text-muted">
+            Your payment went through and we're recording your order. This page
+            refreshes automatically &mdash; it usually takes just a few seconds.
+          </p>
+        </div>
+      </div>
     )
   }
   {purchaseScript && <script is:inline set:html={purchaseScript} />}

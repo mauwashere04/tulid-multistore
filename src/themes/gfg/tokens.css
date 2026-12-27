@@ -29,6 +29,8 @@
   --gfg-on-dark-muted: #A9B0A2;
   --gfg-border-strong: #D5D9CF;
   --gfg-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+  /* Order confirmation forest green (check, CTA, icons); fixed, not a theme-editor setting. */
+  --brand-primary: #1B5E20;
   --color-star: #6ED95D;
   --color-sale: #B3261E;
   --color-bar: #206602;

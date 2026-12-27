@@ -5,6 +5,7 @@ import { getStoreSettings } from '../../../features/settings/db';
 import { handleSettingsPost } from '../../../features/settings/post';
 import { vaultReady } from '../../../features/secrets/store';
 import { demoRailEnabled, isMethodAvailable, type PaymentMethod } from '../../../features/payments';
+import { opennodeRailMode, paypalRailMode } from '../../../features/payments/mode';
 import SecretField from '../../../components/SecretField.astro';
 import MethodToggle from '../../../components/MethodToggle.astro';
 import SettingsShell from '../../../components/sp/SettingsShell.astro';
@@ -44,6 +45,8 @@ const payments = {
   opennodeApiUrl: settings.opennodeApiUrl ?? '',
   paypalEnv: settings.paypalEnv,
 };
+const paypalMode = paypalRailMode(pmMap.paypal.installed, payments.paypalEnv);
+const opennodeMode = opennodeRailMode(pmMap.opennode.installed, payments.opennodeApiUrl);
 const canSaveDefault = pmRows.some((row) => row.enabled);
 // Demo checkout only exists where ENABLE_DEMO_RAIL=1 (local dev). On a live deployment show why, with no toggle.
 const demoAvailable = demoRailEnabled();
@@ -220,9 +223,9 @@ const demoAvailable = demoRailEnabled();
         <div>
           <div class="row" style="gap:8px">
             <h3>Bitcoin (OpenNode)</h3>
-            {pmMap.opennode.installed ? <Badge tone="ok">Live</Badge> : <Badge tone="wa">Not live</Badge>}
+            <Badge tone={opennodeMode.tone}>{opennodeMode.badge}</Badge>
           </div>
-          <p class="d">{pmMap.opennode.installed ? 'Live' : 'Add the API key to go live'}</p>
+          <p class="d">{opennodeMode.detail}</p>
         </div>
         {pmMap.opennode.installed && <MethodToggle method="opennode" enabled={pmMap.opennode.enabled} label="Bitcoin (OpenNode)" />}
         <form method="POST" class="x">
@@ -245,9 +248,9 @@ const demoAvailable = demoRailEnabled();
         <div>
           <div class="row" style="gap:8px">
             <h3>PayPal</h3>
-            {pmMap.paypal.installed ? <Badge tone="ok">Live</Badge> : <Badge tone="wa">Not live</Badge>}
+            <Badge tone={paypalMode.tone}>{paypalMode.badge}</Badge>
           </div>
-          <p class="d">{pmMap.paypal.installed ? 'Live' : 'Add the client ID and secret to go live'}</p>
+          <p class="d">{paypalMode.detail}</p>
         </div>
         {pmMap.paypal.installed && <MethodToggle method="paypal" enabled={pmMap.paypal.enabled} label="PayPal" />}
         <form method="POST" class="x">
