@@ -115,11 +115,19 @@ export const POST: APIRoute = async ({ request, params, redirect, locals, cookie
   const form = await request.formData();
   const storage = getStorage();
 
+  const fail = (msg: string) =>
+    redirect(adminPath(`/products/${publicId}/edit?error=${encodeURIComponent(msg)}`), 303);
+
   if (String(form.get('_action')) === 'delete') {
     // Removes the product and its image ASSOCIATIONS. The files stay in the
     // media library — they may be used by other products or pages, and the
     // library is the only place an object is deleted.
-    await deleteProduct(tenantDb(), id);
+    try {
+      await deleteProduct(tenantDb(), id);
+    } catch (err) {
+      console.error('Product delete failed:', err);
+      return fail('This product could not be deleted. Try again in a moment.');
+    }
     try {
       await unindexProduct(id); // no-op unless vector search is on
     } catch (err) {
@@ -129,9 +137,6 @@ export const POST: APIRoute = async ({ request, params, redirect, locals, cookie
     await purgeCacheTags([CACHE_TAG.catalog, CACHE_TAG.product(publicId)]);
     return redirect(adminPath('/products?saved=deleted'), 303);
   }
-
-  const fail = (msg: string) =>
-    redirect(adminPath(`/products/${publicId}/edit?error=${encodeURIComponent(msg)}`), 303);
 
   // The store's display unit, plus whether a blank weight would make this product
   // unsellable (every enabled zone prices by weight). Both come from settings the

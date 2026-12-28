@@ -458,8 +458,17 @@ export async function setProductFile(
 }
 
 export async function deleteProduct(db: TenantDb, id: number): Promise<void> {
-  // Clear category links first (FKs aren't enforced on D1).
+  // D1 enforces foreign keys, so every child row that still points at this product
+  // has to go (or be detached) before the product row itself. Order line items keep
+  // their snapshot name/price and only lose the live product/variant ids, matching
+  // the admin copy that past orders keep their line items.
   await db.batch([
+    db.prepare('DELETE FROM supplier_product_links WHERE tenant_id = :tenant AND product_id = ?').bind(id),
+    db
+      .prepare('UPDATE order_items SET product_id = NULL, variant_id = NULL WHERE tenant_id = :tenant AND product_id = ?')
+      .bind(id),
+    db.prepare('DELETE FROM product_variants WHERE tenant_id = :tenant AND product_id = ?').bind(id),
+    db.prepare('DELETE FROM product_extras WHERE tenant_id = :tenant AND product_id = ?').bind(id),
     db.prepare('DELETE FROM product_categories WHERE tenant_id = :tenant AND product_id = ?').bind(id),
     db.prepare('DELETE FROM product_images WHERE tenant_id = :tenant AND product_id = ?').bind(id),
     db.prepare('DELETE FROM products WHERE tenant_id = :tenant AND id = ?').bind(id),
