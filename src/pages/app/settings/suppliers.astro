@@ -92,11 +92,11 @@ if (Astro.url.searchParams.get('webhooks') === '1') {
             <span class="hint">Sandbox uses EPROLO's public test account, so nothing is ordered for real.</span>
           </label>
           <label class="row" style="gap:8px">
-            <input type="checkbox" name="eprolo_enabled" value="1" checked={eprolo.enabled} />
+            <input type="checkbox" class="cb" name="eprolo_enabled" value="1" checked={eprolo.enabled} />
             <span>Enable EPROLO (product import and order push)</span>
           </label>
           <label class="row" style="gap:8px">
-            <input type="checkbox" name="eprolo_auto_push" value="1" checked={eprolo.autoPush} />
+            <input type="checkbox" class="cb" name="eprolo_auto_push" value="1" checked={eprolo.autoPush} />
             <span>Push paid orders to EPROLO automatically (demo orders are never pushed)</span>
           </label>
           <SecretField name="eprolo_api_key" label="API key" hint="EPROLO > Settings > API" storedInD1={inD1('eprolo_api_key')} vault={vault} />

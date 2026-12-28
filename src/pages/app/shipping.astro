@@ -8,6 +8,8 @@ import { zonesRequireWeight, type ShippingConfig } from '../../features/shipping
 import { countProductsMissingWeight, sampleProductsMissingWeight } from '../../features/shipping/sellability';
 import { formatWeightValue, type WeightUnit } from '../../features/shipping/weight';
 import { countryOptions } from '../../features/shipping/countries';
+import { togglePreset } from '../../features/shipping/regions';
+import CountryPicker from '../../features/shipping/CountryPicker.astro';
 import {
   SHIPPING_LIMITS,
   documentToForm,
@@ -97,6 +99,16 @@ if (Astro.request.method === 'POST') {
       [next[i], next[j]] = [next[j]!, next[i]!];
       model.zones = next;
     }
+  } else if (action.startsWith('country_preset:')) {
+    // The destination picker's buttons, for a browser without JavaScript (with it they act in place).
+    const [zoneToken, key] = action.slice('country_preset:'.length).split(':');
+    model.zones = model.zones.map((z) => (z.token === zoneToken ? { ...z, countries: togglePreset(z.countries, key ?? '') } : z));
+  } else if (action.startsWith('remove_country:')) {
+    const [zoneToken, code] = action.slice('remove_country:'.length).split(':');
+    model.zones = model.zones.map((z) => (z.token === zoneToken ? { ...z, countries: z.countries.filter((c) => c !== code) } : z));
+  } else if (action.startsWith('clear_countries:')) {
+    const zoneToken = action.slice('clear_countries:'.length);
+    model.zones = model.zones.map((z) => (z.token === zoneToken ? { ...z, countries: [] } : z));
   } else if (action.startsWith('add_rate:')) {
     const token = action.slice('add_rate:'.length);
     model.zones = model.zones.map((z) =>
@@ -282,7 +294,7 @@ const label = (path: string) => `af-cap ${path}`;
 
     <FormCard title="Shipping">
       <label class="flex items-center gap-3 text-sm">
-        <input type="checkbox" name="enabled" value="1" checked={model.enabled} class="size-4" />
+        <input type="checkbox" name="enabled" value="1" checked={model.enabled} class="cb" />
         <span><strong class="font-semibold">Offer shipping</strong> — collect an address and charge for delivery.</span>
       </label>
       <div class="mt-4 flex flex-wrap items-end gap-3">
@@ -329,29 +341,11 @@ const label = (path: string) => `af-cap ${path}`;
           <p class="mt-2 text-sm text-red-700">{e.message}</p>
         ))}
 
+        <div class="mt-4">
+          <CountryPicker zoneToken={zone.token} selected={zone.countries} options={countries} />
+        </div>
+
         <div class="mt-4 grid gap-4 sm:grid-cols-2">
-          <label class="block">
-            <span class={label('')}>Destinations</span>
-            <select
-              name={`zone[${zone.token}][countries][]`}
-              multiple
-              size="6"
-              class="in af-multi mt-1"
-            >
-              <option value="*" selected={zone.countries.includes('*')}>Rest of world</option>
-              {countries.map((c) => (
-                <option value={c.code} selected={zone.countries.includes(c.code)}>{c.name}</option>
-              ))}
-            </select>
-            {/* Legacy codes that are not real countries would vanish from a select,
-                hiding the very value the merchant has to fix — keep them visible. */}
-            {zone.countries.filter((c) => c !== '*' && !countries.some((k) => k.code === c)).map((c) => (
-              <span class="mt-1 inline-block rounded bg-red-100 px-2 py-0.5 text-xs text-red-800">
-                Unknown code: {c}
-                <input type="hidden" name={`zone[${zone.token}][countries][]`} value={c} />
-              </span>
-            ))}
-          </label>
           <label class="block">
             <span class={label('')}>Free shipping over ({currency.toUpperCase()})</span>
             <input
@@ -442,7 +436,7 @@ const label = (path: string) => `af-cap ${path}`;
                             name={`zone[${zone.token}][rate][${rate.token}][band][${band.token}][no_max]`}
                             value="1"
                             checked={band.noMax}
-                            class="size-4"
+                            class="cb"
                           />
                           No maximum
                         </label>

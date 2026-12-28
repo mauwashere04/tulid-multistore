@@ -381,7 +381,7 @@ const eproloTrackUrl =
                             <input type="hidden" name="_action" value="buy_label" />
                             {labelRates.map((r, i) => (
                               <label class="cb-row">
-                                <input type="radio" name="rate" value={r.rateId} checked={i === 0} />
+                                <input type="radio" name="rate" value={r.rateId} checked={i === 0} style="accent-color:var(--sp-forest)" />
                                 <span>{r.provider} {r.service}{r.estimatedDays != null && <span class="s2"> · ~{r.estimatedDays}d</span>}</span>
                                 <span>{formatPrice(r.amountCents, r.currency)}</span>
                               </label>

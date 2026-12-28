@@ -10,13 +10,23 @@ import { eproloClientFor, loadEproloSettings } from '../../../features/suppliers
 import { eproloStatus } from '../../../features/suppliers/eprolo/mode';
 import { NOT_CONNECTED_ERROR } from '../../../features/suppliers/eprolo/push';
 import { findProductByExternalId, linkedProductIds, listLinksForProduct } from '../../../features/suppliers/eprolo/store';
-import { retailPriceCents, htmlToText } from '../../../features/suppliers/eprolo/importer';
+import { retailPriceCents, htmlToText, decodeEntities } from '../../../features/suppliers/eprolo/importer';
 import {
+  isEproloNoData,
   productImageUrls,
   variantCostCents,
   variantLabel,
+  type EproloCategory,
   type EproloProduct,
 } from '../../../features/suppliers/eprolo/client';
+import {
+  SEARCH_PAGE_SIZE,
+  browseEprolo,
+  browseParams,
+  notInAccountMessage,
+  parseBrowseQuery,
+  type BrowseResult,
+} from '../../../features/suppliers/eprolo/browse';
 import Alert from '../../../components/sp/Alert.astro';
 import Badge from '../../../components/sp/Badge.astro';
 import Button from '../../../components/sp/Button.astro';
@@ -27,8 +37,7 @@ import TextInput from '../../../components/sp/TextInput.astro';
 const db = tenantDb();
 const q = Astro.url.searchParams;
 const eproloId = (q.get('id') ?? '').trim();
-const source = q.get('source') === 'all' ? 'all' : q.get('source') === 'mine' ? 'mine' : null;
-const page = Math.max(1, Math.min(500, Number.parseInt(q.get('page') ?? '1', 10) || 1));
+const browseQuery = parseBrowseQuery(q);
 const linkTarget = (q.get('link') ?? '').trim();
 const error = q.get('error');
 const notice = q.get('notice');
@@ -43,9 +52,15 @@ const DEFAULT_MARKUP = 100;
 
 let preview: EproloProduct | null = null;
 let previewError = '';
+/** getproduct.html answered "-1: No data": the id is not in this EPROLO account (usually a catalogue id). */
+let previewNotInAccount = false;
 let alreadyImported: number | null = null;
-let browse: EproloProduct[] = [];
+let browse: BrowseResult | null = null;
 let browseError = '';
+// The category filter's options (product_type.html), read alongside the lookup. Without them the search still works.
+const categoriesRead: Promise<EproloCategory[]> = client
+  ? client.listCategories().then((r) => r.list, () => [])
+  : Promise.resolve([]);
 
 if (client && eproloId) {
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(eproloId)) previewError = 'Enter a valid EPROLO product ID.';
@@ -54,17 +69,41 @@ if (client && eproloId) {
       preview = await client.getProductDetail(eproloId);
       if (!preview) previewError = `EPROLO has no product ${eproloId}.`;
     } catch (err) {
-      previewError = (err as Error).message;
+      previewNotInAccount = isEproloNoData(err);
+      previewError = previewNotInAccount ? notInAccountMessage(eproloId) : (err as Error).message;
     }
   }
   if (preview) alreadyImported = await findProductByExternalId(db, preview.id);
-} else if (client && source) {
+} else if (client && browseQuery) {
   try {
-    browse = source === 'all' ? await client.getAllProducts(page) : await client.searchProducts({ page_index: page, page_size: 20 });
+    browse = await browseEprolo(client, browseQuery);
   } catch (err) {
     browseError = (err as Error).message;
   }
 }
+const eproloCategories = await categoriesRead;
+const source = browseQuery?.source ?? 'mine';
+const eproloCategoryOptions = [
+  { value: '', label: 'All categories' },
+  ...eproloCategories
+    .filter((c) => c && c.id != null && c.name)
+    .map((c) => ({ value: String(c.id), label: decodeEntities(c.name) })),
+];
+const sourceOptions = [
+  { value: 'mine', label: 'Your EPROLO account' },
+  { value: 'all', label: 'Full EPROLO catalogue' },
+];
+const scannedNote = (() => {
+  if (!browse?.scanned || !browseQuery) return '';
+  const { from, to } = browse.scanned;
+  if (browseQuery.source === 'mine') {
+    if (browse.nextPage === null && from === 0) return 'Searched every product in your EPROLO account.';
+    if (browse.nextPage === null) return `Searched products ${(from * SEARCH_PAGE_SIZE + 1).toLocaleString('en')} to the end of your EPROLO account.`;
+    return `Searched products ${(from * SEARCH_PAGE_SIZE + 1).toLocaleString('en')}–${((to + 1) * SEARCH_PAGE_SIZE).toLocaleString('en')} of your EPROLO account.`;
+  }
+  return from === to ? `Searched catalogue page ${from}.` : `Searched catalogue pages ${from}–${to}.`;
+})();
+const browseHref = (p: number) => (browseQuery ? `${adminPath('/products/eprolo')}?${browseParams(browseQuery, p)}` : adminPath('/products/eprolo'));
 
 const previewCosts = preview ? preview.variantlist.map((v) => variantCostCents(v)) : [];
 const minCost = previewCosts.length ? Math.min(...previewCosts) : 0;
@@ -103,7 +142,7 @@ const remoteOptions = linkRemote
     ]
   : [];
 const currentFor = (variantId: number) => currentLinks.find((l) => l.variant_id === variantId)?.external_variant_id ?? '';
-const page_ = (p: number) => `${adminPath('/products/eprolo')}?${new URLSearchParams({ source: source ?? 'mine', page: String(p) })}`;
+const browsePage = browseQuery?.page ?? 1;
 ---
 
 <AdminLayout title="Import from EPROLO" active="products">
@@ -126,18 +165,39 @@ const page_ = (p: number) => `${adminPath('/products/eprolo')}?${new URLSearchPa
     {client && !settings.enabled && <Alert tone="info">EPROLO is switched off in Settings › Suppliers: you can import and link products, but orders are not sent until it is on.</Alert>}
 
     <Card title="Find a product">
-      <form method="GET" class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
-        <TextInput id="id" label="EPROLO product ID" value={eproloId} placeholder="e.g. 1290001" noAutofill />
-        <Button type="submit" disabled={!client}>Preview</Button>
-      </form>
-      <p class="hint">
-        Paste the ID from the product's URL in EPROLO, or browse
-        <a class="rl" href={`${adminPath('/products/eprolo')}?source=mine`}>products in your EPROLO account</a>
-        or <a class="rl" href={`${adminPath('/products/eprolo')}?source=all`}>the full EPROLO catalogue</a>.
-      </p>
+      <div class="stack">
+        <form method="GET" class="ep-search" role="search" aria-label="Search EPROLO products">
+          <Select id="ep-source" name="source" label="Search in" options={sourceOptions} value={source} disabled={!client} />
+          <TextInput id="ep-q" name="q" type="search" label="Keyword" value={browseQuery?.keyword ?? ''} placeholder="Title, SKU or ID" maxlength={100} disabled={!client} noAutofill />
+          <Select id="ep-category" name="category" label="Category" options={eproloCategoryOptions} value={browseQuery?.categoryId ?? ''} disabled={!client || eproloCategoryOptions.length === 1} />
+          <Button type="submit" disabled={!client}>Search</Button>
+        </form>
+        <form method="GET" class="ep-search ep-id">
+          <TextInput id="id" label="EPROLO product ID" value={eproloId} placeholder="e.g. 1290001" noAutofill />
+          <Button type="submit" variant="secondary" disabled={!client}>Preview</Button>
+        </form>
+        <p class="hint">
+          Paste the ID from the product's URL in EPROLO, or browse{' '}
+          <a class="rl" href={`${adminPath('/products/eprolo')}?source=mine`}>products in your EPROLO account</a>{' '}
+          or{' '}
+          <a class="rl" href={`${adminPath('/products/eprolo')}?source=all`}>the full EPROLO catalogue</a>.
+          Catalogue products are added to your EPROLO account before you preview and import them.
+        </p>
+      </div>
     </Card>
 
-    {previewError && <Alert tone="error">{previewError}</Alert>}
+    {previewError && (
+      <Alert tone={previewNotInAccount ? 'warning' : 'error'}>
+        {previewError}
+        {previewNotInAccount && (
+          <form method="POST" action={adminApiPath('/products/eprolo')} class="row" style="margin-top:8px">
+            <input type="hidden" name="_action" value="add" />
+            <input type="hidden" name="eprolo_id" value={eproloId} />
+            <Button type="submit" size="sm" pending="Adding…">Add to my EPROLO account</Button>
+          </form>
+        )}
+      </Alert>
+    )}
 
     {
       preview && !linkProduct && (
@@ -184,7 +244,7 @@ const page_ = (p: number) => `${adminPath('/products/eprolo')}?${new URLSearchPa
                   <Select id="category" label="Category" options={categoryOptions} value="" />
                 </div>
                 <label class="row" style="gap:8px">
-                  <input type="checkbox" name="active" value="1" />
+                  <input type="checkbox" class="cb" name="active" value="1" />
                   <span>Publish immediately (otherwise it is imported hidden, for review)</span>
                 </label>
                 <div class="row">
@@ -199,24 +259,41 @@ const page_ = (p: number) => `${adminPath('/products/eprolo')}?${new URLSearchPa
 
     {browseError && <Alert tone="error">{browseError}</Alert>}
     {
-      source && client && !preview && (
-        <Card title={source === 'all' ? 'EPROLO catalogue' : 'Products in your EPROLO account'}>
-          {browse.length === 0 && !browseError ? (
-            <p class="hint">No products on this page.</p>
+      browseQuery && client && !preview && !browseError && browse && (
+        <Card title={browseQuery.source === 'all' ? 'EPROLO catalogue' : 'Products in your EPROLO account'}>
+          {scannedNote && <p class="hint" style="margin:0 0 12px">{scannedNote}</p>}
+          {browse.products.length === 0 ? (
+            <p class="hint">{browse.searched ? 'No matching products here. Try the next page or a shorter keyword.' : 'No products on this page.'}</p>
           ) : (
             <table class="tbl">
               <thead>
-                <tr><th>Product</th><th>Variants</th><th>Cost from</th><th></th></tr>
+                <tr><th>Product</th><th>Variants</th><th>Cost from</th><th><span class="vh">Action</span></th></tr>
               </thead>
               <tbody>
-                {browse.map((p) => {
+                {browse.products.map((p) => {
                   const costs = p.variantlist.map((v) => variantCostCents(v));
+                  const thumb = productImageUrls({ imagefirst: p.imagefirst, imagelist: [] })[0];
                   return (
                     <tr>
-                      <td>{p.title} <span class="s2">#{p.id}</span></td>
+                      <td>
+                        <span class="ep-prod">
+                          {thumb ? <img src={thumb} alt="" width="40" height="40" loading="lazy" referrerpolicy="no-referrer" /> : <span class="ep-thumb" aria-hidden="true"></span>}
+                          <span>{decodeEntities(p.title)} <span class="s2">#{p.id}</span></span>
+                        </span>
+                      </td>
                       <td>{p.variantlist.length}</td>
                       <td>{costs.length ? formatPrice(Math.min(...costs), 'usd') : '—'}</td>
-                      <td><a class="rl" href={`${adminPath('/products/eprolo')}?id=${encodeURIComponent(p.id)}`}>Preview</a></td>
+                      <td>
+                        {browseQuery.source === 'all' ? (
+                          <form method="POST" action={adminApiPath('/products/eprolo')}>
+                            <input type="hidden" name="_action" value="add" />
+                            <input type="hidden" name="eprolo_id" value={p.id} />
+                            <Button type="submit" variant="secondary" size="sm" pending="Adding…">Add &amp; preview</Button>
+                          </form>
+                        ) : (
+                          <a class="rl" href={`${adminPath('/products/eprolo')}?id=${encodeURIComponent(p.id)}`}>Preview</a>
+                        )}
+                      </td>
                     </tr>
                   );
                 })}
@@ -224,8 +301,8 @@ const page_ = (p: number) => `${adminPath('/products/eprolo')}?${new URLSearchPa
             </table>
           )}
           <div class="row" style="gap:8px;margin-top:12px">
-            {page > 1 && <Button href={page_(page - 1)} variant="secondary" size="sm">Previous</Button>}
-            {browse.length > 0 && <Button href={page_(page + 1)} variant="secondary" size="sm">Next</Button>}
+            {browsePage > 1 && <Button href={browseHref(browsePage - 1)} variant="secondary" size="sm">Previous</Button>}
+            {browse.nextPage !== null && <Button href={browseHref(browse.nextPage)} variant="secondary" size="sm">Next</Button>}
           </div>
         </Card>
       )

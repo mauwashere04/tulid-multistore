@@ -6,6 +6,7 @@ import {
   EproloApiError,
   EproloClient,
   eproloSign,
+  isEproloNoData,
   productImageUrls,
   variantCostCents,
   variantLabel,
@@ -78,6 +79,77 @@ describe('EPROLO client methods', () => {
     expect(url.pathname).toBe('/getproduct.html');
     expect(url.searchParams.get('id')).toBe('77');
     expect(url.searchParams.get('product_id')).toBe('77');
+  });
+
+  it('getProductDetail sends GET getproduct.html with the documented id + product_id query and reads the array', async () => {
+    // The Get Product Detail return example, trimmed: `data` is an array of one product.
+    const { client, fetchMock } = setup([
+      ok([
+        {
+          id: '7445462',
+          title: 'LiitoKala Lii-ND4 NiMH / Cd charger',
+          status: 1,
+          body_html: '<p>Charger</p>',
+          imagefirst: 'http://ae01.alicdn.com/kf/a.jpg',
+          wareTypeId: ',24,19,',
+          variantlist: [{ id: '139661180', productid: '7445462', sku: 'FDFE90E2', cost: 3.1, option1: 'lii-ND4 and adapter', option2: 'EU', option3: null }],
+          imagelist: [{ id: '49604887', productid: '7445462', src: 'http://ae01.alicdn.com/kf/b.jpg', position: 1 }],
+          optionlist: [{ id: '14671548', productid: '7445462', name: 'Socket Standard', position: null }],
+          logistics_cost_list: [{ variantids: ['139661180'], cost_list: [{ logistics_id: 212, countrycode: 'GB', cost: 6.71, shiptime: '10-20 days', ship_method: '', country: 'UNITEDKINGDOM' }] }],
+        },
+      ]),
+    ]);
+    const product = await client.getProductDetail('7445462');
+    const { url, init } = call(fetchMock);
+    expect(init?.method).toBe('GET');
+    expect(init?.body).toBeUndefined();
+    expect(url.origin + url.pathname).toBe('https://openapi.eprolo.com/getproduct.html');
+    expect([...url.searchParams.keys()].sort()).toEqual(['id', 'product_id', 'sign', 'timestamp']);
+    expect(product?.variantlist[0]).toMatchObject({ id: '139661180', sku: 'FDFE90E2' });
+    expect(product?.logistics_cost_list?.[0]?.cost_list[0]?.countrycode).toBe('GB');
+  });
+
+  it('getProductDetail on an id outside this account surfaces EPROLO "-1: No data" as isEproloNoData', async () => {
+    const { client } = setup([new Response(JSON.stringify({ code: '-1', msg: 'No data', data: null }), { status: 200 })]);
+    const err = await client.getProductDetail('10086926').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(EproloApiError);
+    expect((err as Error).message).toBe('EPROLO error -1: No data');
+    expect(isEproloNoData(err)).toBe(true);
+    expect(isEproloNoData(new EproloApiError('-1', 'EPROLO error -1: apiKey cannot be null'))).toBe(false);
+    expect(isEproloNoData(new Error('No data'))).toBe(false);
+  });
+
+  it('addProducts POSTs {"ids": [...]} to add_product.html and returns the account copies with their own ids', async () => {
+    // The Import Products return example: catalogue id 9971562 comes back as account product 10667766.
+    const { client, fetchMock } = setup([
+      ok([
+        {
+          id: '10667766',
+          title: 'Custom Zippered Pillow Case 18"x18" (one side)',
+          status: 1,
+          body_html: null,
+          imagefirst: null,
+          variantlist: [{ id: 33215824585, productid: '10667766', sku: '3642EE34', cost: 4.26 }],
+          imagelist: [],
+          optionlist: [],
+          product_id: null,
+        },
+      ]),
+    ]);
+    const added = await client.addProducts([' 9971562 ', '']);
+    const { url, init } = call(fetchMock);
+    expect(url.pathname).toBe('/add_product.html');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual({ ids: ['9971562'] });
+    expect(url.searchParams.get('sign')).toBe(md5(`${EPROLO_SANDBOX_KEY}${NOW}${EPROLO_SANDBOX_SECRET}`));
+    expect(added.map((p) => p.id)).toEqual(['10667766']);
+    expect(added[0]?.variantlist[0]?.id).toBe('33215824585');
+  });
+
+  it('addProducts sends nothing for an empty list', async () => {
+    const { client, fetchMock } = setup([]);
+    await expect(client.addProducts([])).resolves.toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('searchProducts and getAllProducts hit the documented list endpoints', async () => {

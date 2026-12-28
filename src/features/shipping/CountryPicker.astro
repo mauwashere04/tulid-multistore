@@ -1,0 +1,219 @@
+---
+/**
+ * A shipping zone's destinations: region presets, the selection as removable chips, and a searchable checklist.
+ *
+ * It posts exactly what the old <select multiple> posted: one `zone[<token>][countries][]` value per checked code,
+ * '*' for Rest of world. Without JavaScript the checklist is a plain form control, and the preset, chip and Clear all
+ * buttons are row actions (`_action`) that /app/shipping applies and re-renders without saving, like Add rate. With
+ * JavaScript the same buttons act in place and the search box filters the list.
+ */
+import { CATCH_ALL, countryName } from './countries';
+import { REGION_PRESETS, presetActive } from './regions';
+
+interface Props {
+  zoneToken: string;
+  selected: string[];
+  options: Array<{ code: string; name: string }>;
+}
+
+const { zoneToken, selected, options } = Astro.props;
+const field = `zone[${zoneToken}][countries][]`;
+const id = `cp-${zoneToken.replace(/[^A-Za-z0-9_-]/g, '')}`;
+const known = new Set(options.map((o) => o.code));
+const chosen = selected.filter((c) => c === CATCH_ALL || known.has(c));
+const chosenSet = new Set(chosen);
+// Legacy codes that are not real countries would vanish from the checklist, hiding the very value the merchant has to
+// fix, so they stay visible (and posted) until removed.
+const unknown = selected.filter((c) => c !== CATCH_ALL && !known.has(c));
+const label = (code: string) => (code === CATCH_ALL ? 'Rest of world' : countryName(code));
+const countText = chosenSet.has(CATCH_ALL)
+  ? 'Rest of world'
+  : `${chosen.length} ${chosen.length === 1 ? 'country' : 'countries'} selected`;
+---
+
+<div class="cp" role="group" aria-labelledby={`${id}-l`} data-country-picker>
+  <div class="cp-head">
+    <span class="af-cap" id={`${id}-l`}>Destinations</span>
+    <span class="cp-count" data-cp-count aria-live="polite">{countText}</span>
+    <button
+      type="submit"
+      name="_action"
+      value={`clear_countries:${zoneToken}`}
+      class="btn btn-g btn-sm cp-clear"
+      data-cp-clear
+      disabled={chosen.length === 0}
+    >
+      Clear all
+    </button>
+  </div>
+
+  <div class="cp-presets" role="group" aria-label="Quick select a region">
+    {REGION_PRESETS.map((preset) => (
+      <button
+        type="submit"
+        name="_action"
+        value={`country_preset:${zoneToken}:${preset.key}`}
+        class="cp-preset"
+        data-cp-preset={preset.key}
+        aria-pressed={presetActive(chosen, preset.key) ? 'true' : 'false'}
+      >
+        {preset.label}
+      </button>
+    ))}
+  </div>
+
+  <ul class="cp-chips" data-cp-chips aria-label="Selected destinations">
+    {chosen.length === 0 && <li class="cp-empty">No destinations yet. Pick a region above or tick countries below.</li>}
+    {chosen.map((code) => (
+      <li class="cp-chip">
+        <span>{label(code)}</span>
+        <button type="submit" name="_action" value={`remove_country:${zoneToken}:${code}`} data-cp-remove={code} aria-label={`Remove ${label(code)}`}>
+          <span aria-hidden="true">×</span>
+        </button>
+      </li>
+    ))}
+  </ul>
+
+  {unknown.length > 0 && (
+    <div class="cp-unknown">
+      {unknown.map((c) => (
+        <span class="chip er">
+          Unknown code: {c}
+          <input type="hidden" name={field} value={c} />
+        </span>
+      ))}
+    </div>
+  )}
+
+  <input type="search" class="in cp-search" placeholder="Search countries" aria-label="Search countries" aria-controls={`${id}-list`} autocomplete="off" data-cp-search hidden />
+  <div class="cp-list" id={`${id}-list`} data-cp-list>
+    <label class="cp-opt cp-world" data-cp-text="rest of world all countries everywhere">
+      <input type="checkbox" class="cb" name={field} value={CATCH_ALL} checked={chosenSet.has(CATCH_ALL)} data-cp-box />
+      <span>Rest of world</span>
+      <span class="cp-code">Every country not in another zone</span>
+    </label>
+    {options.map((c) => (
+      <label class="cp-opt" data-cp-text={`${c.name.toLowerCase()} ${c.code.toLowerCase()}`}>
+        <input type="checkbox" class="cb" name={field} value={c.code} checked={chosenSet.has(c.code)} data-cp-box />
+        <span>{c.name}</span>
+        <span class="cp-code">{c.code}</span>
+      </label>
+    ))}
+    <p class="cp-none" data-cp-none hidden>No country matches that search.</p>
+  </div>
+</div>
+
+<script>
+  import { CATCH_ALL } from './countries';
+  import { presetActive, togglePreset } from './regions';
+
+  document.querySelectorAll<HTMLElement>('[data-country-picker]').forEach((root) => {
+    if (root.dataset.ready === '1') return;
+    root.dataset.ready = '1';
+    const boxes = Array.from(root.querySelectorAll<HTMLInputElement>('input[data-cp-box]'));
+    const chips = root.querySelector<HTMLUListElement>('[data-cp-chips]');
+    const count = root.querySelector<HTMLElement>('[data-cp-count]');
+    const clear = root.querySelector<HTMLButtonElement>('[data-cp-clear]');
+    const search = root.querySelector<HTMLInputElement>('[data-cp-search]');
+    const none = root.querySelector<HTMLElement>('[data-cp-none]');
+    const presets = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-cp-preset]'));
+    if (!chips || !count || !clear || !search || !none) return;
+
+    const nameOf = (box: HTMLInputElement) => box.closest('label')?.querySelector('span')?.textContent?.trim() || box.value;
+    const selected = () => boxes.filter((b) => b.checked).map((b) => b.value);
+
+    const render = () => {
+      const picked = boxes.filter((b) => b.checked);
+      const codes = picked.map((b) => b.value);
+      chips.replaceChildren();
+      if (picked.length === 0) {
+        const empty = document.createElement('li');
+        empty.className = 'cp-empty';
+        empty.textContent = 'No destinations yet. Pick a region above or tick countries below.';
+        chips.appendChild(empty);
+      }
+      for (const box of picked) {
+        const li = document.createElement('li');
+        li.className = 'cp-chip';
+        const text = document.createElement('span');
+        text.textContent = nameOf(box);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.dataset.cpRemove = box.value;
+        remove.setAttribute('aria-label', `Remove ${nameOf(box)}`);
+        remove.innerHTML = '<span aria-hidden="true">×</span>';
+        li.appendChild(text);
+        li.appendChild(remove);
+        chips.appendChild(li);
+      }
+      count.textContent = codes.includes(CATCH_ALL)
+        ? 'Rest of world'
+        : `${codes.length} ${codes.length === 1 ? 'country' : 'countries'} selected`;
+      clear.disabled = codes.length === 0;
+      for (const p of presets) p.setAttribute('aria-pressed', presetActive(codes, p.dataset.cpPreset ?? '') ? 'true' : 'false');
+    };
+
+    const setSelection = (codes: string[]) => {
+      const want = new Set(codes);
+      for (const box of boxes) box.checked = want.has(box.value);
+      render();
+    };
+
+    root.addEventListener('change', (event) => {
+      const box = event.target;
+      if (!(box instanceof HTMLInputElement) || !box.hasAttribute('data-cp-box')) return;
+      // Rest of world cannot be combined with specific countries: the latest choice wins.
+      if (box.checked && box.value === CATCH_ALL) for (const b of boxes) b.checked = b === box;
+      else if (box.checked) for (const b of boxes) if (b.value === CATCH_ALL) b.checked = false;
+      render();
+    });
+
+    root.addEventListener('click', (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const preset = target?.closest<HTMLButtonElement>('[data-cp-preset]');
+      if (preset) {
+        event.preventDefault();
+        setSelection(togglePreset(selected(), preset.dataset.cpPreset ?? ''));
+        return;
+      }
+      const remove = target?.closest<HTMLButtonElement>('[data-cp-remove]');
+      if (remove) {
+        event.preventDefault();
+        const code = remove.dataset.cpRemove;
+        const index = Array.from(chips.querySelectorAll('[data-cp-remove]')).indexOf(remove);
+        setSelection(selected().filter((c) => c !== code));
+        // Keep keyboard focus in the chip row (the next chip, or the search box when none is left).
+        const next = chips.querySelectorAll<HTMLButtonElement>('[data-cp-remove]');
+        (next[Math.min(index, next.length - 1)] ?? search).focus();
+        return;
+      }
+      if (target?.closest('[data-cp-clear]')) {
+        event.preventDefault();
+        setSelection([]);
+        search.focus();
+      }
+    });
+
+    const rows = Array.from(root.querySelectorAll<HTMLElement>('[data-cp-text]'));
+    search.hidden = false;
+    search.addEventListener('input', () => {
+      const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      let shown = 0;
+      for (const row of rows) {
+        const text = row.dataset.cpText ?? '';
+        const match = words.every((w) => text.includes(w));
+        row.hidden = !match;
+        if (match) shown += 1;
+      }
+      none.hidden = shown > 0;
+    });
+    // Enter in the search box must not submit the shipping form (its first button is a row action).
+    search.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') event.preventDefault();
+      if (event.key === 'Escape' && search.value) {
+        search.value = '';
+        search.dispatchEvent(new Event('input'));
+      }
+    });
+  });
+</script>

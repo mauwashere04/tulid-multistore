@@ -15,7 +15,8 @@ import { NOT_CONNECTED_ERROR } from '../../../../features/suppliers/eprolo/push'
 import { importEproloProduct } from '../../../../features/suppliers/eprolo/importer';
 import { planLinks } from '../../../../features/suppliers/eprolo/linking';
 import { replaceProductLinks } from '../../../../features/suppliers/eprolo/store';
-import type { EproloProduct } from '../../../../features/suppliers/eprolo/client';
+import { isEproloNoData, type EproloProduct } from '../../../../features/suppliers/eprolo/client';
+import { notInAccountMessage } from '../../../../features/suppliers/eprolo/browse';
 
 export const prerender = false;
 
@@ -43,10 +44,27 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
   if (!EPROLO_ID.test(eproloId)) return fail('Enter a valid EPROLO product ID.');
   const client = await eproloClientFor(db, await loadEproloSettings(db));
   if (!client) return fail(NOT_CONNECTED_ERROR);
+
+  // A catalogue product has to be copied into the EPROLO account first: getproduct.html only knows account products,
+  // and the copy has its own product and variant ids, which are the ones to preview, import and order with.
+  if (action === 'add') {
+    let added: EproloProduct[];
+    try {
+      added = await client.addProducts([eproloId]);
+    } catch (err) {
+      return fail((err as Error).message);
+    }
+    const copy = added[0];
+    if (!copy) return fail(`EPROLO did not add product ${eproloId} to your account.`);
+    const renumbered = copy.id !== eproloId ? ` as #${copy.id}` : '';
+    return back({ id: copy.id, notice: `Added EPROLO catalogue product ${eproloId} to your EPROLO account${renumbered}.` });
+  }
+
   let detail: EproloProduct | null;
   try {
     detail = await client.getProductDetail(eproloId);
   } catch (err) {
+    if (isEproloNoData(err)) return fail(notInAccountMessage(eproloId), { id: eproloId });
     return fail((err as Error).message, { id: eproloId });
   }
   if (!detail) return fail(`EPROLO has no product ${eproloId}.`);

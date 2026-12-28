@@ -125,8 +125,11 @@ export interface EproloProduct {
 }
 
 export interface EproloProductListQuery {
+  /** Zero-based: EPROLO's first page is 0 (its default). */
   page_index?: number;
+  /** Default 20, at most 200. */
   page_size?: number;
+  /** A top-level category id from product_type.html. */
   wareTypeId?: string;
   begin_time?: string;
   end_time?: string;
@@ -262,15 +265,30 @@ export class EproloClient {
     return Array.isArray(data) ? data : [];
   }
 
-  /** product_list.html: products already added to this EPROLO account. */
+  /** product_list.html: products already added to this EPROLO account. `page_index` is zero-based. */
   async searchProducts(query: EproloProductListQuery = {}): Promise<EproloProduct[]> {
     const data = await this.request<EproloProduct[] | null>('GET', 'product_list.html', { ...query });
     return Array.isArray(data) ? data.map(normalizeProduct) : [];
   }
 
   /**
+   * add_product.html (POST {"ids": [...]}): copy catalogue products (eprolo_product_list.html ids) into this EPROLO
+   * account. EPROLO answers with the account's copies, which carry their OWN product and variant ids; those are the
+   * ids getproduct.html, product_list.html and New Order accept.
+   */
+  async addProducts(ids: string[]): Promise<EproloProduct[]> {
+    const clean = ids.map((id) => String(id).trim()).filter(Boolean);
+    if (clean.length === 0) return [];
+    const data = await this.request<EproloProduct[] | EproloProduct | null>('POST', 'add_product.html', {}, { ids: clean });
+    const list = Array.isArray(data) ? data : data && typeof data === 'object' ? [data] : [];
+    return list.filter((p) => p && typeof p === 'object').map(normalizeProduct);
+  }
+
+  /**
    * getproduct.html: one product with its variants (the only source of the `variantsid` New Order needs) and its
-   * shipping costs. `storeProductId` is EPROLO's "your store product_id"; it defaults to the EPROLO id.
+   * shipping costs. `id` must be a product in this EPROLO account (product_list.html, or what addProducts returned):
+   * a catalogue id that was never added answers code -1 "No data" (see isEproloNoData). `storeProductId` is EPROLO's
+   * required "your store product_id"; it defaults to the EPROLO id.
    */
   async getProductDetail(id: string, storeProductId?: string): Promise<EproloProduct | null> {
     const data = await this.request<EproloProduct[] | EproloProduct | null>('GET', 'getproduct.html', {
@@ -281,7 +299,10 @@ export class EproloClient {
     return first && typeof first === 'object' ? normalizeProduct(first) : null;
   }
 
-  /** eprolo_product_list.html: the whole EPROLO catalogue, one page at a time (page starts at 1). */
+  /**
+   * eprolo_product_list.html: the whole EPROLO catalogue, one page at a time (page starts at 1). Its ids are catalogue
+   * ids: pass them to addProducts before getProductDetail, which only knows this account's products.
+   */
   async getAllProducts(page = 1): Promise<EproloProduct[]> {
     const data = await this.request<EproloProduct[] | null>('GET', 'eprolo_product_list.html', { page });
     return Array.isArray(data) ? data.map(normalizeProduct) : [];
@@ -322,6 +343,11 @@ export class EproloClient {
   async deleteWebhook(type: number = EPROLO_WEBHOOK_ORDER_SHIPPED): Promise<void> {
     await this.request<null>('POST', 'delete_shop_webhook.html', {}, { type });
   }
+}
+
+/** EPROLO's answer for a lookup that matched nothing in this account: `{"code":"-1","msg":"No data"}`. */
+export function isEproloNoData(err: unknown): boolean {
+  return err instanceof EproloApiError && err.code === '-1' && /no data/i.test(err.message);
 }
 
 /** sign = MD5(apiKey + timestamp + apiSecret). */

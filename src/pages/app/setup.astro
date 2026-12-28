@@ -128,7 +128,7 @@ const catalogEmpty = await catalogIsEmpty(tenantDb());
       {/* ── Optional demo catalog + single finish button ─────────────────────── */}
       {catalogEmpty && (
         <label class="af-check">
-          <input type="checkbox" name="seed_demo" />
+          <input type="checkbox" class="cb" name="seed_demo" />
           <span>
             Load the <strong>demo catalog</strong> — 30 sample products across 6 categories,
             to explore the storefront. Leave unchecked to start empty and add your own.
