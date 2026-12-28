@@ -1,11 +1,14 @@
 ---
 /**
- * A shipping zone's destinations: region presets, the selection as removable chips, and a searchable checklist.
+ * A shipping zone's destinations: a summary (count + removable chips) and an "Edit countries" panel holding the region
+ * presets, a search box and a full-width checklist.
  *
  * It posts exactly what the old <select multiple> posted: one `zone[<token>][countries][]` value per checked code,
- * '*' for Rest of world. Without JavaScript the checklist is a plain form control, and the preset, chip and Clear all
- * buttons are row actions (`_action`) that /app/shipping applies and re-renders without saving, like Add rate. With
- * JavaScript the same buttons act in place and the search box filters the list.
+ * '*' for Rest of world. The panel is a native <details>, so it opens and closes without JavaScript, and its
+ * checkboxes are submitted while it is closed. Without JavaScript the preset, chip and Clear all buttons are row
+ * actions (`_action`) that /app/shipping applies and re-renders without saving, like Add rate (it reopens the panel
+ * after a preset or Clear all via `open`). With JavaScript the same buttons act in place and the search box filters
+ * the list.
  */
 import { CATCH_ALL, countryName } from './countries';
 import { REGION_PRESETS, presetActive } from './regions';
@@ -14,9 +17,11 @@ interface Props {
   zoneToken: string;
   selected: string[];
   options: Array<{ code: string; name: string }>;
+  /** Render the country panel expanded (an empty zone, or right after a no-JS preset/Clear all). */
+  open?: boolean;
 }
 
-const { zoneToken, selected, options } = Astro.props;
+const { zoneToken, selected, options, open = false } = Astro.props;
 const field = `zone[${zoneToken}][countries][]`;
 const id = `cp-${zoneToken.replace(/[^A-Za-z0-9_-]/g, '')}`;
 const known = new Set(options.map((o) => o.code));
@@ -29,41 +34,17 @@ const label = (code: string) => (code === CATCH_ALL ? 'Rest of world' : countryN
 const countText = chosenSet.has(CATCH_ALL)
   ? 'Rest of world'
   : `${chosen.length} ${chosen.length === 1 ? 'country' : 'countries'} selected`;
+const EMPTY = 'No destinations yet. Use Edit countries to pick a region or tick countries.';
 ---
 
-<div class="cp" role="group" aria-labelledby={`${id}-l`} data-country-picker>
+<div class="cp" role="group" aria-labelledby={`${id}-l`} data-country-picker data-cp-empty-text={EMPTY}>
   <div class="cp-head">
     <span class="af-cap" id={`${id}-l`}>Destinations</span>
     <span class="cp-count" data-cp-count aria-live="polite">{countText}</span>
-    <button
-      type="submit"
-      name="_action"
-      value={`clear_countries:${zoneToken}`}
-      class="btn btn-g btn-sm cp-clear"
-      data-cp-clear
-      disabled={chosen.length === 0}
-    >
-      Clear all
-    </button>
-  </div>
-
-  <div class="cp-presets" role="group" aria-label="Quick select a region">
-    {REGION_PRESETS.map((preset) => (
-      <button
-        type="submit"
-        name="_action"
-        value={`country_preset:${zoneToken}:${preset.key}`}
-        class="cp-preset"
-        data-cp-preset={preset.key}
-        aria-pressed={presetActive(chosen, preset.key) ? 'true' : 'false'}
-      >
-        {preset.label}
-      </button>
-    ))}
   </div>
 
   <ul class="cp-chips" data-cp-chips aria-label="Selected destinations">
-    {chosen.length === 0 && <li class="cp-empty">No destinations yet. Pick a region above or tick countries below.</li>}
+    {chosen.length === 0 && <li class="cp-empty">{EMPTY}</li>}
     {chosen.map((code) => (
       <li class="cp-chip">
         <span>{label(code)}</span>
@@ -85,22 +66,59 @@ const countText = chosenSet.has(CATCH_ALL)
     </div>
   )}
 
-  <input type="search" class="in cp-search" placeholder="Search countries" aria-label="Search countries" aria-controls={`${id}-list`} autocomplete="off" data-cp-search hidden />
-  <div class="cp-list" id={`${id}-list`} data-cp-list>
-    <label class="cp-opt cp-world" data-cp-text="rest of world all countries everywhere">
-      <input type="checkbox" class="cb" name={field} value={CATCH_ALL} checked={chosenSet.has(CATCH_ALL)} data-cp-box />
-      <span>Rest of world</span>
-      <span class="cp-code">Every country not in another zone</span>
-    </label>
-    {options.map((c) => (
-      <label class="cp-opt" data-cp-text={`${c.name.toLowerCase()} ${c.code.toLowerCase()}`}>
-        <input type="checkbox" class="cb" name={field} value={c.code} checked={chosenSet.has(c.code)} data-cp-box />
-        <span>{c.name}</span>
-        <span class="cp-code">{c.code}</span>
-      </label>
-    ))}
-    <p class="cp-none" data-cp-none hidden>No country matches that search.</p>
-  </div>
+  <details class="cp-panel" open={open} data-cp-panel>
+    <summary class="btn btn-s btn-sm cp-toggle" aria-controls={`${id}-body`} data-cp-toggle>
+      <span class="cp-toggle-closed">Edit countries</span>
+      <span class="cp-toggle-open">Hide countries</span>
+    </summary>
+
+    <div class="cp-body" id={`${id}-body`}>
+      <div class="cp-presets" role="group" aria-label="Quick select a region">
+        {REGION_PRESETS.map((preset) => (
+          <button
+            type="submit"
+            name="_action"
+            value={`country_preset:${zoneToken}:${preset.key}`}
+            class="cp-preset"
+            data-cp-preset={preset.key}
+            aria-pressed={presetActive(chosen, preset.key) ? 'true' : 'false'}
+          >
+            {preset.label}
+          </button>
+        ))}
+      </div>
+
+      <div class="cp-tools">
+        <input type="search" class="in cp-search" placeholder="Search countries" aria-label="Search countries" aria-controls={`${id}-list`} autocomplete="off" data-cp-search hidden />
+        <button
+          type="submit"
+          name="_action"
+          value={`clear_countries:${zoneToken}`}
+          class="btn btn-g btn-sm cp-clear"
+          data-cp-clear
+          disabled={chosen.length === 0}
+        >
+          Clear all
+        </button>
+      </div>
+
+      <div class="cp-list" id={`${id}-list`} data-cp-list>
+        <label class="cp-opt cp-world" data-cp-text="rest of world all countries everywhere">
+          <input type="checkbox" class="cb" name={field} value={CATCH_ALL} checked={chosenSet.has(CATCH_ALL)} data-cp-box />
+          <span>Rest of world</span>
+          <span class="cp-code">Every country not in another zone</span>
+        </label>
+        {options.map((c) => (
+          <label class="cp-opt" data-cp-text={`${c.name.toLowerCase()} ${c.code.toLowerCase()}`}>
+            <input type="checkbox" class="cb" name={field} value={c.code} checked={chosenSet.has(c.code)} data-cp-box />
+            <span>{c.name}</span>
+            <span class="cp-code">{c.code}</span>
+          </label>
+        ))}
+        <p class="cp-none" data-cp-none hidden>No country matches that search.</p>
+      </div>
+    </div>
+  </details>
 </div>
 
 <script>
@@ -116,8 +134,11 @@ const countText = chosenSet.has(CATCH_ALL)
     const clear = root.querySelector<HTMLButtonElement>('[data-cp-clear]');
     const search = root.querySelector<HTMLInputElement>('[data-cp-search]');
     const none = root.querySelector<HTMLElement>('[data-cp-none]');
+    const panel = root.querySelector<HTMLDetailsElement>('[data-cp-panel]');
+    const toggle = root.querySelector<HTMLElement>('[data-cp-toggle]');
     const presets = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-cp-preset]'));
-    if (!chips || !count || !clear || !search || !none) return;
+    if (!chips || !count || !clear || !search || !none || !panel || !toggle) return;
+    const emptyText = root.dataset.cpEmptyText ?? '';
 
     const nameOf = (box: HTMLInputElement) => box.closest('label')?.querySelector('span')?.textContent?.trim() || box.value;
     const selected = () => boxes.filter((b) => b.checked).map((b) => b.value);
@@ -129,7 +150,7 @@ const countText = chosenSet.has(CATCH_ALL)
       if (picked.length === 0) {
         const empty = document.createElement('li');
         empty.className = 'cp-empty';
-        empty.textContent = 'No destinations yet. Pick a region above or tick countries below.';
+        empty.textContent = emptyText;
         chips.appendChild(empty);
       }
       for (const box of picked) {
@@ -182,9 +203,9 @@ const countText = chosenSet.has(CATCH_ALL)
         const code = remove.dataset.cpRemove;
         const index = Array.from(chips.querySelectorAll('[data-cp-remove]')).indexOf(remove);
         setSelection(selected().filter((c) => c !== code));
-        // Keep keyboard focus in the chip row (the next chip, or the search box when none is left).
+        // Keep keyboard focus in the chip row (the next chip, or the Edit countries toggle when none is left).
         const next = chips.querySelectorAll<HTMLButtonElement>('[data-cp-remove]');
-        (next[Math.min(index, next.length - 1)] ?? search).focus();
+        (next[Math.min(index, next.length - 1)] ?? toggle).focus();
         return;
       }
       if (target?.closest('[data-cp-clear]')) {
@@ -192,6 +213,15 @@ const countText = chosenSet.has(CATCH_ALL)
         setSelection([]);
         search.focus();
       }
+    });
+
+    // Opening the panel puts the cursor in the search box, ready to type a country. Tied to the merchant's click (also
+    // fired by Enter/Space on the summary), not the `toggle` event, which also fires for a panel rendered open and
+    // would steal focus on page load.
+    toggle.addEventListener('click', () => {
+      requestAnimationFrame(() => {
+        if (panel.open) search.focus({ preventScroll: true });
+      });
     });
 
     const rows = Array.from(root.querySelectorAll<HTMLElement>('[data-cp-text]'));

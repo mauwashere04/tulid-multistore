@@ -73,6 +73,9 @@ function initialModel(): ShippingFormModel {
 
 let model: ShippingFormModel = initialModel();
 let prepopulated = false;
+// Without JavaScript a destination button re-renders the page; reopen that zone's country panel so the merchant
+// carries on where they were instead of finding it collapsed again.
+let pickerOpenFor: string | null = null;
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
@@ -102,12 +105,14 @@ if (Astro.request.method === 'POST') {
   } else if (action.startsWith('country_preset:')) {
     // The destination picker's buttons, for a browser without JavaScript (with it they act in place).
     const [zoneToken, key] = action.slice('country_preset:'.length).split(':');
+    pickerOpenFor = zoneToken ?? null;
     model.zones = model.zones.map((z) => (z.token === zoneToken ? { ...z, countries: togglePreset(z.countries, key ?? '') } : z));
   } else if (action.startsWith('remove_country:')) {
     const [zoneToken, code] = action.slice('remove_country:'.length).split(':');
     model.zones = model.zones.map((z) => (z.token === zoneToken ? { ...z, countries: z.countries.filter((c) => c !== code) } : z));
   } else if (action.startsWith('clear_countries:')) {
     const zoneToken = action.slice('clear_countries:'.length);
+    pickerOpenFor = zoneToken;
     model.zones = model.zones.map((z) => (z.token === zoneToken ? { ...z, countries: [] } : z));
   } else if (action.startsWith('add_rate:')) {
     const token = action.slice('add_rate:'.length);
@@ -235,7 +240,6 @@ function parseModelForPreview(m: ShippingFormModel): ShippingValidationError[] {
 
 const documentErrors = errorsFor(errors).filter((e) => e.field === 'document' || e.field === 'packageWeight');
 const isFirstSave = parsed.status !== 'valid';
-const label = (path: string) => `af-cap ${path}`;
 ---
 
 <AdminLayout title="Shipping" active="shipping">
@@ -297,21 +301,17 @@ const label = (path: string) => `af-cap ${path}`;
         <input type="checkbox" name="enabled" value="1" checked={model.enabled} class="cb" />
         <span><strong class="font-semibold">Offer shipping</strong> — collect an address and charge for delivery.</span>
       </label>
-      <div class="mt-4 flex flex-wrap items-end gap-3">
-        <label class="block">
-          <span class={label('')}>Packaging weight ({unit})</span>
-          <input
-            type="text"
-            name="package_weight"
-            value={model.packageWeightValue}
-            inputmode="decimal"
-            class="in af-w-32 mt-1"
-          />
-        </label>
-        <p class="text-xs text-gray-500">
-          Box, mailer, padding and label. Added once per order, on top of item weights.
-        </p>
-      </div>
+      <label class="f">
+        <span class="lb">Packaging weight ({unit})</span>
+        <input
+          type="text"
+          name="package_weight"
+          value={model.packageWeightValue}
+          inputmode="decimal"
+          class="in af-w-32"
+        />
+        <span class="hint">Box, mailer, padding and label. Added once per order, on top of item weights.</span>
+      </label>
       {documentErrors.map((e) => (
         <p class="mt-3 text-sm text-red-700">{e.message}</p>
       ))}
@@ -320,18 +320,18 @@ const label = (path: string) => `af-cap ${path}`;
     {model.zones.map((zone, zoneIndex) => (
       <FormCard title={zone.name || `Zone ${zoneIndex + 1}`}>
         <input type="hidden" name={`zone[${zone.token}][rate_order]`} value={zone.rates.map((r) => r.token).join(',')} />
-        <div class="flex flex-wrap items-end justify-between gap-3">
-          <label class="block flex-1">
-            <span class={label('')}>Zone name</span>
+        <div class="sh-row sh-zone-head">
+          <label class="f sh-grow">
+            <span class="lb">Zone name</span>
             <input
               type="text"
               name={`zone[${zone.token}][name]`}
               value={zone.name}
               maxlength={SHIPPING_LIMITS.zoneName}
-              class="in mt-1"
+              class="in"
             />
           </label>
-          <div class="flex gap-3">
+          <div class="sh-acts">
             <button name="_action" value={`move_zone:${zone.token}:up`} class="btn btn-s btn-sm" disabled={zoneIndex === 0} aria-label={`Move ${zone.name || "zone"} up`}>Up</button>
             <button name="_action" value={`move_zone:${zone.token}:down`} class="btn btn-s btn-sm" disabled={zoneIndex === model.zones.length - 1} aria-label={`Move ${zone.name || "zone"} down`}>Down</button>
             <button name="_action" value={`remove_zone:${zone.token}`} class="btn btn-d btn-sm">Remove zone</button>
@@ -341,43 +341,44 @@ const label = (path: string) => `af-cap ${path}`;
           <p class="mt-2 text-sm text-red-700">{e.message}</p>
         ))}
 
-        <div class="mt-4">
-          <CountryPicker zoneToken={zone.token} selected={zone.countries} options={countries} />
-        </div>
+        <CountryPicker
+          zoneToken={zone.token}
+          selected={zone.countries}
+          options={countries}
+          open={zone.countries.length === 0 || pickerOpenFor === zone.token}
+        />
 
-        <div class="mt-4 grid gap-4 sm:grid-cols-2">
-          <label class="block">
-            <span class={label('')}>Free shipping over ({currency.toUpperCase()})</span>
-            <input
-              type="text"
-              name={`zone[${zone.token}][free_over]`}
-              value={zone.freeOverValue}
-              inputmode="decimal"
-              class="in mt-1"
-            />
-            <span class="mt-1 block text-xs text-gray-500">Blank disables it.</span>
-          </label>
-        </div>
+        <label class="f sh-free">
+          <span class="lb">Free shipping over ({currency.toUpperCase()})</span>
+          <input
+            type="text"
+            name={`zone[${zone.token}][free_over]`}
+            value={zone.freeOverValue}
+            inputmode="decimal"
+            class="in"
+          />
+          <span class="hint">Blank disables it.</span>
+        </label>
 
-        <div class="mt-5 space-y-4">
+        <div class="sh-rates">
           {zone.rates.map((rate, rateIndex) => (
-            <div class="rounded border border-line bg-paper p-3">
-              <div class="flex flex-wrap items-end gap-3">
-                <label class="block">
-                  <span class={label('')}>Rate label</span>
+            <div class="sh-rate">
+              <div class="sh-row">
+                <label class="f">
+                  <span class="lb">Rate label</span>
                   <input
                     type="text"
                     name={`zone[${zone.token}][rate][${rate.token}][label]`}
                     value={rate.label}
                     maxlength={SHIPPING_LIMITS.rateLabel}
-                    class="in af-w-40 mt-1"
+                    class="in af-w-40"
                   />
                 </label>
-                <label class="block">
-                  <span class={label('')}>Pricing</span>
+                <label class="f">
+                  <span class="lb">Pricing</span>
                   <select
                     name={`zone[${zone.token}][rate][${rate.token}][mode]`}
-                    class="sel mt-1 af-w-auto"
+                    class="sel af-w-auto"
                   >
                     <option value="flat" selected={rate.mode === 'flat'}>Flat price</option>
                     <option value="weight" selected={rate.mode === 'weight'}>By order weight</option>
@@ -385,52 +386,52 @@ const label = (path: string) => `af-cap ${path}`;
                   </select>
                 </label>
                 {rate.mode !== 'weight' && (
-                  <label class="block">
-                    <span class={label('')}>{rate.mode === 'pickup' ? 'Fee (0 = free)' : 'Price'}</span>
+                  <label class="f">
+                    <span class="lb">{rate.mode === 'pickup' ? 'Fee (0 = free)' : 'Price'}</span>
                     <input
                       type="text"
                       name={`zone[${zone.token}][rate][${rate.token}][amount]`}
                       value={rate.amountValue}
                       inputmode="decimal"
-                      class="in af-w-28 mt-1"
+                      class="in af-w-28"
                     />
                   </label>
                 )}
                 <button
                   name="_action"
                   value={`remove_rate:${zone.token}:${rate.token}`}
-                  class="btn btn-d btn-sm ml-auto"
+                  class="btn btn-d btn-sm sh-end"
                 >
                   Remove rate
                 </button>
               </div>
               {errorsFor(errors, zoneIndex, rateIndex).map((e) => (
-                <p class="mt-2 text-sm text-red-700">{e.message}</p>
+                <p class="text-sm text-red-700">{e.message}</p>
               ))}
 
               {rate.mode === 'weight' && (
-                <div class="mt-3 border-t border-line pt-3">
+                <div class="sh-bands">
                   <input
                     type="hidden"
                     name={`zone[${zone.token}][rate][${rate.token}][band_order]`}
                     value={rate.bands.map((b) => b.token).join(',')}
                   />
-                  <p class={label('mb-2 block')}>Weight bands</p>
+                  <p class="af-cap">Weight bands</p>
                   {rate.bands.map((band, bandIndex) => (
-                    <div class="mb-2 flex flex-wrap items-end gap-3">
-                      <label class="block">
-                        <span class="text-xs text-gray-500">Up to ({unit})</span>
+                    <div class="sh-row">
+                      <label class="f">
+                        <span class="lb">Up to ({unit})</span>
                         <input
                           type="text"
                           name={`zone[${zone.token}][rate][${rate.token}][band][${band.token}][up_to]`}
                           value={band.upToValue}
                           disabled={band.noMax}
                           inputmode="decimal"
-                          class="in af-w-28 mt-1"
+                          class="in af-w-28"
                         />
                       </label>
                       {bandIndex === rate.bands.length - 1 && (
-                        <label class="flex items-center gap-2 pb-1 text-xs text-gray-600">
+                        <label class="row sh-check">
                           <input
                             type="checkbox"
                             name={`zone[${zone.token}][rate][${rate.token}][band][${band.token}][no_max]`}
@@ -438,17 +439,17 @@ const label = (path: string) => `af-cap ${path}`;
                             checked={band.noMax}
                             class="cb"
                           />
-                          No maximum
+                          <span>No maximum</span>
                         </label>
                       )}
-                      <label class="block">
-                        <span class="text-xs text-gray-500">Price</span>
+                      <label class="f">
+                        <span class="lb">Price</span>
                         <input
                           type="text"
                           name={`zone[${zone.token}][rate][${rate.token}][band][${band.token}][amount]`}
                           value={band.amountValue}
                           inputmode="decimal"
-                          class="in af-w-28 mt-1"
+                          class="in af-w-28"
                         />
                       </label>
                       <button
@@ -459,7 +460,7 @@ const label = (path: string) => `af-cap ${path}`;
                         Remove
                       </button>
                       {errorsFor(errors, zoneIndex, rateIndex, bandIndex).map((e) => (
-                        <p class="w-full text-sm text-red-700">{e.message}</p>
+                        <p class="sh-full text-sm text-red-700">{e.message}</p>
                       ))}
                     </div>
                   ))}

@@ -16,6 +16,7 @@ import {
 import { lineUnitPriceCents } from '../features/cart/key';
 import { quoteShipping, allowedCountries, hasCatchAllZone, shippingZoneFor } from '../features/shipping/calculator';
 import { countryOptions, countryName, isCountryCode } from '../features/shipping/countries';
+import { shipsToText } from '../features/shipping/shipsTo';
 import { shippingFor } from '../features/shipping/effective';
 import { shipmentWeightFor } from '../features/shipping/lines';
 import { resolveDiscountCode } from '../features/discounts/codes';
@@ -150,6 +151,8 @@ const currency = cfg.currency;
 const effectiveShipping = shippingFor(Astro.locals.settings).config;
 const knownCountries = allowedCountries(effectiveShipping);
 const shipsAnywhere = hasCatchAllZone(effectiveShipping);
+// "Ships worldwide" when a Rest of world zone exists, else the configured countries by name.
+const shipsToLine = shipsToText(effectiveShipping);
 // Cloudflare's GeoIP country (the CF-IPCountry request header): the default
 // destination when it's one we ship to. A guess, so it only seeds the selector —
 // the shopper can always change it. 'XX'/'T1' fail isCountryCode and fall through.
@@ -528,7 +531,7 @@ const storeName = Astro.locals.settings?.storeName ?? cfg.storeName;
             </dl>
             <ul class="co-trust">
               <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>Secure PayPal checkout</li>
-              <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 3h15v13H1z"></path><path d="M16 8h4l3 3v5h-7V8z"></path><circle cx="5.5" cy="18.5" r="2.5"></circle><circle cx="18.5" cy="18.5" r="2.5"></circle></svg>Free US shipping over $75</li>
+              <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 3h15v13H1z"></path><path d="M16 8h4l3 3v5h-7V8z"></path><circle cx="5.5" cy="18.5" r="2.5"></circle><circle cx="18.5" cy="18.5" r="2.5"></circle></svg>Free shipping over $75</li>
               <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></svg>30-day returns on unused items</li>
             </ul>
           </div>
@@ -696,9 +699,7 @@ const storeName = Astro.locals.settings?.storeName ?? cfg.storeName;
                         </option>
                       ))}
                     </select>
-                    {knownCountries.length > 0 && (
-                      <p class="co-hint">Ships to: {knownCountries.map((code) => countryName(code)).join(', ')}</p>
-                    )}
+                    {shipsToLine && <p class="co-hint">{shipsToLine}</p>}
                   </div>
                 </div>
               </section>
@@ -753,7 +754,8 @@ const storeName = Astro.locals.settings?.storeName ?? cfg.storeName;
         <div class="mb-6 rounded-lg border-2 border-amber-400 bg-amber-50 px-4 py-4 text-center text-amber-900">
           <p class="text-base font-bold uppercase tracking-wide">⚠️ Demo checkout — not a real payment</p>
           <p class="mt-1 text-sm">
-            No card is charged. Completing it places a real order tagged
+            {/* Astro's HTML compression drops a bare line break before an element, so the space is explicit. */}
+            No card is charged. Completing it places a real order tagged{' '}
             <code class="rounded bg-amber-100 px-1">demo</code> so you can see the full flow.
           </p>
         </div>
@@ -911,11 +913,7 @@ const storeName = Astro.locals.settings?.storeName ?? cfg.storeName;
               class="w-full rounded-md border border-line px-3 py-2"
             />
           </label>
-          {
-            knownCountries.length > 0 && (
-              <p class="text-xs text-faint">Ships to: {knownCountries.join(', ')}</p>
-            )
-          }
+          {shipsToLine && <p class="text-xs text-faint">{shipsToLine}</p>}
           <button
             type="submit"
             class="w-full rounded-md bg-brand px-4 py-2.5 font-medium text-on-brand hover:bg-brand-hover"
